@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BugBounty Workspace</title>
+    <script src="../shared/scripts/deus_fonts.js"></script>
+    <script src="../shared/scripts/deus_sounds.js"></script>
+    <script src="../shared/scripts/deus-nav.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="../node_modules/xterm/css/xterm.css" />
+    <script src="../node_modules/xterm/lib/xterm.js"></script>
+    <script src="../node_modules/xterm-addon-fit/lib/xterm-addon-fit.js"></script>
+</head>
+<body>
+    <div id="asciiPatternBg" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -2; overflow: hidden; opacity: 0.05;"></div>
+
+    <div class="home-view" id="mainHomeView">
+        <!-- Top Navigation Header -->
+        <div class="home-topbar">
+            <div class="home-header">
+                <button class="icon-btn" id="bountyBackBtn" onclick="handleBountyBack()" title="Back" style="width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; margin-right: -8px; background: #000;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <button class="ascii-logo-btn" id="bountyHomeBtn" onclick="handleBountyBack()" title="Back">
+                    <div id="asciiContainer"></div>
+                </button>
+                <div class="home-title" id="bountyTitle">Bounty <span class="cursor">_</span></div>
+            </div>
+            <!-- VPN Toggle Button -->
+            <div style="display:flex; align-items:center; gap:12px;">
+                <span id="vpnGlobalIpDisplay" style="display:none; color:#60a5fa; font-weight:600; font-size:13px; background:rgba(96, 165, 250, 0.1); border:1px solid rgba(96, 165, 250, 0.3); padding:4px 12px; border-radius:12px; box-shadow: 0 0 10px rgba(96, 165, 250, 0.15);"></span>
+                <button class="icon-btn" id="vpnToggleHeaderBtn" onclick="toggleVpnHeader()" title="Toggle VPN Control" style="display: none; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #10b981; padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: 700; align-items: center; gap: 8px; box-shadow: 0 0 10px rgba(16, 185, 129, 0.2); transition: all 0.3s ease;">
+                    <div id="vpnPulsingDot" style="width: 8px; height: 8px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 8px #10b981;"></div>
+                    VPN <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 2px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- VPN Expanded Header Bar -->
+        <div id="vpnHeaderBarWrapper" style="overflow: hidden; max-height: 0; transition: max-height 0.4s cubic-bezier(0.16, 1, 0.3, 1); margin-bottom: 0;">
+            <div id="vpnHeaderBar" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(10, 10, 15, 0.95) 100%); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(16, 185, 129, 0.4); padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; width: min(1300px, 96%); margin: 0 auto; border-left: 1px solid rgba(16, 185, 129, 0.2); border-right: 1px solid rgba(16, 185, 129, 0.2); border-radius: 0 0 12px 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05);">
+                <!-- Header row -->
+                <div style="display:flex; justify-content: space-between; align-items: center; width: 100%;">
+                    <div style="display:flex; align-items:center; gap: 12px;">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 8px rgba(16,185,129,0.5));"><rect x="3" y="11" width="18" height="10" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        <span style="font-weight: 800; font-size: 16px; color: #10b981; letter-spacing: 0.5px; text-transform: uppercase;">OpenVPN Configuration</span>
+                        <div id="vpnStatusIndicator" style="display:flex; align-items:center; gap:8px; font-size:13px; margin-left: 16px; padding: 4px 12px; background: rgba(0,0,0,0.3); border-radius: 20px; border: 1px solid rgba(255,255,255,0.05);">
+                            <!-- Status text -->
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap: 16px;">
+                        <span id="activeVpnFileName" style="font-size:13px; color:var(--text-muted); max-width:200px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; background: rgba(255,255,255,0.03); padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05);">No profile active</span>
+                        <button class="btn-add-task-inline" onclick="document.getElementById('wsOvpnFileInput').click()" style="background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2); padding: 6px 14px;">Upload .ovpn</button>
+                        <input type="file" id="wsOvpnFileInput" accept=".ovpn" style="display:none;" onchange="uploadTargetOvpn(event)">
+                        <div id="vpnActionBtnArea" style="display:flex;">
+                            <!-- Connect button dynamically -->
+                        </div>
+                    </div>
+                </div>
+                <!-- Terminal Output Window -->
+                <div style="width: 100%; height: 200px; background: #050505; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.2); overflow: hidden; display: flex; flex-direction: column; box-shadow: inset 0 0 20px rgba(0,0,0,1);">
+                    <div style="padding: 6px 12px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between;">
+                        <span>VPN Connection Logs</span>
+                        <div style="display: flex; gap: 6px; align-items: center;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #ef4444;"></span>
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #eab308;"></span>
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
+                        </div>
+                    </div>
+                    <div id="vpnInlineLogs" style="flex: 1; overflow-y: auto; padding: 12px; font-family: monospace; font-size: 12px; color: #a1a1aa; white-space: pre-wrap; line-height: 1.4;">Waiting for connection...</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-box" style="margin-top: 20px;">
+            <!-- Main Project Hub -->
+            <div class="hub-container" id="hubView">
+                <div class="section-title">
+                    <span>Project Target Hub</span>
+                    <button class="btn-add" onclick="openWorkspaceModal()">+ Add Workspace</button>
+                </div>
+                
+                <div id="projectGrid" class="project-grid">
+                    <!-- Project cards will render here dynamically -->
+                </div>
+            </div>
+
+            <!-- Target List View -->
+            <div class="hub-container" id="targetListView" style="display: none;">
+                <div class="section-title">
+                    <span id="targetListTitle">Workspace Targets</span>
+                    <button class="btn-add" onclick="openTargetModal()">+ Add Target</button>
+                </div>
+                
+                <div id="targetGrid" class="project-grid">
+                    <!-- Target cards will render here dynamically -->
+                </div>
+            </div>
+
+            <!-- Project Workspace Screen (Detail View) -->
+            <div class="workspace-container" id="workspaceView">
+
+                <!-- Left details panel -->
+                <div class="workspace-panel">
+                    
+                    <div class="workspace-header-details">
+                        <div class="detail-meta-group">
+                            <h2 class="detail-meta-title" id="wsTitle">TryHackMe</h2>
+                            <span class="detail-meta-subtitle" id="wsSubtitle">Room: Advent of Cyber</span>
+                        </div>
+                        <div id="wsTypeBadge" class="type-badge" style="position:relative; top:0; left:0;">THM</div>
+                    </div>
+
+                    <!-- Target Scope/IP -->
+                    <div class="workspace-ip-box">
+                        <div>Target IP: <strong id="wsTargetIp">10.10.10.10</strong></div>
+                        <div style="display: flex; gap: 8px;">
+                            <button class="action-icon-btn" onclick="copyTargetIp()" title="Copy Target IP">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            </button>
+                            <button class="btn-add-task-inline" id="toggleTerminalBtn" onclick="toggleTerminalView()" style="background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.4); color: #10b981; padding: 4px 12px; display: flex; align-items: center;">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                                Launch VM
+                            </button>
+                        </div>
+                    </div>
+
+                    <p id="wsDesc" style="font-size:13px; color:var(--text-muted); line-height:1.5; margin:0;"></p>
+
+
+
+                    <!-- Checklist / Target Progress -->
+                    <div class="checklist-wrapper">
+                        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:8px; margin-bottom:8px;">
+                            <span style="font-size:13px; font-weight:700;">Work checklist</span>
+                            <button class="btn-add-task-inline" onclick="addChecklistItem()">
+                                <span>+ Add item</span>
+                            </button>
+                        </div>
+                        <div id="checklistItems" style="display:flex; flex-direction:column; gap:8px;">
+                            <!-- Tasks go here -->
+                        </div>
+                    </div>
+
+                </div>
+
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Dynamic Terminal Panel -->
+    <div id="sideTerminalPanel" class="side-terminal-panel dock-right">
+        <!-- Main Terminal Header -->
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: rgba(20,20,25,0.95); border-bottom: 1px solid rgba(16, 185, 129, 0.2);">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button class="action-icon-btn" onclick="toggleTerminalTree()" title="Terminal Tree Sidebar" style="color: #10b981;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                </button>
+                <span style="font-size: 14px; font-weight: 700; color: #10b981; letter-spacing: 0.5px;">Workspace Shell</span>
+            </div>
+            
+            <div style="display: flex; gap: 16px; align-items: center;">
+                <!-- Docking Controls -->
+                <div style="display: flex; gap: 4px; border-right: 1px solid rgba(255,255,255,0.1); padding-right: 12px;">
+                    <button class="action-icon-btn dock-btn" onclick="setTerminalDock('left')" title="Dock Left">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                    </button>
+                    <button class="action-icon-btn dock-btn active" onclick="setTerminalDock('right')" title="Dock Right">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                    </button>
+                    <button class="action-icon-btn dock-btn" onclick="setTerminalDock('bottom')" title="Dock Bottom">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+                    </button>
+                    <button class="action-icon-btn dock-btn" onclick="setTerminalDock('top')" title="Dock Top">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+                    </button>
+                </div>
+
+                <div class="custom-shell-dropdown" id="shellDropdownContainer" style="position: relative;">
+                    <button id="activeShellBtn" onclick="toggleShellDropdown()" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #fff; font-size: 12px; border-radius: 6px; padding: 4px 8px; outline: none; display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                        <span>PowerShell</span>
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                    <div id="shellDropdownList" style="display: none; position: absolute; top: 100%; right: 0; margin-top: 4px; background: #1a1a20; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; width: 160px; z-index: 1000; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
+                        <div class="shell-option" onclick="selectShell('powershell', 'PowerShell')" style="padding: 8px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg> PowerShell
+                        </div>
+                        <div class="shell-option" onclick="selectShell('cmd', 'CMD')" style="padding: 8px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg> CMD
+                        </div>
+                        <div class="shell-option" onclick="selectShell('bash', 'WSL (Bash)')" style="padding: 8px 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6"></path><path d="M12 19h8"></path></svg> WSL (Bash)
+                        </div>
+                    </div>
+                </div>
+                <button onclick="toggleTerminalView()" class="action-icon-btn" title="Close Terminal" style="color: #ef4444;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+        </div>
+
+        <div style="display: flex; flex: 1; min-height: 0;">
+            <!-- Terminal Tree Sidebar -->
+            <div id="terminalTreeSidebar" style="display: none; width: 220px; border-right: 1px solid rgba(255,255,255,0.1); background: rgba(10,10,15,0.95); flex-direction: column; padding: 12px; overflow-y: auto;">
+                <div style="font-size: 11px; color: #10b981; margin-bottom: 8px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Active Grid</div>
+                <div id="terminalTreeActiveList" style="display:flex; flex-direction: column; gap: 6px;"></div>
+                
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px; margin-top: 24px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Backgrounded</div>
+                <div id="terminalTreeBackgroundList" style="display:flex; flex-direction: column; gap: 6px;"></div>
+            </div>
+
+            <div style="flex: 1; display: flex; flex-direction: column; min-width: 0;">
+                <!-- Terminal Tabs Bar -->
+                <div class="terminal-tabs-bar" id="terminalTabsBar">
+                    <div class="tabs-scroll-container" id="terminalTabsContainer">
+                        <!-- Tabs injected here -->
+                    </div>
+                    <button class="add-tab-btn" onclick="createTerminalTab()" title="New Tab">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    </button>
+                </div>
+
+                <!-- Dynamic Panes Container -->
+                <div id="terminalPanesContainer" class="terminal-panes-container">
+                    <!-- Active tab's pane(s) will be mounted here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Create/Edit Workspace Modal -->
+    <div id="workspaceModal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header" id="wsModalTitle">Create Workspace</div>
+            <form id="workspaceForm" onsubmit="saveWorkspace(event)">
+                <input type="hidden" id="wsId">
+                
+                <!-- Workspace Type Dropdown -->
+                <div class="form-group">
+                    <label for="wsType">Workspace Type</label>
+                    <select id="wsType">
+                        <option value="tryhackme">TryHackMe</option>
+                        <option value="hackthebox">HackTheBox</option>
+                        <option value="custom">Custom Lab</option>
+                    </select>
+                </div>
+
+                <!-- Workspace Name -->
+                <div class="form-group">
+                    <label for="wsName">Workspace Display Name</label>
+                    <input type="text" id="wsName" required placeholder="e.g. TryHackMe Advent Lab">
+                </div>
+
+                <!-- Workspace Description -->
+                <div class="form-group">
+                    <label for="wsDesc">Objective / Scope Description</label>
+                    <textarea id="wsDesc" rows="3" placeholder="Define the overall scope or module details..."></textarea>
+                </div>
+
+                <!-- Image Preview Upload -->
+                <div class="form-group">
+                    <label>Preview Image</label>
+                    <div class="file-dropzone" onclick="document.getElementById('imageFileInput').click()">
+                        <span id="imageUploadStatus">Click to upload banner/logo</span>
+                        <input type="file" id="imageFileInput" accept="image/*" style="display: none;" onchange="uploadImageFile(event)">
+                    </div>
+                    <input type="hidden" id="wsImageFile">
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn-modal-cancel" onclick="closeWorkspaceModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save">Save Workspace</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Create/Edit Target Modal -->
+    <div id="targetModal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header" id="targetModalTitle">Create Target</div>
+            <form id="targetForm" onsubmit="saveTarget(event)">
+                <input type="hidden" id="targetId">
+                
+                <!-- Target Name -->
+                <div class="form-group">
+                    <label for="targetName">Target Display Name</label>
+                    <input type="text" id="targetName" required placeholder="e.g. Machine 1">
+                </div>
+
+                <!-- TryHackMe Dynamic Fields (Shown/Hidden by JS based on parent Workspace type) -->
+                <div id="thmFields" style="display:none;">
+                    <div class="form-group" style="margin-top: 12px;">
+                        <label for="roomName">Room Name</label>
+                        <input type="text" id="roomName" placeholder="e.g. adventofcyber5">
+                    </div>
+                </div>
+
+                <!-- HackTheBox Dynamic Fields -->
+                <div id="htbFields" style="display:none;">
+                    <div class="form-group" style="margin-top: 12px;">
+                        <label for="machineName">Machine Name</label>
+                        <input type="text" id="machineName" placeholder="e.g. Lame">
+                    </div>
+                </div>
+
+                <!-- Common Targets/IP -->
+                <div class="form-group">
+                    <label for="targetIp">Target IP Address / Domain</label>
+                    <input type="text" id="targetIp" placeholder="e.g. 10.10.165.23">
+                </div>
+
+                <!-- Description -->
+                <div class="form-group">
+                    <label for="targetDesc">Target Notes/Description</label>
+                    <textarea id="targetDesc" rows="3" placeholder="Details about this specific target..."></textarea>
+                </div>
+
+                <!-- OpenVPN File Upload -->
+                <div class="form-group">
+                    <label>OpenVPN Profile (.ovpn)</label>
+                    <div class="file-dropzone" onclick="document.getElementById('ovpnFileInput').click()">
+                        <span id="ovpnUploadStatus">Click to upload .ovpn profile</span>
+                        <input type="file" id="ovpnFileInput" accept=".ovpn" style="display: none;" onchange="uploadOvpnFile(event)">
+                    </div>
+                    <input type="hidden" id="ovpnFile">
+                </div>
+
+                <div class="modal-actions">
+                    <button type="button" class="btn-modal-cancel" onclick="closeTargetModal()">Cancel</button>
+                    <button type="submit" class="btn-modal-save">Launch Target</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

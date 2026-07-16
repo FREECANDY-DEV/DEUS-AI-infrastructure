@@ -1,0 +1,365 @@
+import React, { useState, useEffect } from 'react';
+import Sidebar from './components/Sidebar/Sidebar';
+import CodeEditor from './components/Editor/CodeEditor';
+import ChatPanel from './components/Agent/ChatPanel';
+import TerminalPanel from './components/Terminal/TerminalPanel';
+import SettingsModal from './components/SettingsModal';
+import SystemStats from './components/SystemStats';
+import FloatingEye from './components/FloatingEye';
+import { MessageSquare, Terminal, Settings, ChevronDown, Home } from 'lucide-react';
+import './index.css';
+
+const normalizeWorkspacePath = (pathStr, workspacePath) => {
+  if (!pathStr) return '';
+  let normalized = pathStr.replace(/\\/g, '/');
+  if (workspacePath) {
+    let rootNormalized = workspacePath.replace(/\\/g, '/');
+    if (!rootNormalized.endsWith('/')) rootNormalized += '/';
+    if (normalized.startsWith(rootNormalized)) {
+      normalized = normalized.substring(rootNormalized.length);
+    }
+  }
+  if (normalized.startsWith('/')) normalized = normalized.substring(1);
+  return normalized;
+};
+
+const isPathAffectedByDeletion = (filePath, deletedPath, isDirectory) => {
+  if (!isDirectory) return filePath === deletedPath;
+  if (!deletedPath || deletedPath === '.') return true;
+  return filePath === deletedPath || filePath.startsWith(`${deletedPath}/`);
+};
+
+function App() {
+  const [activeFile, setActiveFile] = useState(null);
+  const [openFiles, setOpenFiles] = useState([]);
+  const [isChatOpen, setIsChatOpen] = useState(true);
+  const [isTerminalOpen, setIsTerminalOpen] = useState(false);
+  const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
+
+  useEffect(() => {
+      const handleOpenTerminal = (e) => {
+          setIsTerminalOpen(true);
+          if (e?.detail?.expand) setIsTerminalExpanded(true);
+      };
+      const handleOpenSettings = (e) => {
+          setSettingsSection(e?.detail?.section || null);
+          setIsSettingsOpen(true);
+      };
+      window.addEventListener('open-terminal', handleOpenTerminal);
+      window.addEventListener('open-settings', handleOpenSettings);
+      return () => {
+          window.removeEventListener('open-terminal', handleOpenTerminal);
+          window.removeEventListener('open-settings', handleOpenSettings);
+      };
+  }, []);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [showTerminalMenu, setShowTerminalMenu] = useState(false);
+  
+  const [sidebarWidth, setSidebarWidth] = useState(280);
+  const [chatWidth, setChatWidth] = useState(450);
+  
+  const [workspacePath, setWorkspacePath] = useState('');
+  const [currentChatId, setCurrentChatId] = useState(null);
+
+  const startResizeSidebar = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    let newWidth = startWidth;
+    const onMouseMove = (moveEvent) => {
+        newWidth = Math.max(200, Math.min(1200, startWidth + (moveEvent.clientX - startX)));
+        const appContainer = document.getElementById('app-container');
+        if (appContainer) {
+            appContainer.style.setProperty('--sidebar-width', `${newWidth}px`);
+        }
+    };
+    const onMouseUp = () => {
+        setSidebarWidth(newWidth);
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+    };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  };
+
+  const startResizeChat = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = chatWidth;
+    let newWidth = startWidth;
+    const onMouseMove = (moveEvent) => {
+        newWidth = Math.max(300, Math.min(1200, startWidth - (moveEvent.clientX - startX)));
+        const appContainer = document.getElementById('app-container');
+        if (appContainer) {
+            appContainer.style.setProperty('--chat-width', `${newWidth}px`);
+        }
+    };
+    const onMouseUp = () => {
+        setChatWidth(newWidth);
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+    };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  };
+
+  useEffect(() => {
+      fetch('http://localhost:3001/api/workspace')
+        .then(res => res.json())
+        .then(data => setWorkspacePath(data.workspaceRoot))
+        .catch(console.error);
+
+      const ws = new WebSocket('ws://localhost:3001/api/fs-events');
+      ws.onmessage = (event) => {
+          try {
+              const data = JSON.parse(event.data);
+              if (data.type === 'fs-event') {
+                  window.dispatchEvent(new CustomEvent('workspace-changed', { detail: data }));
+              }
+          } catch(e) {}
+      };
+      return () => ws.close();
+  }, []);
+
+  const openFileInEditor = (rawPath) => {
+    const path = normalizeWorkspacePath(rawPath, workspacePath);
+    if (!path) return;
+    const name = path.split(/[/\\]/).pop();
+    const file = { path, name, isFile: true };
+    setOpenFiles(prev => prev.find(f => f.path === path) ? prev : [...prev, file]);
+    setActiveFile(prev => (prev?.path === path ? prev : file));
+  };
+
+  const handleOpenFile = (file) => {
+    const path = normalizeWorkspacePath(file.path, workspacePath);
+    if (!path) return;
+    const normalized = { ...file, path, name: path.split(/[/\\]/).pop() };
+    setOpenFiles(prev => prev.find(f => f.path === path) ? prev : [...prev, normalized]);
+    setActiveFile(prev => (prev?.path === path ? prev : normalized));
+  };
+
+  const handleCloseFile = (filePath) => {
+    const newFiles = openFiles.filter(f => f.path !== filePath);
+    setOpenFiles(newFiles);
+    if (activeFile?.path === filePath) {
+      setActiveFile(newFiles.length > 0 ? newFiles[newFiles.length - 1] : null);
+    }
+  };
+
+  useEffect(() => {
+    const handlePreviewStreaming = (e) => {
+        const rawPath = e.detail.path;
+        if (!rawPath) return;
+
+        const path = normalizeWorkspacePath(rawPath, workspacePath);
+        if (!path) return;
+
+        window.dispatchEvent(new CustomEvent('preview-streaming-file-normalized', { detail: { ...e.detail, path } }));
+        openFileInEditor(path);
+    };
+
+    const handleOpenFileEvent = (e) => {
+        if (e.detail?.path) openFileInEditor(e.detail.path);
+    };
+
+    const handleDiscardPreview = (e) => {
+        const path = normalizeWorkspacePath(e.detail?.path, workspacePath);
+        const isDirectory = !!e.detail?.isDirectory;
+        if (!path && !isDirectory) return;
+        setOpenFiles(prev => {
+            const newFiles = prev.filter(f => !isPathAffectedByDeletion(f.path, path, isDirectory));
+            setActiveFile(cur => (
+                cur && isPathAffectedByDeletion(cur.path, path, isDirectory)
+                    ? (newFiles.length > 0 ? newFiles[newFiles.length - 1] : null)
+                    : cur
+            ));
+            return newFiles;
+        });
+    };
+
+    const handleWorkspaceFsEvent = (e) => {
+        const { event, path: rawPath } = e.detail || {};
+        if (!rawPath || !event) return;
+        if (event === 'unlink') {
+            window.dispatchEvent(new CustomEvent('discard-preview-file', {
+                detail: { path: normalizeWorkspacePath(rawPath, workspacePath) }
+            }));
+        } else if (event === 'unlinkDir') {
+            window.dispatchEvent(new CustomEvent('discard-preview-file', {
+                detail: { path: normalizeWorkspacePath(rawPath, workspacePath), isDirectory: true }
+            }));
+        }
+    };
+
+    const handleAcceptPreview = (e) => {
+        const path = normalizeWorkspacePath(e.detail?.path, workspacePath);
+        if (!path) return;
+        window.dispatchEvent(new CustomEvent('accept-preview-file-normalized', { detail: { path } }));
+    };
+
+    window.addEventListener('preview-streaming-file', handlePreviewStreaming);
+    window.addEventListener('open-file', handleOpenFileEvent);
+    window.addEventListener('discard-preview-file', handleDiscardPreview);
+    window.addEventListener('accept-preview-file', handleAcceptPreview);
+    window.addEventListener('workspace-changed', handleWorkspaceFsEvent);
+    return () => {
+        window.removeEventListener('preview-streaming-file', handlePreviewStreaming);
+        window.removeEventListener('open-file', handleOpenFileEvent);
+        window.removeEventListener('discard-preview-file', handleDiscardPreview);
+        window.removeEventListener('accept-preview-file', handleAcceptPreview);
+        window.removeEventListener('workspace-changed', handleWorkspaceFsEvent);
+    };
+  }, [workspacePath]);
+
+  const handleWorkspaceChange = async () => {
+     const newPath = prompt("Enter full absolute path to the new project folder:", workspacePath);
+     if (newPath) {
+         try {
+             const res = await fetch('http://localhost:3001/api/workspace', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ path: newPath })
+             });
+             const data = await res.json();
+             if (data.success) {
+                 setWorkspacePath(data.workspaceRoot);
+                 setOpenFiles([]);
+                 setActiveFile(null);
+             }
+         } catch(e) {
+             alert('Failed to change workspace: ' + e.message);
+         }
+     }
+  };
+
+  return (
+    <div id="app-container" className="app-container" style={{ flexDirection: 'column', position: 'relative', '--sidebar-width': isSidebarOpen ? `${sidebarWidth}px` : '0px', '--chat-width': `${chatWidth}px` }}>
+      {/* FloatingEye lives at root level so nothing clips it */}
+      {!isSidebarOpen && <FloatingEye onClick={() => setIsSidebarOpen(true)} />}
+      {/* Top Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 16px', borderBottom: '1px solid var(--border-color)', height: '48px', flexShrink: 0, width: '100%', zIndex: 100 }}>
+             {/* Left: Home button */}
+             <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+                 <a
+                   href="/"
+                   title="Back to Home"
+                   style={{
+                     display: 'flex', alignItems: 'center', gap: '6px',
+                     padding: '5px 11px', borderRadius: '20px',
+                     border: '1px solid rgba(156, 163, 175, 0.35)',
+                     background: 'linear-gradient(135deg, rgba(156, 163, 175, 0.12) 0%, rgba(107, 114, 128, 0.08) 100%)',
+                     color: 'rgba(209, 213, 219, 0.85)',
+                     fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em',
+                     textDecoration: 'none', textTransform: 'uppercase',
+                     boxShadow: '0 0 10px rgba(156, 163, 175, 0.15)',
+                     transition: 'all 0.2s ease',
+                   }}
+                   onMouseOver={e => { e.currentTarget.style.borderColor='rgba(156, 163, 175, 0.7)'; e.currentTarget.style.boxShadow='0 0 18px rgba(156, 163, 175, 0.35)'; e.currentTarget.style.color='#f3f4f6'; }}
+                   onMouseOut={e => { e.currentTarget.style.borderColor='rgba(156, 163, 175, 0.35)'; e.currentTarget.style.boxShadow='0 0 10px rgba(156, 163, 175, 0.15)'; e.currentTarget.style.color='rgba(209, 213, 219, 0.85)'; }}
+                 >
+                   <MessageSquare size={12} />
+                   Chat
+                 </a>
+             </div>
+             {/* Center: System Stats */}
+             <div style={{ display: 'flex', flex: 1, justifyContent: 'center', minWidth: 0 }}>
+                 <SystemStats />
+             </div>
+             <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                 <div style={{ position: 'relative', display: 'flex' }}>
+                     <button 
+                        onClick={() => setIsTerminalOpen(!isTerminalOpen)}
+                        style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isTerminalOpen ? 'var(--bg-tertiary)' : 'transparent', border: '1px solid', borderColor: isTerminalOpen ? 'var(--border-color)' : 'transparent', borderRadius: 'var(--radius-sm) 0 0 var(--radius-sm)', color: isTerminalOpen ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+                     >
+                         <Terminal size={16} />
+                         <span style={{ fontSize: '13px', fontWeight: 500 }}>Terminal</span>
+                     </button>
+                     <button 
+                        onClick={() => setShowTerminalMenu(!showTerminalMenu)}
+                        style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', background: isTerminalOpen ? 'var(--bg-tertiary)' : 'transparent', border: '1px solid', borderLeft: 'none', borderColor: isTerminalOpen ? 'var(--border-color)' : 'transparent', borderRadius: '0 var(--radius-sm) var(--radius-sm) 0', color: isTerminalOpen ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+                     >
+                         <ChevronDown size={14} />
+                     </button>
+                     {showTerminalMenu && (
+                         <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', zIndex: 100, display: 'flex', flexDirection: 'column', minWidth: '120px', boxShadow: '0 4px 6px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
+                            {['powershell', 'cmd', 'wsl', 'bash'].map(s => (
+                                <button key={s} onClick={() => { window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell: s } })); setShowTerminalMenu(false); }} style={{ padding: '8px 12px', textAlign: 'left', fontSize: '11px', color: 'var(--text-secondary)', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', textTransform: 'capitalize' }}>
+                                    {s}
+                                </button>
+                            ))}
+                         </div>
+                     )}
+                 </div>
+                 
+                 <button 
+                    onClick={() => setIsChatOpen(!isChatOpen)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isChatOpen ? 'var(--accent-glow)' : 'transparent', border: '1px solid', borderColor: isChatOpen ? 'var(--accent-primary)' : 'var(--border-color)', borderRadius: 'var(--radius-sm)', color: isChatOpen ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+                 >
+                     <MessageSquare size={16} />
+                     <span style={{ fontSize: '13px', fontWeight: 500 }}>{isChatOpen ? 'Hide Agent' : 'Agent Chat'}</span>
+                 </button>
+             </div>
+      </div>
+
+      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+
+          <div className="sidebar-container glass-panel" style={{ position: 'relative', display: isSidebarOpen ? 'block' : 'none' }}>
+            <div onMouseDown={startResizeSidebar} style={{ position: 'absolute', right: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 50 }} />
+            <Sidebar 
+                key={workspacePath}
+                onOpenFile={handleOpenFile} 
+                workspacePath={workspacePath} 
+                onChangeWorkspace={handleWorkspaceChange}
+                onSelectChat={setCurrentChatId}
+                currentChatId={currentChatId}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                onCloseSidebar={() => setIsSidebarOpen(false)}
+            />
+          </div>
+          
+          <div className="main-content" style={{ display: 'flex', flexDirection: 'row', flex: 1, overflow: 'hidden' }}>
+            {/* Editor + Terminal (Middle Column) */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, position: 'relative', overflow: 'hidden' }}>
+                <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+                    <CodeEditor 
+                      activeFile={activeFile} 
+                      openFiles={openFiles}
+                      onCloseFile={handleCloseFile}
+                      onSelectFile={setActiveFile}
+                      currentChatId={currentChatId}
+                    />
+                </div>
+                <div style={{ 
+                    display: isTerminalOpen ? 'block' : 'none',
+                    height: isTerminalExpanded ? '60%' : '30%', 
+                    minHeight: isTerminalOpen ? '200px' : '0', 
+                    transition: 'height 0.2s ease', 
+                    borderTop: isTerminalOpen ? '1px solid var(--border-color)' : 'none' 
+                }}>
+                    <TerminalPanel 
+                        onClose={() => setIsTerminalOpen(false)} 
+                        isExpanded={isTerminalExpanded}
+                        onToggleExpand={() => setIsTerminalExpanded(!isTerminalExpanded)}
+                        currentChatId={currentChatId}
+                    />
+                </div>
+            </div>
+
+            {/* ChatPanel (Right Column) */}
+            <div className={`chat-overlay ${isChatOpen ? 'open' : ''}`} style={{ position: 'relative', flexShrink: 0 }}>
+                <div onMouseDown={startResizeChat} style={{ position: 'absolute', left: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 50 }} />
+                <div style={{ width: 'var(--chat-width)', height: '100%', minWidth: 'var(--chat-width)' }}>
+                    <ChatPanel chatId={currentChatId} onChatCreated={setCurrentChatId} onOpenFile={handleOpenFile} activeFile={activeFile} openFiles={openFiles} />
+                </div>
+            </div>
+          </div>
+      </div>
+      
+      {isSettingsOpen && <SettingsModal onClose={() => { setIsSettingsOpen(false); setSettingsSection(null); }} initialSection={settingsSection} />}
+    </div>
+  );
+}
+
+export default App;

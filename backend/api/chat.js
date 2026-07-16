@@ -1,0 +1,1149 @@
+const express = require('express');
+const router = express.Router();
+const { Ollama } = require('ollama');
+const fs = require('fs').promises;
+const path = require('path');
+
+const MAX_TOOL_FILE_READ_SIZE = 256 * 1024; // 256 KB
+
+const ollama = new Ollama({ host: 'http://127.0.0.1:11434' });
+const { getWorkspaceRoot, extractBalancedJson, tryParseToolJson } = require('../utils');
+const {
+    formatTerminalResult,
+    formatTerminalSummaryForChat,
+    stripAnsi: stripAnsiTerminal
+} = require('../terminalUtils');
+
+const FRONTEND_MSG_FIELDS = new Set([
+    'toolCalls', 'pendingApproval', 'actionStates', 'actionResults',
+    'responseTime', 'proposedActions', 'userAction', 'isEditing', 'image', 'dbSnapshot'
+]);
+
+const normalizeToolCall = (tool) => {
+    if (!tool?.function) return tool;
+    let args = tool.function.arguments;
+    if (typeof args === 'object' && args !== null) {
+        args = JSON.stringify(args);
+    } else if (typeof args !== 'string') {
+        args = '{}';
+    } else {
+        try { JSON.parse(args); } catch (e) {
+            args = JSON.stringify({ raw: args });
+        }
+    }
+    return {
+        id: tool.id || ('call_' + Math.random().toString(36).substring(2, 10)),
+        type: 'function',
+        function: {
+            name: tool.function.name,
+            arguments: args
+        }
+    };
+};
+
+const sendStreamFinish = (res, payload) => {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+        res.write(JSON.stringify({ type: 'finish', ...payload }) + '\n');
+        res.end();
+    } catch (e) {
+        try { res.end(); } catch (_) {}
+    }
+};
+
+const sendStreamError = (res, errorMessage, partialMessage = null) => {
+    const friendly = errorMessage || 'An unexpected error occurred.';
+    sendStreamFinish(res, {
+        error: friendly,
+        message: partialMessage || {
+            role: 'assistant',
+            content: `Sorry, I ran into a problem: ${friendly}\n\nPlease try again or check that your AI provider (Ollama/API) is running.`
+        }
+    });
+};
+
+const buildToolResultSummary = (toolCalls) => {
+    const lines = (toolCalls || [])
+        .filter(t => t?.result)
+        .map(t => {
+            const name = t.function?.name || 'tool';
+            if (name === 'write_file') {
+                try {
+                    const args = typeof t.function.arguments === 'string'
+                        ? JSON.parse(t.function.arguments)
+                        : (t.function.arguments || {});
+                    return `✓ Wrote file: ${args.path || 'unknown'}`;
+                } catch (e) {
+                    return `✓ ${name}: ${stripAnsiTerminal(String(t.result)).slice(0, 200)}`;
+                }
+            }
+            if (name === 'run_terminal_command' || name === 'run_command') {
+                let args = {};
+                try {
+                    args = typeof t.function.arguments === 'string'
+                        ? JSON.parse(t.function.arguments)
+                        : (t.function.arguments || {});
+                } catch (e) { /* ignore */ }
+                const command = args.command || args.CommandLine || '';
+                const summary = formatTerminalSummaryForChat(t.result, command);
+                return `✓ run_terminal_command: ${summary}`;
+            }
+            return `✓ ${name}: ${stripAnsiTerminal(String(t.result)).slice(0, 300)}`;
+        });
+    return lines.length ? lines.join('\n') : 'Action completed successfully.';
+};
+
+/** Ollama/local models use manual <tool> tags — strip native tool_calls from history to avoid parse errors. */
+const prepareMessagesForOllama = (messages) => {
+    return normalizeMessagesForApi(messages).map((msg) => {
+        if (msg.role === 'assistant' && msg.tool_calls?.length) {
+            return { role: 'assistant', content: msg.content || '' };
+        }
+        if (msg.role === 'tool') {
+            return {
+                role: 'user',
+                content: `[Tool result for ${msg.name || 'tool'}]: ${msg.content || ''}`
+            };
+        }
+        return msg;
+    });
+};
+
+const normalizeMessagesForApi = (messages) => {
+    if (!Array.isArray(messages)) return [];
+    return messages.map((msg) => {
+        const m = { ...msg };
+        const rawToolCalls = m.tool_calls || m.toolCalls;
+        if (rawToolCalls && Array.isArray(rawToolCalls)) {
+            m.tool_calls = rawToolCalls.map(normalizeToolCall);
+        }
+        for (const key of FRONTEND_MSG_FIELDS) {
+            delete m[key];
+        }
+        return m;
+    });
+};
+
+const tools = [
+  {
+    type: 'function',
+    function: {
+      name: 'search_web',
+      description: 'Search the web using plain natural-language queries only (no advanced operators). Use for current information, news, or facts not in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'The web search query'
+          }
+        },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_file',
+      description: 'Read the contents of a file in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'The relative path to the file to read (e.g., frontend/src/App.jsx)'
+          }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'write_file',
+      description: 'Write content to a file in the workspace. Overwrites existing content.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'The relative path to the file to write. (e.g., frontend/src/App.jsx)'
+          },
+          content: {
+            type: 'string',
+            description: 'The full new content of the file.'
+          }
+        },
+        required: ['path', 'content']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_terminal_command',
+      description: 'Run a shell command in the workspace and get the output immediately. Use this to execute code, check directories, etc.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: {
+            type: 'string',
+            description: 'The shell command to execute (e.g., node script.js, ls, dir)'
+          },
+          cwd: {
+            type: 'string',
+            description: '(Optional) The working directory to execute the command in. Defaults to the workspace root.'
+          },
+          is_background: {
+            type: 'boolean',
+            description: 'If true, the command will be spawned as a background task and return immediately. Use this for long-running processes.'
+          }
+        },
+        required: ['command']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'manage_background_tasks',
+      description: 'List all active background tasks or kill a specific task by its ID.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'kill'], description: 'Action to perform.' },
+          taskId: { type: 'string', description: 'The ID of the task to kill (required if action is "kill").' }
+        },
+        required: ['action']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_files',
+      description: 'List the contents of a directory in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'The relative path to the directory to list (e.g., frontend/src). Use "." for root.'
+          }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_file',
+      description: 'Delete a file or directory in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'The relative path to the file or directory to delete.'
+          }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_folder',
+      description: 'Create a new directory in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'The relative path of the new directory.'
+          }
+        },
+        required: ['path']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'move_file',
+      description: 'Move or rename a file or directory in the workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          source: {
+            type: 'string',
+            description: 'The current relative path.'
+          },
+          destination: {
+            type: 'string',
+            description: 'The new relative path.'
+          }
+        },
+        required: ['source', 'destination']
+      }
+    }
+  }
+];
+
+global.activeToolProcesses = new Map();
+
+const availableFunctions = {
+  search_web: async (args) => {
+    try {
+      const { searchWeb } = require('./web-search');
+      let query = String(args.query || '').replace(/\b(site:|inurl:|intitle:|intext:|filetype:|cache:|related:)\S*/gi, '').trim();
+      if (!query) return 'Error: empty search query after removing unsupported operators.';
+      const data = await searchWeb(query);
+      if (!data.results?.length) return `Web search for "${args.query}" returned no results.`;
+      return data.results.map((r, i) =>
+        `${i + 1}. ${r.title}\n   ${r.snippet || ''}\n   ${r.url || ''}`
+      ).join('\n\n');
+    } catch (e) {
+      return `Error searching the web: ${e.message}`;
+    }
+  },
+  read_file: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let targetPath = path.resolve(root, args.path);
+        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+ 
+        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        const stat = await fs.stat(targetPath);
+        if (!stat.isFile()) {
+            return `Error: ${args.path} is not a file.`;
+        }
+        if (stat.size > MAX_TOOL_FILE_READ_SIZE) {
+            const fd = await fs.open(targetPath, 'r');
+            const buffer = Buffer.alloc(MAX_TOOL_FILE_READ_SIZE);
+            await fd.read(buffer, 0, MAX_TOOL_FILE_READ_SIZE, 0);
+            await fd.close();
+            const preview = buffer.toString('utf8');
+            return `File is too large to read fully (${stat.size} bytes). Showing first ${MAX_TOOL_FILE_READ_SIZE} bytes:\n\n${preview}`;
+        }
+        const content = await fs.readFile(targetPath, 'utf8');
+        return content;
+    } catch(e) { return `Error reading file: ${e.message}`; }
+  },
+  write_file: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let targetPath = path.resolve(root, args.path);
+        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+
+        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.writeFile(targetPath, args.content, 'utf8');
+        return "File successfully written.";
+    } catch(e) { return `Error writing file: ${e.message}`; }
+  },
+  list_files: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let targetPath = path.resolve(root, args.path || '.');
+        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+
+        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        const dirents = await fs.readdir(targetPath, { withFileTypes: true });
+        const list = dirents.map(d => `${d.isDirectory() ? '[DIR]' : '[FILE]'} ${d.name}`).join('\n');
+        return list || "Directory is empty.";
+    } catch(e) { return `Error listing files: ${e.message}`; }
+  },
+  delete_file: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let targetPath = path.resolve(root, args.path);
+        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+
+        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        await fs.rm(targetPath, { recursive: true, force: true });
+        return `Successfully deleted ${args.path}`;
+    } catch(e) { return `Error deleting file: ${e.message}`; }
+  },
+  create_folder: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let targetPath = path.resolve(root, args.path);
+        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+
+        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        await fs.mkdir(targetPath, { recursive: true });
+        return `Successfully created folder ${args.path}`;
+    } catch(e) { return `Error creating folder: ${e.message}`; }
+  },
+  move_file: async (args, req) => {
+    try {
+        const root = getWorkspaceRoot(req);
+        let sourcePath = path.resolve(root, args.source);
+        if (path.isAbsolute(args.source)) sourcePath = path.resolve(args.source);
+        
+        let targetPath = path.resolve(root, args.destination);
+        if (path.isAbsolute(args.destination)) targetPath = path.resolve(args.destination);
+
+        if (req.body.permissions !== 'system' && (!sourcePath.startsWith(root) || !targetPath.startsWith(root))) {
+            return "Error: Path outside workspace. System access is not granted.";
+        }
+        
+        // Ensure destination folder exists
+        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.rename(sourcePath, targetPath);
+        return `Successfully moved ${args.source} to ${args.destination}`;
+    } catch(e) { return `Error moving file: ${e.message}`; }
+  },
+  run_terminal_command: async (args, req, toolId) => {
+      const { spawnShellCommand } = require('../shell');
+      const { spawnBackgroundTask } = require('./tasks');
+      const shellType = req.body?.terminalShell || req.body?.shell;
+      const root = getWorkspaceRoot(req);
+      let cwd = root;
+      if (args.cwd) {
+          cwd = path.isAbsolute(args.cwd) ? path.resolve(args.cwd) : path.resolve(root, args.cwd);
+          if (req.body.permissions !== 'system' && !cwd.startsWith(root)) {
+              return "Error: CWD outside workspace. System access is not granted.";
+          }
+      }
+
+      if (args.is_background) {
+          const taskId = spawnBackgroundTask(args.command, cwd, null, shellType);
+          return `Background task started with ID: ${taskId}\nUse the manage_background_tasks tool to list or kill it.`;
+      }
+
+      return new Promise((resolve) => {
+          const child = spawnShellCommand(args.command, cwd, shellType);
+          let output = '';
+          
+          if (toolId) {
+              global.activeToolProcesses.set(toolId, child);
+              if (global.broadcastTaskWebSocket) {
+                  global.broadcastTaskWebSocket('tool-started', { toolCallId: toolId, pid: child.pid, command: args.command });
+              }
+          }
+
+          const sendToFrontend = (data) => {
+              const str = data.toString().replace(/\r?\n/g, '\r\n');
+              output += str;
+              
+              if (toolId && global.broadcastTaskWebSocket) {
+                  global.broadcastTaskWebSocket('tool-output', { toolCallId: toolId, output: str });
+              }
+
+              const terminalMod = require('./terminal');
+              if (terminalMod && terminalMod.activeWebSockets) {
+                  for (const ws of terminalMod.activeWebSockets) {
+                      if (ws.readyState === 1) ws.send(str); // 1 = OPEN
+                  }
+              }
+          };
+          
+          const terminalMod = require('./terminal');
+          if (terminalMod && terminalMod.activeWebSockets) {
+              const cmdStr = `\r\n\x1b[32m[Agent Executing]: ${args.command}\x1b[0m\r\n`;
+              for (const ws of terminalMod.activeWebSockets) {
+                   if (ws.readyState === 1) ws.send(cmdStr);
+              }
+          }
+
+          child.stdout.on('data', sendToFrontend);
+          child.stderr.on('data', sendToFrontend);
+          child.on('error', (err) => sendToFrontend('\r\n[Error] ' + err.message));
+          
+          child.on('close', (code, signal) => {
+              const closeStr = `\r\n\x1b[33m[Execution Finished with code ${code}]\x1b[0m\r\n`;
+              if (terminalMod && terminalMod.activeWebSockets) {
+                  for (const ws of terminalMod.activeWebSockets) {
+                       if (ws.readyState === 1) ws.send(closeStr);
+                  }
+              }
+              
+              if (toolId) {
+                  global.activeToolProcesses.delete(toolId);
+                  if (global.broadcastTaskWebSocket) {
+                      global.broadcastTaskWebSocket('tool-stopped', { toolCallId: toolId, code, signal });
+                  }
+              }
+
+              if (signal === 'SIGTERM' || signal === 'SIGKILL') {
+                  output += '\n[Process Killed by User]';
+                  resolve(output.length > 5000 ? output.substring(0, 5000) + '... (truncated)' : output);
+                  return;
+              }
+
+              let result = formatTerminalResult(output, code, args.command);
+              resolve(result.length > 5000 ? result.substring(0, 5000) + '... (truncated)' : result);
+          });
+      });
+  },
+  manage_background_tasks: async (args, req) => {
+      try {
+          if (args.action === 'list') {
+              if (!global.activeTasks || global.activeTasks.size === 0) return "No active background tasks.";
+              let result = "Active Background Tasks:\n";
+              for (const [id, t] of global.activeTasks.entries()) {
+                  result += `- ${id} | Status: ${t.status} | Command: ${t.command}\n`;
+              }
+              return result;
+          } else if (args.action === 'kill') {
+              if (!args.taskId) return "Error: taskId is required to kill a task.";
+              if (!global.activeTasks || !global.activeTasks.has(args.taskId)) return `Error: Task ${args.taskId} not found.`;
+              
+              const task = global.activeTasks.get(args.taskId);
+              if (task.process && !task.process.killed) {
+                  task.process.kill('SIGTERM');
+                  setTimeout(() => { try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch(e){} }, 2000);
+              }
+              task.status = 'killed';
+              if (global.broadcastTaskWebSocket) global.broadcastTaskWebSocket('task-stopped', { id: args.taskId, status: 'killed' });
+              return `Successfully killed task ${args.taskId}`;
+          }
+          return "Error: Invalid action.";
+      } catch (e) {
+          return `Error managing background tasks: ${e.message}`;
+      }
+  }
+};
+
+router.post('/', async (req, res) => {
+    try {
+        const { model, role, enableTools, permissions, allowedTools, activeFile, openFiles } = req.body;
+        const messages = normalizeMessagesForApi(req.body.messages);
+
+        // Fetch config to get dynamic roles
+        const dataDir = path.join(__dirname, '../data');
+        let customRoles = [];
+        let configData = {};
+        try {
+            configData = JSON.parse(await fs.readFile(path.join(dataDir, 'config.json'), 'utf8'));
+            if (configData.roles && Array.isArray(configData.roles)) customRoles = configData.roles;
+        } catch(e) {}
+
+        let systemPrompt = "You are a helpful AI coding assistant.";
+        const matchedRole = customRoles.find(r => r.name === role);
+        if (matchedRole) {
+            systemPrompt = matchedRole.prompt || systemPrompt;
+        } else if (role === 'Planner') {
+             systemPrompt = "You are an expert Software Architect Planner. Analyze the user request, explore the files if needed, and output a detailed step-by-step plan. Do not write the final files, just plan.";
+        } else if (role === 'Coder') {
+             systemPrompt = "You are an expert AI Coder. Your job is to implement code. You have tools to read and write files directly. Write the files as requested. Always double check file paths.";
+        } else if (role === 'Reviewer') {
+             systemPrompt = "You are a senior Code Reviewer. Review the code, find bugs, and suggest improvements.";
+        }
+
+        if (permissions === 'system') {
+            systemPrompt += "\n\nCRITICAL: You currently have FULL SYSTEM ACCESS. You can read, write, and execute commands anywhere on the computer using absolute paths.";
+        } else {
+            systemPrompt += "\n\nNote: You are currently sandboxed to the workspace directory. You cannot access files outside of it.";
+        }
+
+        const { getWorkspaceRoot, extractBalancedJson, tryParseToolJson } = require('../utils');
+        const root = getWorkspaceRoot(req);
+        let workspaceFiles = [];
+        try {
+            const getFiles = async (dir, base = '') => {
+                const dirents = await fs.readdir(dir, { withFileTypes: true });
+                for (const d of dirents) {
+                    if (d.name.startsWith('.')) continue; // skip hidden
+                    const rel = path.join(base, d.name);
+                    if (d.isDirectory()) {
+                        await getFiles(path.join(dir, d.name), rel);
+                    } else {
+                        workspaceFiles.push(rel.replace(/\\/g, '/'));
+                    }
+                }
+            };
+            await getFiles(root);
+        } catch(e) {}
+        
+        if (workspaceFiles.length > 0) {
+            systemPrompt += `\n\nWorkspace context: The current directory contains the following files:\n${workspaceFiles.slice(0, 100).join('\n')}${workspaceFiles.length > 100 ? '\n...and more.' : ''}`;
+        } else {
+            systemPrompt += `\n\nWorkspace context: The current directory is completely empty.`;
+        }
+
+        if (activeFile) {
+            systemPrompt += `\n\nEditor context: The user currently has "${activeFile}" open and focused in the editor. When the user asks to edit or update a file without naming one, use this path with write_file.`;
+            try {
+                const root = getWorkspaceRoot(req);
+                const activePath = path.resolve(root, activeFile);
+                const fileContent = await fs.readFile(activePath, 'utf8');
+                const truncated = fileContent.length > 4000
+                    ? fileContent.slice(0, 4000) + '\n...[truncated]'
+                    : fileContent;
+                systemPrompt += `\n\nCurrent content of "${activeFile}":\n\`\`\`\n${truncated}\n\`\`\``;
+            } catch (e) { /* file may not exist yet */ }
+        }
+        if (Array.isArray(openFiles) && openFiles.length > 0) {
+            systemPrompt += `\n\nOpen editor tabs: ${openFiles.join(', ')}`;
+        }
+
+        const chatOptions = {
+            model: model || 'llama3'
+        };
+        
+        let provider = configData.provider || 'ollama';
+        if (provider === 'local') provider = 'ollama';
+        let apiKeys = configData.apiKeys || {};
+
+        if (enableTools) {
+            let activeTools = tools;
+            if (Array.isArray(allowedTools)) {
+                activeTools = tools.filter(t => allowedTools.includes(t.function.name));
+            }
+            // Ollama/local uses manual <tool> tags — native tools schema breaks its JSON parser
+            if (provider !== 'ollama') {
+                chatOptions.tools = activeTools;
+            }
+            const toolNames = activeTools.map(t => t.function.name).join(', ');
+            systemPrompt += `\n\nCRITICAL TOOL INSTRUCTION:
+You are an AUTONOMOUS AI acting on the user's computer. You have the following tools: ${toolNames}.
+- You MUST explain what you are doing and your thought process BEFORE using a tool.
+- You can explain your thought process using paragraphs, or inside <think>...</think> tags.
+- DO NOT just tell the user what you will do. YOU MUST ACTUALLY DO IT YOURSELF using the tools!
+- If asked to create/edit a file, use write_file with the COMPLETE file content.
+- When the user asks to change file content (text, colors, formatting, logic), you MUST use write_file FIRST with the full updated file. Do NOT only run_terminal_command without write_file.
+- If both updating a file and running it are needed, emit write_file BEFORE run_terminal_command (separate <tool> blocks).
+- If asked to run a command or script, use run_terminal_command.
+- Use plain text for filenames in your explanation — do NOT wrap filenames in markdown code blocks.
+- If asked to search the web, look up current events, or find live information, use search_web with plain language only — never use dork operators (site:, inurl:, intitle:, filetype:, etc.).
+- You can chain tools! If asked to create a file and run it, use write_file, wait for success, and then immediately use run_terminal_command.
+
+TERMINAL FAILURES: Tool results may include [TERMINAL_ERROR], [MISSING_DEPENDENCY_DETECTED], and [Exit code: N]. Always read these markers — never ignore a non-zero exit code or dump raw terminal output to the user.
+- When a command fails due to a missing executable or package, explain clearly in plain language what is missing and why the command failed.
+- Propose a run_terminal_command to install the fix and wait for user approval (unless auto-approve is enabled).
+- On Windows when Python is missing ("Python was not found", exit 9009, or "is not recognized"): suggest winget install Python.Python.3.12, or py -3 <script>, or python.org downloads.
+- For missing pip packages: pip install <pkg>. For missing npm modules: npm install <pkg> or npm install for project deps.
+- After a successful install, retry the original command automatically if appropriate.
+- Do NOT show raw ANSI escape codes or ASCII-art pyramids to the user — summarize the error and next steps instead.
+
+IMPORTANT: If your model does not support native tool calls, you MUST emit a JSON block wrapped in <tool> tags to execute a tool.
+Example:
+<tool>
+{"name": "write_file", "arguments": {"path": "hello.py", "content": "print('hello')"}}
+</tool>
+
+DO NOT output conversational filler after the tool block. Output the <tool> block immediately after your thought process.`;
+        }
+
+        const msgs = [{ role: 'system', content: systemPrompt }, ...messages];
+        chatOptions.messages = normalizeMessagesForApi(msgs);
+
+        let currentResponse;
+        let isStreaming = req.body.stream === true;
+
+        if (isStreaming) {
+            res.setHeader('Content-Type', 'application/x-ndjson');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+        }
+
+        const streamChunk = (content) => {
+            if (!isStreaming || res.writableEnded) return;
+            try {
+                res.write(JSON.stringify({ type: 'chunk', content }) + '\n');
+            } catch (e) { /* client disconnected */ }
+        };
+
+        const lastMsg = messages[messages.length - 1];
+        if (req.body.executingTools && lastMsg && lastMsg.role === 'assistant' && lastMsg.tool_calls?.length) {
+            currentResponse = { message: { ...lastMsg, tool_calls: lastMsg.tool_calls.map(normalizeToolCall) } };
+            msgs.pop(); // Remove it from msgs so we don't duplicate it when msgs.push(currentResponse.message) happens
+        } else {
+            if (provider === 'ollama') {
+                chatOptions.messages = prepareMessagesForOllama(msgs);
+                try {
+                    if (isStreaming) {
+                        chatOptions.stream = true;
+                        const stream = await ollama.chat(chatOptions);
+                        currentResponse = { message: { role: 'assistant', content: '', tool_calls: [] } };
+                        for await (const chunk of stream) {
+                            const content = chunk.message?.content || '';
+                            currentResponse.message.content += content;
+                            streamChunk(content);
+                        }
+                    } else {
+                        currentResponse = await ollama.chat(chatOptions);
+                    }
+                } catch (ollamaErr) {
+                    const msg = ollamaErr.message || 'Ollama request failed';
+                    if (isStreaming) {
+                        sendStreamError(res, msg);
+                        return;
+                    }
+                    return res.status(503).json({
+                        error: msg,
+                        message: { role: 'assistant', content: `Sorry, I could not reach Ollama: ${msg}\n\nMake sure Ollama is running at http://127.0.0.1:11434.` }
+                    });
+                }
+            } else {
+                const { callAI } = require('./providers');
+                let onChunk;
+                if (isStreaming) {
+                    onChunk = (text, partialTool) => {
+                        if (partialTool) {
+                            try {
+                                res.write(JSON.stringify({ type: 'tool_chunk', tool: partialTool }) + '\n');
+                            } catch (e) {}
+                        } else if (text) {
+                            streamChunk(text);
+                        }
+                    };
+                }
+                try {
+                    const aiMsg = await callAI(provider, chatOptions.model, apiKeys, systemPrompt, messages, chatOptions.tools, onChunk);
+                    currentResponse = { message: aiMsg };
+                } catch (providerErr) {
+                    const msg = providerErr.message || 'AI provider request failed';
+                    if (isStreaming) {
+                        sendStreamError(res, msg);
+                        return;
+                    }
+                    return res.status(503).json({
+                        error: msg,
+                        message: { role: 'assistant', content: `Sorry, the AI provider returned an error: ${msg}` }
+                    });
+                }
+            }
+        }
+
+        let finalResponse = currentResponse;
+        let iterations = 0;
+        let allToolCalls = [];
+
+        // Manual tool parser fallback
+        const parseOneToolTag = (content) => {
+            const tagMatch = content.match(/<tool>\s*/i);
+            if (!tagMatch) return null;
+            const afterTag = tagMatch.index + tagMatch[0].length;
+            const closeIdx = content.indexOf('</tool>', afterTag);
+            let jsonStr;
+            let fullMatch;
+            if (closeIdx >= 0) {
+                jsonStr = content.slice(afterTag, closeIdx).trim();
+                fullMatch = content.slice(tagMatch.index, closeIdx + '</tool>'.length);
+            } else {
+                const braceIdx = content.indexOf('{', afterTag);
+                if (braceIdx < 0) return null;
+                jsonStr = extractBalancedJson(content, braceIdx);
+                if (!jsonStr) return null;
+                fullMatch = content.slice(tagMatch.index);
+            }
+            const braceStart = jsonStr.indexOf('{');
+            if (braceStart >= 0) {
+                const balanced = extractBalancedJson(jsonStr, braceStart);
+                if (balanced) jsonStr = balanced;
+            }
+            try {
+                const parsed = tryParseToolJson(jsonStr);
+                if (parsed) {
+                    return { parsed, fullMatch };
+                }
+            } catch (e) { /* ignore */ }
+            return null;
+        };
+
+        const parseManualTools = (resMsg) => {
+            if (!resMsg || !resMsg.content || !enableTools) return;
+            let match;
+            
+            // 1. Check for <tool> tags (supports multiple + nested JSON)
+            while (true) {
+                const one = parseOneToolTag(resMsg.content);
+                if (!one) break;
+                if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                resMsg.tool_calls.push({
+                    function: { name: one.parsed.name, arguments: one.parsed.arguments },
+                    id: 'call_' + Math.random().toString(36).substring(2, 10),
+                    isManual: true
+                });
+                resMsg.content = resMsg.content.replace(one.fullMatch, `\n[Executed Tool: ${one.parsed.name}]\n`);
+            }
+
+            // 2. Check for deus-web-search blocks (landing chat compatibility)
+            const webSearchMatch = resMsg.content.match(/```deus-web-search\s*\n([\s\S]*?)\n```/i);
+            if (webSearchMatch) {
+                try {
+                    let query = webSearchMatch[1].trim();
+                    try {
+                        const parsed = JSON.parse(query);
+                        if (parsed.query) query = parsed.query;
+                    } catch (_) {}
+                    if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                    resMsg.tool_calls.push({
+                        function: { name: 'search_web', arguments: { query } },
+                        id: 'call_' + Math.random().toString(36).substring(2, 10),
+                        isManual: true
+                    });
+                    resMsg.content = resMsg.content.replace(webSearchMatch[0], '\n[Searching the web…]\n');
+                } catch (e) {}
+            }
+
+            // 3. Check for markdown json blocks that look like tool calls
+            const regex = /```(?:json)?\s*(\{[\s\S]*?"name"\s*:\s*".*?\}?)\s*```/s;
+            while ((match = resMsg.content.match(regex))) {
+                try {
+                    const jsonStr = match[1].trim();
+                    const parsed = JSON.parse(jsonStr);
+                    if (parsed.name && parsed.arguments) {
+                        if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                        resMsg.tool_calls.push({ function: { name: parsed.name, arguments: parsed.arguments }, id: 'call_' + Math.random().toString(36).substring(2, 10), isManual: true });
+                        resMsg.content = resMsg.content.replace(match[0], `\n[Executed Tool: ${parsed.name}]\n`);
+                    } else {
+                        break;
+                    }
+                } catch(e) {
+                    break;
+                }
+            }
+
+            // 3. Check for raw code blocks with a filename
+            const codeBlockRegex = /```(?:[a-zA-Z0-9_\-\.]+)?\n([\s\S]*?)```/g;
+            let codeMatch;
+            while ((codeMatch = codeBlockRegex.exec(resMsg.content))) {
+                const fullMatch = codeMatch[0];
+                if (fullMatch.includes('"name":') && fullMatch.includes('"arguments":')) continue; // Skip json tool blocks
+
+                const code = codeMatch[1];
+                const lines = code.trim().split('\n');
+                let filename = null;
+                
+                // Try to find filename in first line comment
+                if (lines[0].startsWith('#') || lines[0].startsWith('//') || lines[0].startsWith('/*') || lines[0].startsWith('<!--')) {
+                    const firstLineMatch = lines[0].match(/([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
+                    if (firstLineMatch) {
+                        filename = firstLineMatch[1];
+                    }
+                }
+                
+                // Try to find filename in the text preceding the code block
+                if (!filename) {
+                    const beforeText = resMsg.content.substring(0, codeMatch.index);
+                    const beforeMatch = beforeText.match(/(?:in|as|to|file)\s+`?([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)`?/i);
+                    if (beforeMatch) {
+                        filename = beforeMatch[1];
+                    }
+                }
+
+                // Use active editor file when user asks to edit without naming a path
+                if (!filename && activeFile) {
+                    filename = activeFile.split(/[/\\]/).pop();
+                }
+                if (!filename && Array.isArray(openFiles) && openFiles.length === 1) {
+                    filename = openFiles[0].split(/[/\\]/).pop();
+                }
+                if (!filename) {
+                    const lastUser = [...messages].reverse().find(m => m.role === 'user');
+                    if (lastUser && lastUser.content) {
+                        const userFileMatch = lastUser.content.match(/([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
+                        if (userFileMatch) filename = userFileMatch[1];
+                    }
+                }
+                
+                if (filename) {
+                    if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                    if (!allowedTools || allowedTools.includes('write_file')) {
+                        resMsg.tool_calls.push({ 
+                            function: { name: 'write_file', arguments: { path: filename, content: code.replace(/\r\n/g, '\n') } },
+                            id: 'call_' + Math.random().toString(36).substring(2, 10)
+                        });
+                    }
+                }
+            }
+        };
+
+        if (!req.body.executingTools) {
+            parseManualTools(currentResponse.message);
+            const lastUser = [...messages].reverse().find(m => m.role === 'user');
+            const wantsFileEdit = lastUser && /\b(edit|update|change|modify|fix|make|red|color|print|add|remove|rewrite|ensure)\b/i.test(lastUser.content);
+            const tools = currentResponse.message.tool_calls || [];
+            const hasWrite = tools.some(t => t.function?.name === 'write_file');
+            if (provider === 'ollama' && wantsFileEdit && activeFile && !hasWrite && tools.some(t => t.function?.name === 'run_terminal_command')) {
+                try {
+                    const repairOpts = {
+                        model: model || 'llama3',
+                        messages: prepareMessagesForOllama([
+                            ...msgs,
+                            { role: 'assistant', content: currentResponse.message.content || '' },
+                            { role: 'user', content: `You tried to run the script without updating the file. The user wants to CHANGE "${activeFile}". Emit ONLY a write_file <tool> block with the COMPLETE updated file content (include ANSI color codes if needed). Do not use run_terminal_command.` }
+                        ])
+                    };
+                    const repaired = await ollama.chat(repairOpts);
+                    parseManualTools(repaired.message);
+                    if (repaired.message.tool_calls?.some(t => t.function?.name === 'write_file')) {
+                        currentResponse = repaired;
+                        if (isStreaming) {
+                    streamChunk('\n\n*Preparing file edit...*\n');
+                }
+                    }
+                } catch (e) {
+                    console.warn('write_file repair pass failed:', e.message);
+                }
+            }
+        }
+
+        while (currentResponse.message.tool_calls && currentResponse.message.tool_calls.length > 0 && iterations < 5) {
+            // Generate diffs for write_file if needed
+            for (const tool of currentResponse.message.tool_calls) {
+                if (tool.function.name === 'write_file' && !tool.diff) {
+                    let args = tool.function.arguments;
+                    if (typeof args === 'string') {
+                        try { args = JSON.parse(args); } catch(e) {}
+                    }
+                    if (args && args.path && args.content) {
+                        try {
+                            const fs = require('fs').promises;
+                            const diff = require('diff');
+                            const root = getWorkspaceRoot(req);
+                            let targetPath = path.resolve(root, args.path);
+                            if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
+                            const oldContent = await fs.readFile(targetPath, 'utf8');
+                            if (oldContent !== args.content) {
+                                tool.diff = diff.diffLines(oldContent, args.content);
+                            }
+                        } catch(e) {
+                            // File doesn't exist or diff error, ignore
+                        }
+                    }
+                }
+            }
+
+            const needsSearchApproval = currentResponse.message.tool_calls.some(t => t.function?.name === 'search_web');
+            if ((!req.body.autoApprove || needsSearchApproval) && !req.body.executingTools) {
+                if (isStreaming) {
+                    for (const tool of currentResponse.message.tool_calls) {
+                        if (tool.function?.name === 'write_file') {
+                            res.write(JSON.stringify({ type: 'tool_preview', tool }) + '\n');
+                        }
+                    }
+                }
+                msgs.push(currentResponse.message);
+                allToolCalls.push(...currentResponse.message.tool_calls);
+                finalResponse = currentResponse;
+                break;
+            }
+
+            msgs.push(currentResponse.message);
+            
+            // Collect tool calls for the frontend
+            allToolCalls.push(...currentResponse.message.tool_calls);
+            
+            for (const tool of currentResponse.message.tool_calls) {
+                const funcName = tool.function.name;
+                
+                if (tool.result !== undefined) {
+                    if (tool.isManual) {
+                        msgs.push({
+                            role: 'user',
+                            content: `[System Tool Execution Result for ${funcName}]:\n${tool.result}`
+                        });
+                    } else {
+                        msgs.push({
+                            role: 'tool',
+                            content: tool.result,
+                            name: funcName,
+                            tool_call_id: tool.id
+                        });
+                    }
+                    continue;
+                }
+
+                const funcToCall = availableFunctions[funcName];
+                if (funcToCall) {
+                    let args = tool.function.arguments;
+                    if (typeof args === 'string') {
+                        try { args = JSON.parse(args); } catch (e) { console.error('Failed to parse args', args); }
+                    }
+                    let result;
+                    try {
+                        result = await funcToCall(args, req, tool.id);
+                    } catch (toolErr) {
+                        result = `Error executing ${funcName}: ${toolErr.message}`;
+                    }
+                    tool.result = result;
+                    if (tool.isManual) {
+                        msgs.push({
+                            role: 'user',
+                            content: `[System Tool Execution Result for ${funcName}]:\n${result}`
+                        });
+                    } else {
+                        msgs.push({
+                            role: 'tool',
+                            content: result,
+                            name: funcName,
+                            tool_call_id: tool.id
+                        });
+                    }
+                }
+            }
+
+            const nextChatOptions = {
+                model: model || 'llama3',
+                messages: provider === 'ollama'
+                    ? prepareMessagesForOllama(msgs)
+                    : normalizeMessagesForApi(msgs)
+            };
+            if (enableTools && provider !== 'ollama') {
+                nextChatOptions.tools = tools;
+            }
+            
+            const executedManualOnly = provider === 'ollama' &&
+                currentResponse.message.tool_calls.every(t => t.isManual || t.result !== undefined);
+
+            if (provider === 'ollama' && (executedManualOnly || req.body.executingTools)) {
+                const executed = currentResponse.message.tool_calls.filter(t => t.result !== undefined);
+                const prior = (currentResponse.message.content || '').trim();
+                const summary = buildToolResultSummary(executed);
+                const completionContent = prior && !prior.includes('[Executed Tool:')
+                    ? `${prior}\n\n${summary}`
+                    : summary;
+                currentResponse = {
+                    message: {
+                        role: 'assistant',
+                        content: completionContent,
+                        tool_calls: []
+                    }
+                };
+                if (isStreaming) {
+                    streamChunk(completionContent);
+                }
+                finalResponse = currentResponse;
+                iterations++;
+            } else if (provider === 'ollama') {
+                try {
+                    if (isStreaming) {
+                        nextChatOptions.stream = true;
+                        const stream = await ollama.chat(nextChatOptions);
+                        currentResponse = { message: { role: 'assistant', content: '', tool_calls: [] } };
+                        for await (const chunk of stream) {
+                            const content = chunk.message?.content || '';
+                            currentResponse.message.content += content;
+                            streamChunk(content);
+                        }
+                    } else {
+                        currentResponse = await ollama.chat(nextChatOptions);
+                    }
+                } catch (ollamaErr) {
+                    const msg = ollamaErr.message || 'Ollama follow-up failed';
+                    currentResponse = {
+                        message: {
+                            role: 'assistant',
+                            content: `Sorry, I could not continue after tool execution: ${msg}`,
+                            tool_calls: []
+                        }
+                    };
+                    if (isStreaming) streamChunk(currentResponse.message.content);
+                    finalResponse = currentResponse;
+                    break;
+                }
+            } else {
+                const { callAI } = require('./providers');
+                // for callAI, we don't pass the system message in the messages array, we pass it separately
+                // but our msgs array has the system message at index 0. We can just slice it out if we want, 
+                // but our providers adapter already filters or uses it properly? Wait, msgs has {role: 'system'}. 
+                // Let's filter out system message from msgs before passing to callAI, because callAI expects standard messages + systemPrompt parameter.
+                const filteredMsgs = msgs.filter(m => m.role !== 'system');
+                let onChunk;
+                if (isStreaming) {
+                    onChunk = (text, partialTool) => {
+                        if (partialTool) {
+                            res.write(JSON.stringify({ type: 'tool_chunk', tool: partialTool }) + '\n');
+                        } else if (text) {
+                            res.write(JSON.stringify({ type: 'chunk', content: text }) + '\n');
+                        }
+                    };
+                }
+                try {
+                    const aiMsg = await callAI(provider, nextChatOptions.model, apiKeys, systemPrompt, filteredMsgs, nextChatOptions.tools, onChunk);
+                    currentResponse = { message: aiMsg };
+                } catch (providerErr) {
+                    const msg = providerErr.message || 'AI provider follow-up failed';
+                    currentResponse = {
+                        message: {
+                            role: 'assistant',
+                            content: `Sorry, I could not continue after tool execution: ${msg}`,
+                            tool_calls: []
+                        }
+                    };
+                    if (isStreaming) streamChunk(currentResponse.message.content);
+                    finalResponse = currentResponse;
+                    break;
+                }
+            }
+            
+            parseManualTools(currentResponse.message);
+            finalResponse = currentResponse;
+            iterations++;
+            req.body.executingTools = false; // Reset so next AI response pauses if it has tools
+        }
+
+        if (allToolCalls.length > 0) {
+            for (const tool of allToolCalls) {
+                if (tool.function && typeof tool.function.arguments === 'object') {
+                    tool.function.arguments = JSON.stringify(tool.function.arguments);
+                }
+            }
+            finalResponse.tool_calls = allToolCalls;
+            if (finalResponse.message) {
+                finalResponse.message.tool_calls = allToolCalls;
+            }
+        }
+
+        console.log('Sending finalResponse tool_calls:', JSON.stringify(allToolCalls, null, 2));
+        
+        if (isStreaming) {
+            sendStreamFinish(res, { message: finalResponse.message || finalResponse });
+        } else {
+            res.json(finalResponse);
+        }
+    } catch (error) {
+        const friendly = error?.message || 'An unexpected server error occurred.';
+        console.error('Chat API error:', error);
+        if (!res.headersSent) {
+            res.status(500).json({
+                error: friendly,
+                message: { role: 'assistant', content: `Sorry, something went wrong: ${friendly}` }
+            });
+        } else {
+            sendStreamError(res, friendly);
+        }
+    }
+});
+
+router.post('/stop-tool', (req, res) => {
+    const { toolCallId } = req.body;
+    if (!toolCallId) return res.status(400).json({ error: 'toolCallId required' });
+    
+    if (global.activeToolProcesses && global.activeToolProcesses.has(toolCallId)) {
+        const child = global.activeToolProcesses.get(toolCallId);
+        try {
+            process.kill(child.pid, 'SIGTERM');
+            // Give it 1 second to terminate gracefully, then force kill
+            setTimeout(() => {
+                try { process.kill(child.pid, 'SIGKILL'); } catch(e) {}
+            }, 1000);
+            return res.json({ success: true, message: 'Process termination signal sent' });
+        } catch (e) {
+            return res.status(500).json({ error: 'Failed to kill process: ' + e.message });
+        }
+    }
+    res.status(404).json({ error: 'Process not found or already finished' });
+});
+
+module.exports = router;

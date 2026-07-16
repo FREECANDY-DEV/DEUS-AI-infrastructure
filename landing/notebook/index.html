@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deus Notebook</title>
+    <!-- Use Marked.js for markdown parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- DOMPurify to prevent XSS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <!-- Highlight.js for Syntax Highlighting -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="../shared/scripts/deus_fonts.js"></script>
+    <script src="../shared/scripts/deus_sounds.js"></script>
+    <script src="../shared/scripts/deus-nav.js"></script>
+    <script src="../shared/scripts/deus_liquid_eye.js"></script>
+    <script src="../shared/scripts/deus_web_search.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Background Effects -->
+    <div id="bgEyeCanvas"></div>
+    <canvas id="noiseCanvas"></canvas>
+    <!-- Home View -->
+    <div id="homeView" class="home-view">
+        <div class="home-topbar">
+            <div class="home-header">
+                <button class="icon-btn" id="notebookBackBtn" onclick="handleNotebookBack()" title="Back" style="width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; margin-right: -8px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <button class="ascii-logo-btn" id="notebookHomeBtn" onclick="handleNotebookBack()" title="Back">
+                    <div id="asciiContainer"></div>
+                </button>
+                <div class="home-title">Notebooks</div>
+            </div>
+        </div>
+        
+        <div class="glass-box glass-box-col" style="position: relative;">
+            <div class="home-search-row">
+                <button type="button" class="new-notebook-btn" onclick="openNewBookModal(null)" title="New Notebook">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    New
+                </button>
+                <div class="search-container">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="text" class="search-input" id="globalSearchInput" placeholder="Search books and notes...">
+                </div>
+            </div>
+            <div class="sort-controls-box" id="sortBooksIcons">
+                <button class="icon-btn active" data-sort="newest" title="Newest First" onclick="setSortMode('newest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h4"/></svg></button>
+                <button class="icon-btn" data-sort="oldest" title="Oldest First" onclick="setSortMode('oldest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h4M4 12h10M4 18h16"/></svg></button>
+                <button class="icon-btn" data-sort="az" title="A-Z" onclick="setSortMode('az')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">A-Z</text></svg></button>
+                <button class="icon-btn" data-sort="za" title="Z-A" onclick="setSortMode('za')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">Z-A</text></svg></button>
+            </div>
+            <div id="homeContentArea">
+                <!-- Rendered dynamically -->
+            </div>
+
+            <div class="search-results-pane" id="searchResultsPane">
+                <div class="collection-header" style="margin-top: 0; padding: 0; border: none; margin-bottom: 12px;">Notes Search Results</div>
+                <div id="notesResultsContainer"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Workspace View -->
+    <div id="bookView" class="book-view" style="display: none;">
+        <button class="sidebar-mobile-toggle" id="sidebarMobileToggle" onclick="toggleMobileSidebar()" title="Open notebook menu" aria-label="Open notebook menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+        <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()"></div>
+        <div class="glass-box glass-box-row">
+            <div class="sidebar">
+            <div class="sidebar-header">
+                <button class="icon-btn" onclick="goHome()" title="Home">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+                </button>
+                <div class="sidebar-title" id="activeBookTitle">NOTEBOOKS</div>
+                <button class="icon-btn" title="Book Settings" onclick="openActiveBookSettings()" style="margin-left: auto;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+            </div>
+            <div class="sidebar-book-preview" id="sidebarBookPreview"></div>
+            <div class="sidebar-actions">
+                <button class="action-btn" id="newFolderBtn">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                    Group
+                </button>
+                <button class="action-btn" id="newNoteBtn">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                    Note
+                </button>
+            </div>
+            <div class="explorer" id="explorerTree"></div>
+        </div>
+
+        <div class="main-area">
+            <div id="noNoteSelected" class="empty-state">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                <div>Select or create a note to begin</div>
+            </div>
+
+            <div id="activeNoteArea" style="display: none; flex: 1; flex-direction: column;">
+                <div class="editor-header">
+                    <input type="text" class="note-title-input" id="noteTitleInput" placeholder="Untitled Note">
+                    <span id="noteMeta" class="note-meta"></span>
+                    <span id="noteMetaModel" class="note-meta-model"></span>
+                    <div class="view-toggles">
+                        <button class="toggle-btn" data-view="edit">Edit</button>
+                        <button class="toggle-btn active" data-view="split">Split</button>
+                        <button class="toggle-btn" data-view="preview">Preview</button>
+                    </div>
+                </div>
+                
+                <div class="workspace mode-split" id="workspaceContainer">
+                    <div class="pane" id="editorPane">
+                        <textarea class="markdown-input" id="markdownInput" placeholder="Write markdown here..."></textarea>
+                    </div>
+                    <div class="pane" id="previewPane">
+                        <div class="markdown-preview" id="markdownPreview"></div>
+                    </div>
+                </div>
+
+                <!-- AI Diff Review -->
+                <div id="aiDiffReview" class="ai-diff-review" style="display: none;">
+                    <div class="diff-header">
+                        <div class="diff-header-info">
+                            <span class="diff-badge">AI PROPOSED CHANGES</span>
+                            <span>"<span id="diffNoteTitle"></span>"</span>
+                            <span id="diffStats" style="font-size: 11px;"></span>
+                            <span id="diffModelInfo"></span>
+                        </div>
+                        <div class="diff-header-btns">
+                            <button class="nb-agent-btn approve" onclick="acceptAiDiff()">Accept Changes</button>
+                            <button class="nb-agent-btn reject" onclick="rejectAiDiff()">Reject</button>
+                        </div>
+                    </div>
+                    <div class="diff-body" id="diffBody"></div>
+                </div>
+            </div>
+        </div> <!-- End of main-area -->
+        </div> <!-- End of glass-box -->
+    </div> <!-- End of book-view -->
+
+    <!-- New/Edit Book Modal -->
+    <div id="newBookModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-title" id="bookModalTitle">Create New Book</div>
+            <div id="bookModalMeta" class="book-meta" style="display:none;"></div>
+            <input type="hidden" id="editBookId">
+
+            <div class="modal-section">
+                <div class="modal-section-title">General</div>
+                <label class="modal-label" for="newBookName">Book title</label>
+                <input type="text" id="newBookName" class="modal-input" placeholder="e.g. BLUE PRINT">
+                <label class="modal-label" for="newBookCollectionSelect">Collection</label>
+                <select class="modal-input" id="newBookCollectionSelect" style="margin-bottom: 0;">
+                    <option value="">No Collection</option>
+                </select>
+            </div>
+
+            <div class="modal-section">
+                <div class="modal-section-title">Cover Design</div>
+                <label class="modal-label">Pattern &amp; color</label>
+                <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+                    <select id="newBookCoverPattern" class="modal-input" style="margin-bottom: 0;">
+                        <option value="">Default Classic Pattern</option>
+                        <option value="blueprint">Blueprint Grid</option>
+                        <option value="dots">Dotted Pattern</option>
+                        <option value="lines">Diagonal Lines</option>
+                        <option value="none">Solid Color</option>
+                    </select>
+                    <input type="color" id="newBookCoverColor" class="modal-input" value="#DAD5DC" style="padding: 0; height: 38px; width: 60px; cursor: pointer; margin-bottom: 0;">
+                </div>
+                <label class="modal-label" for="newBookImageUrl">Cover image (overrides pattern)</label>
+                <input type="text" id="newBookImageUrl" class="modal-input" placeholder="Image URL (optional)" style="margin-bottom: 8px;">
+                <input type="file" id="newBookImageFile" class="modal-input" accept="image/*" style="padding: 6px; margin-bottom: 0;">
+            </div>
+
+            <div class="modal-section">
+                <div class="modal-section-title">Options</div>
+                <label class="modal-checkbox-row" for="newBookShowTitle">
+                    <input type="checkbox" id="newBookShowTitle" checked>
+                    <span>Show title text on the cover</span>
+                </label>
+                <div id="titlePosWrap" style="margin-top: 14px; display: flex; align-items: center; gap: 14px;">
+                    <div class="title-pos-grid" id="titlePosGrid">
+                        <button type="button" data-pos="top-left" title="Top left"></button>
+                        <button type="button" data-pos="top-center" title="Top center"></button>
+                        <button type="button" data-pos="top-right" title="Top right"></button>
+                        <button type="button" data-pos="middle-left" title="Middle left"></button>
+                        <button type="button" data-pos="middle-center" title="Center"></button>
+                        <button type="button" data-pos="middle-right" title="Middle right"></button>
+                        <button type="button" data-pos="bottom-left" title="Bottom left"></button>
+                        <button type="button" data-pos="bottom-center" title="Bottom center"></button>
+                        <button type="button" data-pos="bottom-right" title="Bottom right"></button>
+                    </div>
+                    <div>
+                        <div class="modal-label" style="margin-bottom: 2px;">Title position</div>
+                        <div id="titlePosLabel" style="font-size: 12px; color: #fff;">Center</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-actions" style="display: flex; justify-content: space-between; width: 100%;">
+                <button class="btn btn-cancel" id="bookModalDeleteBtn" style="color: var(--danger); display: none;" onclick="deleteActiveBookFromModal()">Delete</button>
+                <div style="display: flex; gap: 8px; margin-left: auto;">
+                    <button class="btn btn-cancel" onclick="closeNewBookModal()">Cancel</button>
+                    <button class="btn btn-primary" id="bookModalSubmitBtn" onclick="submitNewBook()">Create Book</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notebook AI Agent -->
+    <div class="nb-agent-fab" id="nbAgentFab" onclick="toggleNbAgent()" title="Notebook AI">
+        <canvas class="mini-eye-canvas" width="512" height="512"></canvas>
+    </div>
+    <div class="nb-agent-panel-wrap" id="nbAgentPanelWrap">
+        <button class="nb-agent-collapse-tab" id="nbAgentCollapseTab" onclick="toggleNbAgentCollapse()" title="Collapse panel" aria-label="Collapse AI panel">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+        <div class="nb-agent-panel" id="nbAgentPanel">
+        <div class="nb-agent-header">
+            <div class="nb-agent-header-row">
+                <div class="nb-agent-title">
+                    <canvas class="mini-eye-canvas" width="512" height="512"></canvas>
+                    Notebook AI
+                </div>
+                <div style="display:flex; gap: 8px; flex-shrink:0;">
+                    <button class="nb-agent-close" id="nbSettingsBtn" onclick="toggleNbSettings()" title="AI Settings">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    </button>
+                    <button class="nb-agent-close" onclick="toggleNbAgent()" title="Close">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="nb-agent-location" id="nbAgentLocation">
+                <span class="nb-loc-label">Working location</span>
+            </div>
+        </div>
+        <div id="nbAgentSettings" class="nb-agent-settings" style="display:none;">
+            <div class="ai-dropdown-wrapper" style="width:100%; margin:0;">
+                <div class="ai-profile-card" id="nbAiProfileCard" onclick="toggleNbModelTree()" title="AI Model" style="max-width:none;">
+                    <div class="ai-profile-avatar-wrapper" style="width:34px; height:34px;">
+                        <canvas class="mini-eye-canvas" width="512" height="512"></canvas>
+                    </div>
+                    <div class="ai-profile-details" style="flex:1; min-width:0;">
+                        <div class="ai-profile-name-row">
+                            <span class="ai-profile-model" id="nbCurrentModelLabel" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">gemini-2.5-flash</span>
+                        </div>
+                        <div class="ai-profile-status-row">
+                            <span class="ai-profile-status connected-text">Notebook AI</span>
+                        </div>
+                    </div>
+                    <button class="ai-profile-dropdown-arrow" id="nbModelTreeChevron" aria-label="Toggle model menu" type="button" onclick="event.stopPropagation(); toggleNbModelTree();">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </button>
+                </div>
+            </div>
+            <div id="nbModelTreeWrap" class="nb-model-tree-wrap" style="display:none;">
+                <div class="ai-tree-menu" id="nbAiTreeMenu"></div>
+            </div>
+        </div>
+        <div id="nbAgentProgress" class="nb-agent-progress" style="display:none;" aria-live="polite">
+            <div class="nb-agent-progress-row">
+                <span class="nb-agent-progress-label">Planning notebook structure…</span>
+                <span class="nb-agent-progress-meta">0%</span>
+            </div>
+            <div class="nb-agent-progress-track">
+                <div class="nb-agent-progress-fill"></div>
+            </div>
+        </div>
+        <div class="nb-agent-body chat-history" id="nbAgentBody">
+            <div class="ai-message-wrapper">
+                <canvas class="mini-eye-canvas" width="512" height="512"></canvas>
+                <div class="chat-message ai">Hello! I am your Notebook Assistant. How can I help you with your notes today?</div>
+            </div>
+        </div>
+        <div class="nb-agent-attach-preview" id="nbAgentAttachPreview" style="display:none;">
+            <img id="nbAgentAttachThumb" alt="attached image">
+            <span>Image attached (usable as book cover)</span>
+            <button onclick="clearNbAgentImage()" title="Remove image">&times;</button>
+        </div>
+        <div class="chat-input-row nb-agent-input-area">
+            <input type="file" id="nbAgentImageFile" accept="image/*" style="display:none;" onchange="if(this.files[0]) handleNbAgentImage(this.files[0]); this.value='';">
+            <button class="icon-btn" onclick="document.getElementById('nbAgentImageFile').click()" title="Attach an image (e.g. for a book cover)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            </button>
+            <input type="text" id="nbAgentInput" class="nb-agent-input" placeholder="Ask AI to build books, write notes..." onkeypress="if(event.key==='Enter') sendNotebookAgentQuery()">
+            <button class="icon-btn" id="nbAgentSendBtn" onclick="sendNotebookAgentQuery()" title="Send">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+            </button>
+        </div>
+    </div>
+    </div>
+
+    <script src="script.js"></script>
+    <script src="../shared/scripts/deus-import-host.js"></script>
+</body>
+</html>

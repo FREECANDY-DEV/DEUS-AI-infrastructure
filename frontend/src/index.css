@@ -1,0 +1,225 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg-primary: #0a0a0a;
+  --bg-secondary: #111111;
+  --bg-tertiary: #1a1a1a;
+  
+  --text-primary: #ededed;
+  --text-secondary: #a1a1aa;
+  --text-muted: #52525b;
+  
+  --accent-primary: #ffffff;
+  --accent-hover: #e5e5e5;
+  --accent-glow: rgba(255, 255, 255, 0.1);
+  
+  --border-color: #27272a;
+  --border-hover: #3f3f46;
+  
+  --success: #10b981;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  
+  --font-sans: 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+
+  --sidebar-width: 280px;
+  --chat-width: 450px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
+  font-family: var(--font-sans);
+  border: none;
+  background: none;
+  color: inherit;
+  transition: all 0.2s ease;
+}
+
+button:hover:not(:disabled) {
+  opacity: 0.8;
+}
+
+input, select, textarea {
+  font-family: var(--font-sans);
+}
+
+.glass-panel {
+  background: rgba(17, 17, 17, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-color);
+}
+
+.app-container {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+}
+
+/* Main-page liquid eye in Pro IDE — transparent preview, no background circle */
+.deus-eye-preview,
+.deus-floating-eye {
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.sidebar-header-visuals canvas.mini-eye-canvas,
+.deus-eye-preview canvas.mini-eye-canvas,
+.deus-floating-eye canvas.mini-eye-canvas,
+canvas.mini-eye-canvas.deus-pro-eye {
+  position: relative;
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: none !important;
+  object-fit: contain;
+}
+
+.sidebar-container {
+  width: var(--sidebar-width);
+  min-width: 220px;
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-secondary);
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+.main-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-primary);
+  position: relative;
+  overflow: hidden;
+}
+
+.chat-overlay {
+  width: 0;
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 20;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.chat-overlay.open {
+  width: var(--chat-width);
+  border-left: 1px solid var(--border-color);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease forwards;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* ==================== RESPONSIVE ==================== */
+
+/* Large screens / ultrawide */
+@media (min-width: 1800px) {
+  :root {
+    --sidebar-width: 300px;
+    --chat-width: 520px;
+  }
+}
+
+/* Medium screens / laptops */
+@media (max-width: 1200px) {
+  :root {
+    --sidebar-width: 240px;
+    --chat-width: 380px;
+  }
+}
+
+/* Small screens / small laptops */
+@media (max-width: 960px) {
+  :root {
+    --sidebar-width: 200px;
+    --chat-width: 320px;
+  }
+
+  .sidebar-container {
+    min-width: 180px;
+  }
+}
+
+/* Narrow / tablet-ish */
+@media (max-width: 768px) {
+  .app-container {
+    flex-direction: column;
+  }
+
+  .sidebar-container {
+    width: 100%;
+    max-width: 100%;
+    min-width: unset;
+    height: 35vh;
+    max-height: 40vh;
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+    overflow-y: auto;
+    padding-bottom: 10px;
+  }
+
+  .mobile-hide {
+    display: none !important;
+  }
+  
+  .sidebar-header-visuals {
+    padding: 8px 0 !important;
+    height: 48px !important;
+  }
+
+  .chat-overlay {
+    width: 100%;
+  }
+}

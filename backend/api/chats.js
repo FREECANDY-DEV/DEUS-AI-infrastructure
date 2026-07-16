@@ -1,0 +1,175 @@
+const express = require('express');
+const router = express.Router();
+const fs = require('fs').promises;
+const path = require('path');
+
+const dataDir = path.join(__dirname, '../data');
+const projectsDir = path.join(dataDir, 'projects');
+const foldersFile = path.join(dataDir, 'folders.json');
+
+const init = async () => {
+    try { await fs.mkdir(projectsDir, { recursive: true }); } catch(e){}
+};
+init();
+
+const getFoldersData = async () => {
+    try {
+        const data = await fs.readFile(foldersFile, 'utf8');
+        return JSON.parse(data);
+    } catch(e) {
+        return [{ id: 'default', name: 'General' }];
+    }
+};
+
+const saveFoldersData = async (folders) => {
+    await fs.writeFile(foldersFile, JSON.stringify(folders, null, 2));
+};
+
+const getChatsData = async () => {
+    const folders = await getFoldersData();
+    const chats = [];
+    
+    try {
+        const dirents = await fs.readdir(projectsDir, { withFileTypes: true });
+        for (let d of dirents) {
+            if (d.isDirectory()) {
+                const chatPath = path.join(projectsDir, d.name, 'chat.json');
+                try {
+                    const chatData = JSON.parse(await fs.readFile(chatPath, 'utf8'));
+                    chats.push(chatData);
+                } catch(e) {}
+            }
+        }
+    } catch(e) {}
+    
+    // Sort so newest are first, optional but good for consistency
+    chats.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    
+    return { folders, chats };
+};
+
+const saveChat = async (chat) => {
+    const chatDir = path.join(projectsDir, chat.id);
+    await fs.mkdir(chatDir, { recursive: true });
+    await fs.mkdir(path.join(chatDir, 'code'), { recursive: true });
+    await fs.writeFile(path.join(chatDir, 'chat.json'), JSON.stringify(chat, null, 2));
+};
+
+router.get('/', async (req, res) => {
+    const data = await getChatsData();
+    for (let chat of data.chats) {
+        let count = 0;
+        const codeRoot = path.join(projectsDir, chat.id, 'code');
+        try {
+            const countFiles = async (dir) => {
+                const dirents = await fs.readdir(dir, { withFileTypes: true });
+                for (let d of dirents) {
+                    if (d.name.startsWith('.')) continue; // ignore hidden
+                    if (d.name === 'node_modules') continue; // ignore node_modules
+                    if (d.isDirectory()) {
+                        await countFiles(path.join(dir, d.name));
+                    } else {
+                        count++;
+                    }
+                }
+            };
+            await fs.access(codeRoot);
+            await countFiles(codeRoot);
+        } catch(e) {}
+        chat.fileCount = count;
+    }
+    res.json(data);
+});
+
+router.post('/', async (req, res) => {
+    const { title, folderId } = req.body;
+    const timestampId = new Date().toISOString().replace(/[:.]/g, '-');
+    const newChat = {
+        id: timestampId,
+        title: title || 'New Chat',
+        folderId: folderId || 'default',
+        createdAt: new Date().toISOString(),
+        messages: []
+    };
+    await saveChat(newChat);
+    res.json(newChat);
+});
+
+router.put('/:id', async (req, res) => {
+    const { id } = req.params;
+    const { messages, title, folderId } = req.body;
+    
+    let chat = null;
+    const chatPath = path.join(projectsDir, id, 'chat.json');
+    try {
+        chat = JSON.parse(await fs.readFile(chatPath, 'utf8'));
+    } catch(e) {}
+    
+    if (chat) {
+        if (messages) chat.messages = messages;
+        if (title) chat.title = title;
+        if (folderId !== undefined) chat.folderId = folderId;
+        await saveChat(chat);
+        res.json(chat);
+    } else {
+        const newChat = { id, messages: messages || [], title: title || 'New Chat', folderId: folderId || 'default', createdAt: new Date().toISOString() };
+        await saveChat(newChat);
+        res.json(newChat);
+    }
+});
+
+router.delete('/:id', async (req, res) => {
+    const { id } = req.params;
+    const safeId = path.basename(id);
+    const chatRoot = path.join(projectsDir, safeId);
+    try {
+        await fs.rm(chatRoot, { recursive: true, force: true });
+    } catch(e) {}
+    
+    res.json({ success: true });
+});
+
+router.post('/folders', async (req, res) => {
+    const { name } = req.body;
+    const folders = await getFoldersData();
+    const newFolder = { id: 'folder_' + Date.now(), name };
+    folders.push(newFolder);
+    await saveFoldersData(folders);
+    res.json(newFolder);
+});
+
+router.put('/folders/:id', async (req, res) => {
+    const { id } = req.params;
+    const { name } = req.body;
+    const folders = await getFoldersData();
+    const folder = folders.find(f => f.id === id);
+    if (folder) {
+        folder.name = name;
+        await saveFoldersData(folders);
+        res.json(folder);
+    } else {
+        res.status(404).json({ error: 'Folder not found' });
+    }
+});
+
+router.delete('/folders/:id', async (req, res) => {
+    const { id } = req.params;
+    if (id === 'default') return res.status(400).json({ error: 'Cannot delete default folder' });
+    
+    let folders = await getFoldersData();
+    folders = folders.filter(f => f.id !== id);
+    await saveFoldersData(folders);
+    
+    // Move chats in this folder to default
+    const data = await getChatsData();
+    for (let chat of data.chats) {
+        if (chat.folderId === id) {
+            chat.folderId = 'default';
+            await saveChat(chat);
+        }
+    }
+    
+    res.json({ success: true });
+});
+
+module.exports = router;

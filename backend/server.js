@@ -1,0 +1,196 @@
+const express = require('express');
+const path = require('path');
+const app = express();
+
+process.on('uncaughtException', (err) => {
+    console.error('CRITICAL UNCAUGHT EXCEPTION:', err);
+    // Prevent server from crashing (specifically useful for node-pty AttachConsole failures)
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+const expressWs = require('express-ws')(app);
+const cors = require('cors');
+const chokidar = require('chokidar');
+
+const fileRoutes = require('./api/files');
+const ollamaRoutes = require('./api/ollama');
+const chatRoutes = require('./api/chat');
+const chatsApiRoutes = require('./api/chats');
+const terminalRoutes = require('./api/terminal');
+const systemRoutes = require('./api/system');
+
+app.use(cors());
+app.use(express.json({limit: '50mb'}));
+
+app.locals.workspaceRoot = require('path').resolve(__dirname, '..');
+
+const fsEventSockets = new Set();
+
+let fsWatcher = null;
+const setupWatcher = (root) => {
+    if (fsWatcher) fsWatcher.close();
+    
+    const internalWorkspaces = require('path').resolve(__dirname, '../data/projects');
+    const watchPaths = [root];
+    if (root !== internalWorkspaces && !root.startsWith(internalWorkspaces)) {
+        watchPaths.push(internalWorkspaces);
+    }
+
+    fsWatcher = chokidar.watch(watchPaths, {
+        ignored: [/(^|[\/\\])\../, '**/node_modules/**', '**/dist/**'],
+        persistent: true,
+        ignoreInitial: true
+    });
+
+    const broadcast = (event, pathStr) => {
+        fsEventSockets.forEach(ws => {
+            if (ws.readyState === 1) {
+                ws.send(JSON.stringify({ type: 'fs-event', event, path: pathStr }));
+            }
+        });
+    };
+
+    fsWatcher
+        .on('add', p => broadcast('add', p))
+        .on('change', p => broadcast('change', p))
+        .on('unlink', p => broadcast('unlink', p))
+        .on('addDir', p => broadcast('addDir', p))
+        .on('unlinkDir', p => broadcast('unlinkDir', p))
+        .on('error', error => console.error(`Watcher error: ${error}`));
+};
+
+setupWatcher(app.locals.workspaceRoot);
+
+// --- API Routes ---
+app.post('/api/workspace', (req, res) => {
+    const { path: newPath } = req.body;
+    if (newPath) {
+        app.locals.workspaceRoot = newPath;
+        setupWatcher(newPath);
+        res.json({ success: true, workspaceRoot: newPath });
+    } else {
+        res.status(400).json({ error: 'Path required' });
+    }
+});
+
+app.get('/api/workspace', (req, res) => {
+    res.json({ workspaceRoot: app.locals.workspaceRoot });
+});
+
+app.get('/api/providers/:provider/models', async (req, res) => {
+    const provider = req.params.provider;
+    const apiKeysHeader = req.headers['x-api-keys'];
+    let apiKey = null;
+    try {
+        if (apiKeysHeader) apiKey = JSON.parse(apiKeysHeader)[provider];
+    } catch(e) {}
+    
+    if (!apiKey) return res.status(401).json({ error: 'API key required' });
+
+    try {
+        const fetchFn = typeof fetch !== 'undefined' ? fetch : (await import('node-fetch')).default;
+        
+        if (provider === 'anthropic') {
+            const response = await fetchFn('https://api.anthropic.com/v1/models', {
+                headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+            });
+            const data = await response.json();
+            if (!response.ok) return res.status(response.status).json(data);
+            const models = data.data.filter(m => m.type === 'model').map(m => m.id);
+            return res.json({ models });
+            
+        } else if (provider === 'openai') {
+            const response = await fetchFn('https://api.openai.com/v1/models', {
+                headers: { 'Authorization': `Bearer ${apiKey}` }
+            });
+            const data = await response.json();
+            if (!response.ok) return res.status(response.status).json(data);
+            const models = data.data.map(m => m.id).filter(id => id.startsWith('gpt') || id.startsWith('o1') || id.startsWith('o3'));
+            return res.json({ models });
+            
+        } else if (provider === 'groq') {
+            const response = await fetchFn('https://api.groq.com/openai/v1/models', {
+                headers: { 'Authorization': `Bearer ${apiKey}` }
+            });
+            const data = await response.json();
+            if (!response.ok) return res.status(response.status).json(data);
+            const models = data.data.map(m => m.id);
+            return res.json({ models });
+            
+        } else if (provider === 'gemini') {
+            const response = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+            const data = await response.json();
+            if (!response.ok) return res.status(response.status).json(data);
+            const models = data.models.map(m => m.name.replace('models/', '')).filter(id => id.includes('gemini'));
+            return res.json({ models });
+        }
+        
+        return res.status(400).json({ error: 'Dynamic models not supported for ' + provider });
+    } catch (err) {
+        return res.status(500).json({ error: err.message });
+    }
+});
+
+const configRoutes = require('./api/config');
+const archiveRoutes = require('./api/archive');
+
+app.use('/api/files', fileRoutes);
+app.use('/api/ollama', ollamaRoutes);
+app.use('/api/chat', chatRoutes);
+app.use('/api/web-search', require('./api/web-search'));
+app.use('/api/archive', archiveRoutes);
+app.use('/api/chats', chatsApiRoutes);
+app.use('/api/config', configRoutes);
+app.use('/api/system', systemRoutes);
+app.use('/api/bounty', require('./api/bounty'));
+app.use('/api/cursor', require('./api/cursor'));
+terminalRoutes(app);
+
+const tasksApi = require('./api/tasks');
+app.use('/api/tasks', tasksApi.router);
+
+app.ws('/api/fs-events', (ws, req) => {
+    fsEventSockets.add(ws);
+    ws.on('close', () => fsEventSockets.delete(ws));
+});
+
+const taskEventSockets = new Set();
+app.ws('/api/task-events', (ws, req) => {
+    taskEventSockets.add(ws);
+    ws.on('close', () => taskEventSockets.delete(ws));
+});
+
+global.broadcastTaskWebSocket = (eventType, payload) => {
+    taskEventSockets.forEach(ws => {
+        if (ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: eventType, payload }));
+        }
+    });
+};
+
+// --- Frontend Serving ---
+
+// 1. Serve Landing Page assets
+app.use(express.static(path.join(__dirname, '../landing')));
+
+// 2. Serve PRO IDE assets under /pro
+app.use('/pro', express.static(path.join(__dirname, '../frontend/dist')));
+
+// 3. Catch-all for /pro routing (React client-side routing for IDE)
+app.get(/^\/pro/, (req, res) => {
+    res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
+});
+
+// 4. Catch-all for Landing Page routing
+app.get(/.*/, (req, res) => {
+    res.sendFile(path.join(__dirname, '../landing/index.html'));
+});
+
+const PORT = process.env.PORT || 3001;
+
+app.listen(PORT, () => {
+  console.log(`Backend server running on http://localhost:${PORT}`);
+});

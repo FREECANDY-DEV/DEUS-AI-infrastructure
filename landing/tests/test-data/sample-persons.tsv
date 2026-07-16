@@ -1,0 +1,11 @@
+first_name	last_name	gender	age	city	phone	email
+John	Smith	male	34	Tel Aviv	0501234567	john.smith@example.com
+Jane	Doe	female	28	Haifa	0509876543	jane.doe@example.com
+David	Cohen	male	41	Jerusalem	0521112233	david.cohen@example.com
+Sarah	Levi	female	19	Beer Sheva	0544445566	sarah.levi@example.com
+Michael	Azoulay	male	55	Netanya	0537778899	michael.a@example.com
+Rachel	Ben-Ami	female	31	Ashdod	0503332211	rachel.b@example.com
+Yosef	Mizrahi	male	67	Eilat	0529998877	yosef.m@example.com
+Noa	Shapira	female	24	Rishon LeZion	0546665544	noa.s@example.com
+Avi	Katz	male	38	Petah Tikva	0502223344	avi.katz@example.com
+Maya	Peretz	female	45	Holon	0538887766	maya.peretz@example.com

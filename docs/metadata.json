@@ -1,0 +1,6 @@
+{
+  "name": "DEUS Liquid Eye AI",
+  "description": "An interactive, high-fidelity liquid eye AI interface with vocal synthesis, custom grain backgrounds, and deep transition mechanics.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

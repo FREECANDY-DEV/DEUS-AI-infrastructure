@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>DEUS - Dossier Blueprints</title>
+    <script>
+        if (new URLSearchParams(location.search).get('background') === '1') {
+            document.documentElement.classList.add('import-background-mode');
+        }
+    </script>
+    <script src="../shared/scripts/deus_fonts.js"></script>
+    <script src="../shared/scripts/deus_sounds.js"></script>
+    <script src="../shared/scripts/deus-nav.js"></script>
+    <script src="../shared/scripts/profile-store.js"></script>
+    <script src="../shared/vendor/sql.js/sql-wasm.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="bgEyeCanvas"></div>
+    <canvas id="noiseCanvas"></canvas>
+
+    <div id="homeView" class="home-view">
+        <div id="importBar" class="import-bar hidden" aria-live="polite" aria-hidden="true">
+            <div class="import-bar-inner">
+                <div class="import-bar-left">
+                    <span class="import-bar-dot" aria-hidden="true"></span>
+                    <span class="import-bar-title" id="importBarTitle">Import</span>
+                    <span class="import-bar-file" id="importFileName" title="">—</span>
+                </div>
+                <div class="import-bar-center" id="importBarCenter">
+                    <div class="import-bar-progress-row">
+                        <div class="import-progress-track"><div class="import-progress-fill" id="importProgressBar"></div></div>
+                        <div class="import-bar-progress-actions">
+                            <span class="import-analysis-spinner hidden" id="importAnalysisSpinner" aria-hidden="true"></span>
+                            <button type="button" class="import-bar-configure-btn hidden" id="importConfigureBtn" onclick="savePatternAndContinueFromBar()">Configure mapping</button>
+                        </div>
+                    </div>
+                    <div class="import-status-viewport import-analysis-status hidden" id="importStatus" aria-live="polite">
+                        <span class="import-status-line is-current" id="importStatusLineA"></span>
+                        <span class="import-status-line" id="importStatusLineB"></span>
+                    </div>
+                </div>
+                <div class="import-bar-right">
+                    <span class="import-bar-stats" id="importStats">—</span>
+                    <div class="import-bar-actions">
+                        <button type="button" class="import-minimize-btn" id="importMinimizeBtn" onclick="toggleImportBarMinimize()" title="Minimize">−</button>
+                        <button type="button" id="importPauseBtn" onclick="toggleImportPause()" title="Pause import" aria-label="Pause import">⏸</button>
+                    <button type="button" class="import-stop" id="importStopBtn" onclick="stopImport()" title="Stop and close">Stop</button>
+                    <button type="button" class="import-reattach hidden" id="importReattachBtn" onclick="document.getElementById('importFileInput').click()" title="Select the same database file to continue">Re-attach file</button>
+                    <button type="button" class="import-dismiss hidden" id="importDismissBtn" onclick="dismissImportBar()" title="Close import bar">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="importConfigOverlay" class="import-config-overlay hidden" aria-hidden="true" role="dialog" aria-labelledby="importConfigTitle">
+            <div class="import-config-modal">
+                <div class="import-config-header">
+                    <h2 id="importConfigTitle">Configure database import</h2>
+                    <p id="importConfigSubtitle">Verify field mapping, then start import.</p>
+                </div>
+                <div class="import-config-body" id="importConfigBody"></div>
+                <div class="import-config-footer hidden" id="importConfigFooter">
+                    <div class="import-config-footer-left">
+                        <button type="button" class="import-config-btn" id="importConfigResampleBtn" onclick="importConfigPickAnotherSample()">Another sample</button>
+                    </div>
+                    <div class="import-config-footer-right">
+                        <button type="button" class="import-config-btn" onclick="closeImportConfigurator()">Cancel</button>
+                        <button type="button" class="import-config-btn primary" id="importConfigStartBtn" onclick="confirmImportConfiguration()">Start import</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="home-topbar">
+            <div class="home-header">
+                <button class="icon-btn" id="docsBackBtn" onclick="handleDocsBack()" title="Back" style="width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; margin-right: -8px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <button class="ascii-logo-btn" id="docsHomeBtn" onclick="handleDocsBack()" title="Back">
+                    <div id="asciiContainer"></div>
+                </button>
+                <div class="home-title">Docs</div>
+            </div>
+        </div>
+
+        <div class="glass-box">
+            <div class="docs-controls" id="docsControls">
+                <div class="docs-controls-top">
+                    <div class="docs-controls-left">
+                    <div class="sort-controls-box" id="sortDossiersIcons">
+                        <button class="icon-btn active" data-sort="newest" title="Newest First" onclick="setSortMode('newest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h4"/></svg></button>
+                        <button class="icon-btn" data-sort="oldest" title="Oldest First" onclick="setSortMode('oldest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h4M4 12h10M4 18h16"/></svg></button>
+                        <button class="icon-btn" data-sort="az" title="A-Z" onclick="setSortMode('az')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">A-Z</text></svg></button>
+                        <button class="icon-btn" data-sort="za" title="Z-A" onclick="setSortMode('za')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">Z-A</text></svg></button>
+                    </div>
+                    <button type="button" class="docs-filters-toggle" id="docsFiltersToggle" aria-expanded="false" onclick="toggleFiltersBar()" title="Expand type, tag, and country filters">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                        <span>Filters</span>
+                        <span class="docs-filters-badge hidden" id="docsFiltersBadge" aria-hidden="true"></span>
+                        <svg class="filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    </div>
+                    <div class="docs-controls-right">
+                    <div class="docs-search-row">
+                        <button type="button" class="docs-new-dossier-btn" id="docsNewDossierBtn" onclick="showForm()" title="Initialize Dossier" aria-label="Initialize Dossier">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        </button>
+                        <div class="search-container">
+                            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            <input type="text" class="search-input" id="globalSearchInput" placeholder="Search dossiers...">
+
+                        </div>
+                    </div>
+                    <div class="docs-toolbar-actions">
+                    <div class="docs-ai-settings-wrap">
+                        <button type="button" class="docs-ai-settings-btn" id="docsAiSettingsBtn" onclick="toggleDocsAiSettings(event)" title="AI model for database import">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 15z"/></svg>
+                            <span id="docsAiModelBadge">Gemini · …</span>
+                        </button>
+                        <div id="docsAiSettingsPanel" class="docs-ai-settings-panel hidden">
+                            <div class="docs-ai-settings-title">Import AI Model</div>
+                            <div class="docs-ai-current">Loaded: <em id="docsAiCurrentLabel">—</em></div>
+                            <div class="docs-ai-tree-menu ai-tree-menu" id="docsAiTreeMenu"></div>
+                            <div class="docs-ai-key-row" id="docsApiKeyRow">
+                                <label for="docsApiKeyInput">API Key</label>
+                                <input type="password" id="docsApiKeyInput" placeholder="Key for selected provider..." autocomplete="off">
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" class="docs-import-btn" onclick="document.getElementById('importFileInput').click()" title="Import database — AI detects fields, you confirm mapping, then import"><span class="docs-btn-label-full">+ Import database</span><span class="docs-btn-label-short">Import</span></button>
+                    <button type="button" class="docs-import-btn docs-clear-btn" onclick="resetDocsArchiveCompletely()" title="Remove all imported profiles and reset import state"><span class="docs-btn-label-full">Clear archive</span><span class="docs-btn-label-short">Clear</span></button>
+                    <input type="file" id="importFileInput" accept="*/*" hidden>
+                    </div>
+                    </div>
+                </div>
+                <div class="filter-bar" id="filterBar">
+                    <div class="filter-section" data-filter="type" id="filterSectionType">
+                        <button type="button" class="filter-section-toggle" aria-expanded="false" onclick="toggleFilterSection('type')" title="Expand type filters">
+                            <span class="filter-section-label">Type</span>
+                            <span class="filter-section-summary" id="typeFilterSummary">All</span>
+                            <span class="filter-expand-hint">Expand</span>
+                            <svg class="filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="filter-section-body">
+                            <div class="filter-chips" id="typeFilters"></div>
+                        </div>
+                    </div>
+                    <div class="filter-section" data-filter="tags" id="filterSectionTags">
+                        <button type="button" class="filter-section-toggle" aria-expanded="false" onclick="toggleFilterSection('tags')" title="Expand tag filters">
+                            <span class="filter-section-label">Tags</span>
+                            <span class="filter-section-summary" id="tagFilterSummary">All tags</span>
+                            <span class="filter-expand-hint">Expand</span>
+                            <svg class="filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="filter-section-body">
+                            <div class="filter-chips" id="tagFilters"></div>
+                        </div>
+                    </div>
+                    <div class="filter-section" data-filter="country" id="filterSectionCountry">
+                        <button type="button" class="filter-section-toggle" aria-expanded="false" onclick="toggleFilterSection('country')" title="Expand country filters">
+                            <span class="filter-section-label">Country</span>
+                            <span class="filter-section-summary" id="countryFilterSummary">All countries</span>
+                            <span class="filter-expand-hint">Expand</span>
+                            <svg class="filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="filter-section-body">
+                            <div class="filter-chips" id="countryFilters"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grid View -->
+            <div class="dossier-grid" id="dossierGrid">
+                <!-- Dossier Cards rendered here -->
+            </div>
+            <div class="docs-boot-overlay hidden" id="docsBootOverlay" aria-hidden="true">Loading archive…</div>
+            <div class="docs-pagination hidden" id="docsPagination" aria-label="Archive pages">
+                <div class="docs-pagination-status">
+                    <div class="docs-page-info" id="docsPageInfo">—</div>
+
+                </div>
+                <div class="docs-page-controls" id="docsPageControls"></div>
+                <div class="docs-page-size">
+                    <label for="docsPageSizeSelect">Per page</label>
+                    <select id="docsPageSizeSelect" aria-label="Profiles per page">
+                        <option value="24">24</option>
+                        <option value="48" selected>48</option>
+                        <option value="96">96</option>
+                        <option value="192">192</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Detail View -->
+            <div class="dossier-detail" id="dossierDetail">
+                <div class="dossier-left">
+                    <div class="sys-preview">
+                        <div class="sys-window-bar">
+                            <div class="sys-window-dots"><span></span><span></span><span></span></div>
+                            <span class="sys-window-title" id="detailWindowTitle">subject://preview</span>
+                            <span class="sys-window-status" id="detailWindowStatus">LIVE</span>
+                        </div>
+                        <div class="sys-window-body">
+                            <div class="sys-preview-frame blueprint-portrait" id="detailPortraitWrap">
+                                <div class="corner-accent top-left"></div>
+                                <div class="corner-accent top-right"></div>
+                                <div class="corner-accent bottom-left"></div>
+                                <div class="corner-accent bottom-right"></div>
+                                <span class="blueprint-frame-label" id="detailBlueprintLabel">SUBJECT BLUEPRINT</span>
+                                <span class="blueprint-status" id="detailBlueprintStatus">UNRESOLVED</span>
+                                <div id="detailPortraitHost" class="blueprint-content-host"></div>
+                                <div class="portrait-caption" id="detailPortraitCaption">
+                                    <div class="portrait-caption-name" id="detailPortraitName"></div>
+                                    <div class="portrait-caption-gender" id="detailPortraitGender"></div>
+                                </div>
+                            </div>
+                            <div class="sys-preview-meta" id="detailPreviewMeta"></div>
+                        </div>
+                    </div>
+                    <section class="sys-block" id="detailLeftSpecsBlock">
+                        <button type="button" class="sys-block-header" aria-expanded="true">
+                            <span class="sys-prompt">$</span>
+                            <span class="sys-block-name" id="detailLeftSpecsTitle">Profile Specs</span>
+                            <span class="sys-block-file">specs.dat</span>
+                            <svg class="sys-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <div class="sys-block-body">
+                            <div class="sys-term-body" id="detailLeftSpecsGrid"></div>
+                        </div>
+                    </section>
+                </div>
+                <div class="dossier-right">
+                    <div class="sys-console-header">
+                        <div class="sys-console-top">
+                            <span class="sys-console-path">archive://dossiers/<em id="detailSlug">record</em></span>
+                            <div class="sys-console-actions">
+                                <button type="button" class="sys-toggle-btn" onclick="expandAllDetailBlocks()">expand all</button>
+                                <button type="button" class="sys-toggle-btn" onclick="collapseAllDetailBlocks()">collapse all</button>
+                                <div class="btn-group">
+                                    <button class="btn btn-secondary" onclick="showGrid()">Back</button>
+                                    <button class="btn btn-primary" id="editDossierBtn">Edit</button>
+                                    <button class="btn btn-danger" id="deleteDossierBtn">Delete</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="sys-console-title" id="detailName">John Doe</div>
+                        <div class="sys-console-sub" id="detailOccupation">Classified Agent</div>
+                        <div class="detail-tags-row" id="detailTags"></div>
+                    </div>
+                    <div class="sys-feed" id="detailDynamic"></div>
+                </div>
+            </div>
+
+            <!-- Form View -->
+            <div class="dossier-form" id="dossierForm">
+                <div class="form-top-bar">
+                    <div class="form-top-brand">
+                        <div class="form-top-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                        </div>
+                        <div>
+                            <div class="form-top-badge" id="formModeBadge">New Record</div>
+                            <div class="dossier-title" id="formTitle">Initialize Operational Dossier</div>
+                            <div class="form-top-sub" id="formSubtitle">Build a classified blueprint for a person, business, AI agent, organization, or project. All fields persist locally in your browser.</div>
+                        </div>
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-secondary" onclick="cancelForm()">Cancel</button>
+                        <button class="btn btn-primary" onclick="saveDossier()">Save Blueprint</button>
+                    </div>
+                </div>
+
+                <div class="form-layout">
+                    <aside class="form-sidebar">
+                        <div class="blueprint-portrait form-preview-card">
+                            <div class="corner-accent top-left"></div>
+                            <div class="corner-accent top-right"></div>
+                            <div class="corner-accent bottom-left"></div>
+                            <div class="corner-accent bottom-right"></div>
+                            <span class="blueprint-frame-label" id="formPreviewLabel">PERSON BLUEPRINT</span>
+                            <span class="blueprint-status" id="formPreviewStatus">DRAFT</span>
+                            <div id="formPreviewHost" class="blueprint-content-host"></div>
+                            <div class="portrait-caption" id="formPortraitCaption">
+                                <div class="portrait-caption-name" id="formPreviewName">UNNAMED SUBJECT</div>
+                                <div class="portrait-caption-gender" id="formPreviewSubtitle"></div>
+                            </div>
+                        </div>
+
+                        <div class="form-sidebar-panel">
+                            <div class="form-sidebar-title">Persona Class</div>
+                            <div class="form-type-chips" id="formTypeChips"></div>
+                            <select id="formType" class="form-type-select-hidden" aria-hidden="true" tabindex="-1">
+                                <option value="person">Person</option>
+                                <option value="business">Business</option>
+                                <option value="ai">AI / Agent</option>
+                                <option value="organization">Organization</option>
+                                <option value="project">Project / Product</option>
+                            </select>
+                        </div>
+
+                        <div class="form-sidebar-panel">
+                            <div class="form-sidebar-title">Archive Notes</div>
+                            <p class="form-sidebar-tip">Each persona class uses tailored fields — switch type to see labels for Person, Business, AI, Organization, or Project.</p>
+                        </div>
+                    </aside>
+
+                    <div class="form-scroll">
+                        <div class="form-section-controls">
+                            <span class="form-section-controls-label">Dossier Sections</span>
+                            <div class="form-section-controls-actions">
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="expandAllFormPanels()">Expand all</button>
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="collapseAllFormPanels()">Collapse all</button>
+                            </div>
+                        </div>
+
+                        <section class="form-panel" data-form-section="01">
+                            <button type="button" class="form-panel-header" aria-expanded="true">
+                                <div class="form-panel-num">01</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Classification & Identity</div>
+                                    <div class="form-panel-desc">Define the entity type, operational name, codename, and discoverability tags.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Full Name / Entity Name</label>
+                                        <input type="text" id="formName" required placeholder="e.g. John Doe or DEUS">
+                                        <span class="field-hint">Primary display name on the dossier card and detail view.</span>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Role / Occupation</label>
+                                        <input type="text" id="formOccupation" placeholder="e.g. Infiltration Specialist">
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Codename</label>
+                                        <input type="text" id="formCodename" placeholder="e.g. The All-Seeing">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Status</label>
+                                        <input type="text" id="formStatus" placeholder="e.g. Active · Operational">
+                                        <span class="field-hint">Shown on the blueprint frame badge.</span>
+                                    </div>
+                                </div>
+                                <div class="form-group form-tags-wrap">
+                                    <label>Tags</label>
+                                    <input type="text" id="formTags" placeholder="AI, Platform, Classified, Website">
+                                    <span class="field-hint">Comma-separated. Used by type and tag filters on the archive grid.</span>
+                                    <div class="form-tag-examples" id="formTagExamples"></div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="form-panel collapsed" data-form-section="02">
+                            <button type="button" class="form-panel-header" aria-expanded="false">
+                                <div class="form-panel-num">02</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Origin & Contact</div>
+                                    <div class="form-panel-desc">Aliases, founding date, nationality, headquarters, and communication channels.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Aliases</label>
+                                        <input type="text" id="formAliases" placeholder="e.g. The Shadow, Agent 47">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Founded / DOB</label>
+                                        <input type="text" id="formDOB" placeholder="e.g. 1984-08-15 or 2024">
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Origin / Nationality</label>
+                                        <input type="text" id="formNationality" placeholder="e.g. American">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Location / HQ</label>
+                                        <input type="text" id="formLocation" placeholder="e.g. New York, USA">
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Website / URL</label>
+                                        <input type="text" id="formWebsite" placeholder="e.g. index.html or https://...">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Contact</label>
+                                        <input type="text" id="formContact" placeholder="e.g. email, handle, endpoint">
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="form-panel collapsed" data-form-section="03">
+                            <button type="button" class="form-panel-header" aria-expanded="false">
+                                <div class="form-panel-num">03</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Profile Specs</div>
+                                    <div class="form-panel-desc">Physical or metaphorical attributes — height, weight, eyes, surface. For AI/business, use scale and visual descriptors.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Height / Scale</label>
+                                        <input type="text" id="formHeight" placeholder="e.g. 185cm or N/A">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Weight / Size</label>
+                                        <input type="text" id="formWeight" placeholder="e.g. 82kg">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Eyes / Visual</label>
+                                        <input type="text" id="formEyes" placeholder="e.g. Blue or Liquid iris">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Hair / Surface</label>
+                                        <input type="text" id="formHair" placeholder="e.g. Black or N/A">
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="form-panel collapsed" data-form-section="04">
+                            <button type="button" class="form-panel-header" aria-expanded="false">
+                                <div class="form-panel-num">04</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Capabilities & Intelligence</div>
+                                    <div class="form-panel-desc">Operational capabilities, affiliations, infrastructure, mission objectives, and classified notes.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-group">
+                                    <label>Capabilities / Specializations</label>
+                                    <textarea id="formCapabilities" rows="4" placeholder="Key skills, features, or operational capabilities..."></textarea>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label>Affiliations / Partners</label>
+                                        <input type="text" id="formAffiliations" placeholder="e.g. Syndicates, modules, integrations">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Tech Stack / Infrastructure</label>
+                                        <input type="text" id="formTechStack" placeholder="e.g. HTML, Canvas, localStorage">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Mission / Objectives</label>
+                                    <textarea id="formMission" rows="3" placeholder="Primary mission or business objective..."></textarea>
+                                </div>
+                                <div class="form-group">
+                                    <label>Intelligence Notes</label>
+                                    <textarea id="formIntelligence" rows="4" placeholder="Classified notes, analysis, operational intelligence..."></textarea>
+                                    <span class="field-hint">Internal analysis not shown on cards — visible in the full dossier view.</span>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="form-panel collapsed" data-form-section="05">
+                            <button type="button" class="form-panel-header" aria-expanded="false">
+                                <div class="form-panel-num">05</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Media & Dossier Overview</div>
+                                    <div class="form-panel-desc">Profile image, full bio narrative, and gallery attachments for the archive record.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-group">
+                                    <label>Profile Image</label>
+                                    <input type="file" id="formProfileImgInput" accept="image/*" style="display: none;">
+                                    <div class="form-upload-zone">
+                                        <div class="form-profile-preview empty" id="formProfileImgPreview"></div>
+                                        <div class="form-upload-copy">
+                                            <strong>Blueprint portrait override</strong>
+                                            <span>Upload a photo to replace the generated SVG blueprint on the card and detail view.</span>
+                                        </div>
+                                        <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="document.getElementById('formProfileImgInput').click()">Choose image</button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Dossier Profile Text</label>
+                                    <textarea id="formBio" rows="8" placeholder="Enter detailed operational bio history, platform documentation, or entity overview..."></textarea>
+                                </div>
+                                <div class="form-group">
+                                    <label>Gallery Attachments</label>
+                                    <input type="file" id="formGalleryInput" accept="image/*" multiple style="display: none;">
+                                    <div class="form-upload-zone" style="flex-direction: column; align-items: stretch;">
+                                        <div class="form-upload-copy" style="min-width: 0;">
+                                            <strong>Evidence & reference files</strong>
+                                            <span>Attach screenshots, documents, or reference images displayed in the dossier detail gallery.</span>
+                                        </div>
+                                        <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="document.getElementById('formGalleryInput').click()">+ Upload photos</button>
+                                        <div class="gallery-grid" id="formGalleryPreview"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="form-panel collapsed" data-form-section="06">
+                            <button type="button" class="form-panel-header" aria-expanded="false">
+                                <div class="form-panel-num">06</div>
+                                <div class="form-panel-header-main">
+                                    <div class="form-panel-heading">Custom Fields & Resources</div>
+                                    <div class="form-panel-desc">Add your own titled fields, social links, videos, and file attachments.</div>
+                                </div>
+                                <svg class="form-panel-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </button>
+                            <div class="form-panel-body">
+                                <div class="form-subsection-label">Custom information</div>
+                                <div class="form-dynamic-list" id="formCustomFieldsList"></div>
+                                <div class="btn-row-actions">
+                                    <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="addCustomField()">+ Add custom field</button>
+                                </div>
+
+                                <div class="form-subsection-label">Social & web links</div>
+                                <span class="field-hint" style="margin-bottom: 6px;">Icons auto-detect GitHub, X, LinkedIn, YouTube, Discord, and more.</span>
+                                <div class="form-dynamic-list" id="formLinksList"></div>
+                                <div class="btn-row-actions">
+                                    <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="addDossierLink()">+ Add link</button>
+                                </div>
+
+                                <div class="form-subsection-label">Videos</div>
+                                <div class="form-dynamic-list" id="formVideosList"></div>
+                                <div class="btn-row-actions">
+                                    <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="addDossierVideo()">+ Add video URL</button>
+                                </div>
+
+                                <div class="form-subsection-label">File attachments</div>
+                                <input type="file" id="formFilesInput" multiple style="display: none;">
+                                <div class="btn-row-actions">
+                                    <button type="button" class="btn btn-ghost btn-ghost-accent" onclick="document.getElementById('formFilesInput').click()">+ Attach files</button>
+                                </div>
+                                <div class="form-dynamic-list" id="formFilesList"></div>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+
+                <div class="form-footer-bar">
+                    <span class="form-footer-note">All dossier data is stored locally · No server upload</span>
+                    <div class="form-footer-actions">
+                        <button class="btn btn-secondary" onclick="cancelForm()">Discard</button>
+                        <button class="btn btn-primary" onclick="saveDossier()">Commit to Archive</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
