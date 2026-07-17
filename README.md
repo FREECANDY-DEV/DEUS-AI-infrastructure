@@ -1,89 +1,198 @@
-# 👁️ Agent Code Editor (Deus)
+<div align="center">
 
-![Agent Code Editor Banner](docs/assets/banner.png) <!-- Update this with an actual screenshot when available -->
+<pre>
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⢀⠀⠀⠀⠀⠀⠀⠀⠀⣼⣿⣿⡀⠀⠀⠀⠀⠀⠀⢀⠂⠀⠀⠀
+⠀⠈⣷⡀⠀⠀⠀⠀⠀⢀⣿⣿⣿⡇⠀⠀⠀⠀⠀⣴⣏⠀⠀⠀⠀
+⠀⠀⢹⣿⣦⠀⠀⠀⠀⢨⣿⣿⣿⡥⠀⠀⠀⢠⣾⣿⠃⠀⠀⠀⠀
+⠀⠀⠈⣿⣿⣿⣄⠀⠀⢰⣿⣿⣿⡗⠀⠀⣴⣿⣿⡟⠀⠀⠀⠀⠀
+⠀⠀⠀⠘⣿⣿⣿⣧⠀⠨⣿⣿⣿⡇⠀⣼⣿⣿⡿⠁⠀⠀⠀⢀⡀
+⠠⣀⠀⠀⠘⢿⣿⣿⣧⠐⣿⣿⡿⠅⣼⣿⣿⡿⠁⠀⢀⣤⡶⠃⠀
+⠀⠘⣿⣶⣄⡀⢻⡿⣿⣱⢶⡹⣿⡎⣿⣗⠿⣁⣴⣾⣿⠟⠀⠀⠀
+⠀⠀⠈⠻⣿⣿⣶⣝⢏⢷⢎⣽⣲⡽⣳⡻⣾⣿⡿⠟⠁⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠙⠻⢿⣷⣭⡳⠹⡰⣫⣿⡾⠟⠋⠁⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⢀⠤⠴⠾⠗⠳⠚⠻⠿⠛⠋⠒⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+</pre>
 
-**Agent Code Editor (Deus)** is a next-generation, AI-first Integrated Development Environment (IDE) built for the future of software engineering. It seamlessly combines a breathtaking, WebGL-powered interactive landing interface with a fully-fledged, production-ready Pro Monaco IDE.
+# DEUS · Agent Code Editor
 
-Experience a coding environment where AI isn't just an afterthought—it's the core of the engine.
+**Monochrome glass · liquid AI · isolated workspaces**
+
+<br/>
+
+<img src="https://img.shields.io/badge/Node.js-18%2B-000000?style=for-the-badge&logo=node.js&logoColor=white" alt="Node 18+" />
+<img src="https://img.shields.io/badge/Express-5-1e293b?style=for-the-badge&logo=express&logoColor=94a3b8" alt="Express" />
+<img src="https://img.shields.io/badge/License-MIT-334155?style=for-the-badge" alt="MIT" />
+<img src="https://img.shields.io/badge/Theme-Black%20%2F%20Glass-0a0a0c?style=for-the-badge" alt="Theme" />
+
+<br/><br/>
+
+[**Launch locally**](#-launch) · [**Features**](#-features) · [**Structure**](#-structure) · [**Security**](#-security)
+
+</div>
 
 ---
 
-## ✨ Key Features
+> **NO CONNECTION** → paste your API key in Settings.  
+> **CONNECTED** → chat, run scripts, open Pro IDE, hunt bounties.
 
-### 🤖 Liquid AI Agents
-Fluidly switch between the world's most powerful language models mid-conversation. The AI adapts to your codebase dynamically.
-- **Supported Providers**: OpenAI (GPT-4o), Anthropic (Claude 3.5 Sonnet), Google (Gemini 1.5 Pro), Groq, and native Cursor Cloud Agent integration.
-- **Persistent Memory**: The AI remembers the context of every single chat independently. Switch between chats without losing your train of thought.
+<br/>
 
-### 📁 Isolated Filesystem Workspaces
-Say goodbye to cross-contamination. Every single chat session and project is automatically provisioned its own perfectly isolated filesystem directory. 
-- AI agents write, read, and execute code within these sandboxed directories.
-- Seamlessly synchronize your landing page chats into the Pro IDE for serious multi-file refactoring.
+## ◉ What is DEUS?
 
-### ⚡ Lightning-Fast Pro IDE
-When a chat requires serious engineering, click **PRO** to instantly teleport your isolated workspace into a fully featured Monaco-based IDE.
-- Advanced syntax highlighting, file tree management, and split-pane terminal.
-- Live local backend synchronization (`chokidar` file watching).
+**DEUS** is an AI-first development platform: a cinematic **landing chat** (WebGL eye, ASCII textures, sticky-note sessions) wired to a **Pro Monaco IDE**, real **terminal execution**, **web search**, and a **bug-bounty recon toolkit** — all on one Express backend with per-chat isolated workspaces.
 
-### 🎨 State-of-the-Art UI/UX
-Designed to feel like software from the future.
-- **WebGL Liquid Eye**: An interactive, mouse-tracking, blinking AI avatar rendered in pure WebGL.
-- **Procedural Noise Shaders**: Real-time film grain and visual sweep effects.
-- **Glassmorphism**: A sleek, dark-themed UI with translucent panels and glowing accents.
+Pure HTML · CSS · JavaScript on the surface. No framework lock-in on the landing layer.
+
+<pre align="center">
+⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣄⡀⠀⠀
+⣿⣿⣿⣿⣿⣟⡿⢿⣫⣟⣿⣿⡻⢿⡽⣏⡿⣿⣿⣿⣿⣿⣿⡇⠀⠀
+⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠧⠀⠀
+⠈⠋⠛⠛⠛⠛⠛⢻⣿⠛⠛⠛⣿⣿⣿⣿⡿⢿⠿⣳⣿⣿⠁⠀⠀⠀
+</pre>
 
 ---
 
-## 🚀 Getting Started
+## ▣ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 👁 Landing Chat
+- Rotating **ASCII eye logo** (same art as the live site)
+- Multi-provider AI: **OpenAI · Anthropic · Gemini · Groq · DeepSeek · Cursor · Ollama**
+- Sticky-note chats, archive, voice I/O, markdown answers
+- **Run scripts inline** with compact approval (`Run` → execute)
+- Live **web search** with styled markdown reports
+- **API quota tracking** per provider key
+
+</td>
+<td width="50%" valign="top">
+
+### ⚡ Pro IDE & Tools
+- **PRO** button → Monaco workspace synced from chat
+- Per-session **isolated filesystem** under `backend/data/projects/`
+- WebSocket **terminal** + background task runner
+- **Notebook** (Obsidian-style) · **Docs** · **Bounty** recon panel
+- xterm terminals, nmap presets, VPN-aware routing
+
+</td>
+</tr>
+</table>
+
+| Surface | Route | Role |
+|--------|-------|------|
+| Landing | `/` | Chat, settings, script runner |
+| Pro IDE | `/pro` | Full editor + file tree |
+| Bounty | `/bounty/` | Kill-chain checklist + terminals |
+| Notebook | `/notebook/` | Local knowledge base |
+| Docs | `/docs/` | Person blueprints & dossiers |
+
+---
+
+## ▶ Launch
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher)
-- npm or yarn
 
-### Installation
+- [Node.js](https://nodejs.org/) **18+**
+- npm
+- *(Optional)* Python, Node, Bash/PowerShell on PATH for inline script runs
+- *(Optional)* Ollama for local models
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/your-username/agent-code-editor.git
-   cd agent-code-editor
-   ```
+### Install & run
 
-2. **Install dependencies**
-   ```bash
-   cd backend
-   npm install
-   ```
+```bash
+git clone https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure.git
+cd DEUS-AI-infrastructure
 
-3. **Start the Application**
-   ```bash
-   # From the root directory, simply run:
-   ./run.bat
-   ```
-   *(Or manually run `npm start` inside the `backend` directory).*
+cd backend
+npm install
+npm start
+```
 
-4. **Open in Browser**
-   Navigate to `http://localhost:3001` to access the Liquid Landing Page.
+Or from the repo root on Windows:
 
----
+```bat
+run.bat
+```
 
-## ⚙️ Configuration
+Open **`http://localhost:3001`** — the landing page loads from `/landing` via the backend static server.
 
-No hardcoded API keys are required! All configuration is handled dynamically via the UI and securely stored in your browser's local storage.
-- Click the **Settings Gear** in the landing page to enter your API keys for OpenAI, Anthropic, Gemini, Groq, or Cursor.
+### First connection
+
+1. Click the **gear** → choose your AI provider  
+2. Paste your API key (stored in **browser localStorage**, not in git)  
+3. Start a chat — click the ASCII eye to enter full conversation mode  
+4. Hit **PRO** when you need the Monaco IDE
 
 ---
 
-## 📂 Project Structure
+## ▤ Structure
 
-- `/backend` - Express.js server, API routing, filesystem management, and WebSocket terminal.
-- `/frontend` - The React-based Pro IDE (Monaco Editor integration).
-- `/landing` - The WebGL-powered Chat/Landing Interface.
-- `/data/projects` - Where your isolated AI workspaces and chat histories are automatically stored.
-- `/docs` - GitHub Pages static promotional landing site.
+```
+DEUS-AI-infrastructure/
+├── backend/          Express API · terminals · tasks · chat routes
+│   └── data/         Runtime workspaces (gitignored) + config template
+├── landing/          Main chat UI · ASCII · WebGL eye · web search
+│   ├── bounty/       Recon toolkit + xterm panes
+│   ├── notebook/     Notes & books
+│   └── shared/       Vendored libs (xterm, marked, highlight.js)
+├── frontend/         React Pro IDE (Monaco)
+├── docs/             Static mirrors / GitHub Pages assets
+└── run.bat           One-click backend start (Windows)
+```
+
+**Workspace isolation** — each chat gets its own folder. AI file writes and script runs stay scoped to that session unless you open Pro IDE and sync.
 
 ---
 
-## 📜 License
+## ◈ Providers & keys
 
-This project is licensed under the MIT License. Feel free to use, modify, and distribute.
+| Provider | Key shape (hint) |
+|----------|------------------|
+| Cursor | `crsr_…` or `key_…` from cursor.com/dashboard |
+| OpenAI | `sk-…` |
+| Anthropic | `sk-ant-…` |
+| Gemini | `AIza…` |
+| Groq | `gsk_…` |
+| DeepSeek | `sk-…` |
+| Local | Ollama at `http://localhost:11434` |
 
-*Built for the future of coding.*
+Keys belong in the **Settings UI** or `backend/data/config.local.json` (gitignored).  
+The tracked `config.json` ships with **empty** key slots.
+
+---
+
+## ▧ Security
+
+- **Never commit** API keys, `.ovpn` profiles, or `backend/data/projects/`  
+- `.gitignore` covers runtime data, images, VPN configs, and `config.local.json`  
+- Rotate any key that was ever pasted into a tracked file  
+
+---
+
+## ▷ Stack
+
+`Express` · `express-ws` · `node-pty` · `@cursor/sdk` · `Monaco` · `xterm.js` · `marked` · `chokidar` · provider SDKs (OpenAI, Anthropic, Gemini, Ollama)
+
+---
+
+<div align="center">
+
+<pre>
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣤⣤⣀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣤⣤⣶⣤⣄⣄⠀⢀⣴⣴⣿⣿⣿⣿⣿⣿⣷⣦⣤⠀⠀⠀⠀⠀⠀⠀⠀⠀
+</pre>
+
+**Built for agents that see, think, and ship.**
+
+<br/>
+
+<sub>MIT License · FREECANDY-DEV / DEUS-AI-infrastructure</sub>
+
+</div>
