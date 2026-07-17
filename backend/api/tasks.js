@@ -39,6 +39,7 @@ function listRunningProcesses(filterChatId = null) {
     if (global.activeToolProcesses) {
         for (const [toolId, child] of global.activeToolProcesses.entries()) {
             if (!child || child.killed) continue;
+            if (global.deusUserStoppedToolIds && global.deusUserStoppedToolIds.has(String(toolId))) continue;
             const agentChatId = child.__deusChatId || null;
             if (chatFilter && String(agentChatId || '') !== chatFilter) continue;
             agents.push({
@@ -63,20 +64,37 @@ function listRunningProcesses(filterChatId = null) {
 function killProcessById(id) {
     if (String(id).startsWith('agent-')) {
         const toolId = String(id).slice('agent-'.length);
-        const child = global.activeToolProcesses && global.activeToolProcesses.get(toolId);
-        if (!child) return { ok: false, status: 404, error: 'Agent process not found' };
         try {
-            if (child.pid) {
-                try { process.kill(child.pid, 'SIGTERM'); } catch (_) {}
-                setTimeout(() => {
-                    try { if (child.pid) process.kill(child.pid, 'SIGKILL'); } catch (_) {}
-                }, 1500);
-            } else if (typeof child.kill === 'function') {
-                child.kill('SIGTERM');
+            const { stopTrackedTool, killCommandThoroughly } = require('../utils/cursor-shell-tracker');
+            const child = global.activeToolProcesses && global.activeToolProcesses.get(toolId);
+            // Cursor / synthetic tools — thorough kill (Start-Process orphans etc.)
+            if (child && child.__deusSource === 'cursor-agent') {
+                const result = stopTrackedTool(toolId);
+                if (!result.ok) return { ok: false, status: 404, error: result.error };
+                if (result.remaining && result.remaining.length) {
+                    killCommandThoroughly(child.__deusCommand || '', null);
+                }
+                return { ok: true };
             }
-            broadcastTaskEvent('tool-stopped', { toolCallId: toolId, code: null, signal: 'SIGTERM', killedByUser: true, chatId: child.__deusChatId || null });
-            broadcastTaskEvent('task-stopped', { id: `agent-${toolId}`, status: 'killed', chatId: child.__deusChatId || null });
-            return { ok: true };
+            if (child) {
+                // DEUS-spawned tool child: kill process tree + any matching leftovers
+                const command = child.__deusCommand || '';
+                const pid = child.pid;
+                try {
+                    if (process.platform === 'win32' && pid) {
+                        const { execSync } = require('child_process');
+                        try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch (_) {}
+                    } else if (typeof child.kill === 'function') {
+                        child.kill('SIGKILL');
+                    }
+                } catch (_) {}
+                if (command) killCommandThoroughly(command, pid);
+                if (global.activeToolProcesses) global.activeToolProcesses.delete(toolId);
+                broadcastTaskEvent('tool-stopped', { toolCallId: toolId, code: null, signal: 'SIGKILL', killedByUser: true, chatId: child.__deusChatId || null });
+                broadcastTaskEvent('task-stopped', { id: `agent-${toolId}`, status: 'killed', chatId: child.__deusChatId || null });
+                return { ok: true };
+            }
+            return { ok: false, status: 404, error: 'Agent process not found' };
         } catch (e) {
             return { ok: false, status: 500, error: e.message };
         }
@@ -85,13 +103,20 @@ function killProcessById(id) {
     const task = global.activeTasks.get(id);
     if (!task) return { ok: false, status: 404, error: 'Task not found' };
     try {
-        if (task.process && !task.process.killed) {
-            task.process.kill('SIGTERM');
-            setTimeout(() => {
-                try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch (e) {}
-            }, 2000);
+        const command = task.command || '';
+        const pid = task.process && task.process.pid;
+        if (process.platform === 'win32' && pid) {
+            const { execSync } = require('child_process');
+            try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch (_) {}
+        } else if (task.process && !task.process.killed) {
+            try { task.process.kill('SIGKILL'); } catch (_) {}
         }
+        try {
+            const { killCommandThoroughly } = require('../utils/cursor-shell-tracker');
+            if (command) killCommandThoroughly(command, pid);
+        } catch (_) {}
         task.status = 'killed';
+        task.process = null;
         broadcastTaskEvent('task-stopped', { id, status: 'killed', chatId: task.chatId || null });
         return { ok: true };
     } catch (e) {

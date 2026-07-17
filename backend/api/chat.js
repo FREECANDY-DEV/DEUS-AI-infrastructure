@@ -412,6 +412,27 @@ const availableFunctions = {
         const resolved = resolveInWorkspace(req, args.path, { permissions: req.body.permissions });
         if (!resolved.ok) return `Error: ${resolved.error}`;
         const { targetPath } = resolved;
+        // When not in executingTools mode, stage to a temp pending file instead of writing final path.
+        if (!req.body.executingTools) {
+            const { stagePendingWrite } = require('../utils/pending-writes');
+            const chatId = getChatIdFromReq(req);
+            let originalContent = null;
+            let existed = false;
+            try {
+                originalContent = await fs.readFile(targetPath, 'utf8');
+                existed = true;
+            } catch (_) {}
+            const pendingId = args.pendingId || `pw-${Date.now().toString(36)}`;
+            const entry = await stagePendingWrite({
+                id: pendingId,
+                chatId,
+                targetPath,
+                relPath: args.path,
+                content: args.content ?? '',
+                backup: { targetPath, originalContent, existed },
+            });
+            return `Pending write staged (awaiting user approval): ${entry.id}\nTemp: ${entry.tempPath}\nTarget: ${targetPath}`;
+        }
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await fs.writeFile(targetPath, args.content, 'utf8');
         return `File successfully written: ${targetPath}`;
@@ -1028,11 +1049,55 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             }
 
             const needsSearchApproval = currentResponse.message.tool_calls.some(t => t.function?.name === 'search_web');
-            if ((!req.body.autoApprove || needsSearchApproval) && !req.body.executingTools) {
+            const FILE_WRITE_NAMES = ['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'write'];
+            const SYSTEM_RUN_NAMES = [
+                'run_terminal_command', 'run_command', 'shell',
+                'create_folder', 'delete_file', 'move_file',
+                'manage_background_tasks', 'manage_task',
+            ];
+            const needsFileWriteApproval = currentResponse.message.tool_calls.some(t => FILE_WRITE_NAMES.includes(t.function?.name));
+            const needsSystemRunApproval = currentResponse.message.tool_calls.some(t => SYSTEM_RUN_NAMES.includes(t.function?.name));
+            // File writes + system runs ALWAYS require final user approval (even if autoApprove is on).
+            if ((!req.body.autoApprove || needsSearchApproval || needsFileWriteApproval || needsSystemRunApproval) && !req.body.executingTools) {
                 if (isStreaming) {
                     for (const tool of currentResponse.message.tool_calls) {
-                        if (tool.function?.name === 'write_file') {
+                        if (FILE_WRITE_NAMES.includes(tool.function?.name)) {
+                            // Stage temp pending file so user can review/edit before commit
+                            try {
+                                let args = tool.function.arguments;
+                                if (typeof args === 'string') {
+                                    try { args = JSON.parse(args); } catch (_) { args = {}; }
+                                }
+                                if (args && (args.path || args.TargetFile) && (args.content != null || args.fileText != null || args.CodeContent != null)) {
+                                    const { stagePendingWrite } = require('../utils/pending-writes');
+                                    const rel = args.path || args.TargetFile;
+                                    const content = args.content ?? args.fileText ?? args.CodeContent ?? '';
+                                    const resolved = resolveInWorkspace(req, rel, { permissions: req.body.permissions });
+                                    if (resolved.ok) {
+                                        let originalContent = null;
+                                        let existed = false;
+                                        try {
+                                            originalContent = await require('fs').promises.readFile(resolved.targetPath, 'utf8');
+                                            existed = true;
+                                        } catch (_) {}
+                                        const pendingId = tool.id || `pw-${Date.now().toString(36)}`;
+                                        const entry = await stagePendingWrite({
+                                            id: pendingId,
+                                            chatId: getChatIdFromReq(req),
+                                            targetPath: resolved.targetPath,
+                                            relPath: rel,
+                                            content,
+                                            backup: { targetPath: resolved.targetPath, originalContent, existed },
+                                        });
+                                        tool.pendingWriteId = entry.id;
+                                        tool.pendingTempPath = entry.tempPath;
+                                    }
+                                }
+                            } catch (stageErr) {
+                                console.warn('Failed to stage pending write:', stageErr.message);
+                            }
                             res.write(JSON.stringify({ type: 'tool_preview', tool }) + '\n');
+                            res.write(JSON.stringify({ type: 'pending-write', tool }) + '\n');
                         }
                     }
                 }

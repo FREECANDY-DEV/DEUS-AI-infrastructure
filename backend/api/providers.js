@@ -104,20 +104,49 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
         run = await agent.send(prompt);
     }
 
+    const { handleCursorStreamEvent } = require('../utils/cursor-shell-tracker');
+    const { handleCursorWriteEvent, isWriteToolName } = require('../utils/pending-writes');
+
     let content = '';
-    if (onChunk && typeof run.stream === 'function') {
+    // Always consume the stream when available so shell/write tool_calls are tracked.
+    if (typeof run.stream === 'function') {
         try {
             for await (const event of run.stream()) {
+                try {
+                    handleCursorStreamEvent(event, { chatId: chatKey, cwd });
+                } catch (_) { /* ignore tracker errors */ }
+
+                try {
+                    if (event?.type === 'tool_call' && isWriteToolName(event.name)) {
+                        // Capture Cursor writes into pending approval (revert disk until user approves)
+                        // eslint-disable-next-line no-await-in-loop
+                        await handleCursorWriteEvent(event, { chatId: chatKey, cwd });
+                    }
+                } catch (_) { /* ignore write staging errors */ }
+
                 if (event?.type === 'assistant' && event.message?.content) {
                     for (const block of event.message.content) {
                         if (block?.type === 'text' && block.text) {
                             content += block.text;
-                            onChunk(block.text);
+                            if (onChunk) onChunk(block.text);
                         }
                     }
                 } else if (event?.type === 'text' && event.text) {
                     content += event.text;
-                    onChunk(event.text);
+                    if (onChunk) onChunk(event.text);
+                } else if (event?.type === 'tool_call' && onChunk) {
+                    try {
+                        onChunk(null, {
+                            id: event.call_id || event.callId,
+                            function: {
+                                name: event.name || 'shell',
+                                arguments: typeof event.args === 'string'
+                                    ? event.args
+                                    : JSON.stringify(event.args || {}),
+                            },
+                            status: event.status,
+                        });
+                    } catch (_) {}
                 }
             }
         } catch (_) {

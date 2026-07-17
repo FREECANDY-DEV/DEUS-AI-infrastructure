@@ -207,6 +207,7 @@ terminalRoutes(app);
 
 const tasksApi = require('./api/tasks');
 app.use('/api/tasks', tasksApi.router);
+app.use('/api/pending-writes', require('./api/pending-writes'));
 
 app.ws('/api/fs-events', (ws, req) => {
     fsEventSockets.add(ws);
