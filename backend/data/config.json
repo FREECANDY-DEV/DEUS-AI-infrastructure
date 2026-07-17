@@ -1,7 +1,7 @@
 {
   "ollamaUrl": "http://localhost:11434",
-  "defaultModel": "llama3",
-  "provider": "ollama",
+  "defaultModel": "gemma4:latest",
+  "provider": "local",
   "apiKeys": {
     "openai": "",
     "anthropic": "",

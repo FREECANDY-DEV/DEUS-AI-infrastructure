@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const multer = require('multer');
 const EventEmitter = require('events');
 
@@ -51,7 +51,75 @@ const uploadImage = multer({ storage: imageStorage });
 let activeVpnProcess = null;
 let activeVpnFile = null;
 let activeVpnIp = null;
+let vpnGateway = null;
+let vpnRouteFailed = false;
 let vpnLogs = [];
+
+const LAB_ROUTE_NETWORKS = [
+    ['10.0.0.0', '255.0.0.0'],
+    ['10.10.0.0', '255.255.0.0'],
+    ['10.113.0.0', '255.255.0.0'],
+    ['172.16.0.0', '255.240.0.0'],
+];
+
+function guessVpnGateway(vpnIp) {
+    if (!vpnIp) return null;
+    const parts = vpnIp.split('.').map(Number);
+    if (parts.length !== 4) return null;
+    return `${parts[0]}.${parts[1]}.${parts[2]}.1`;
+}
+
+function tryFixVpnRoutes(vpnIp) {
+    if (process.platform !== 'win32' || !vpnIp) return [];
+    const gateway = vpnGateway || guessVpnGateway(vpnIp);
+    if (!gateway) return [];
+    const results = [];
+    for (const [network, mask] of LAB_ROUTE_NETWORKS) {
+        try {
+            const result = spawnSync('route', ['add', network, 'mask', mask, gateway], {
+                encoding: 'utf8',
+                windowsHide: true,
+                timeout: 8000,
+            });
+            const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+            const ok = result.status === 0 || /already exists/i.test(output);
+            results.push({ network, mask, gateway, ok, output });
+            if (ok) {
+                vpnLogs.push(`[System] Route added: ${network}/${mask} via ${gateway}`);
+            }
+        } catch (err) {
+            results.push({ network, mask, gateway, ok: false, output: err.message });
+        }
+    }
+    return results;
+}
+
+function testTargetReachability(targetIp) {
+    const isWin = process.platform === 'win32';
+    const pingArgs = isWin ? ['-n', '2', '-w', '1500', targetIp] : ['-c', '2', '-W', '2', targetIp];
+    const ping = spawnSync('ping', pingArgs, { encoding: 'utf8', timeout: 12000, windowsHide: true });
+
+    let tcp = null;
+    if (isWin) {
+        const psCmd = `$r = Test-NetConnection -ComputerName ${targetIp} -Port 80 -WarningAction SilentlyContinue; Write-Output ($r.TcpTestSucceeded)`;
+        tcp = spawnSync('powershell.exe', ['-NoProfile', '-Command', psCmd], {
+            encoding: 'utf8',
+            timeout: 15000,
+            windowsHide: true,
+        });
+    }
+
+    const pingOut = `${ping.stdout || ''}${ping.stderr || ''}`.trim();
+    const pingOk = ping.status === 0 && !/100% loss|100% packet loss|timed out/i.test(pingOut);
+    const tcpOk = tcp ? /True/i.test(`${tcp.stdout || ''}`) : null;
+
+    return {
+        pingOk,
+        tcpOk,
+        pingOutput: pingOut.slice(-600),
+        tcpOutput: tcp ? `${tcp.stdout || ''}${tcp.stderr || ''}`.trim().slice(-400) : null,
+    };
+}
 
 // Helper to load/save workspaces
 const loadWorkspaces = () => {
@@ -244,7 +312,10 @@ router.get('/vpn/status', (req, res) => {
         connected: activeVpnProcess !== null,
         logs: vpnLogs,
         ovpnFile: activeVpnFile,
-        ip: activeVpnIp
+        ip: activeVpnIp,
+        gateway: vpnGateway,
+        routeFailed: vpnRouteFailed,
+        routeWarnings: vpnRouteFailed || vpnLogs.some(l => /route addition failed|ROUTE.*failed/i.test(l)),
     });
 });
 
@@ -263,8 +334,14 @@ router.post('/vpn/connect', (req, res) => {
     
     vpnLogs = [`[System] Initiating connection using ${path.basename(ovpnFile)}...`];
     activeVpnFile = ovpnFile;
+    activeVpnIp = null;
+    vpnGateway = null;
+    vpnRouteFailed = false;
     
     const args = ['--config', safePath];
+    if (process.platform === 'win32') {
+        args.push('--route-delay', '2', '--route-method', 'exe');
+    }
     try {
         const openVpnPath = process.platform === 'win32' ? '"C:\\Program Files\\OpenVPN\\bin\\openvpn.exe"' : 'openvpn';
         activeVpnProcess = spawn(process.platform === 'win32' ? 'C:\\Program Files\\OpenVPN\\bin\\openvpn.exe' : 'openvpn', args);
@@ -324,17 +401,36 @@ router.post('/vpn/connect', (req, res) => {
                     vpnLogs.push(`[OpenVPN] ${line.trim()}`);
                     if (vpnLogs.length > 500) vpnLogs.shift();
                     
+                    if (/route addition failed|ROUTE.* failed/i.test(line)) {
+                        vpnRouteFailed = true;
+                    }
+
+                    const gatewayMatch = line.match(/net route: (?:ADD|add).*gateway (\d+\.\d+\.\d+\.\d+)/i)
+                        || line.match(/route gateway (\d+\.\d+\.\d+\.\d+)/i);
+                    if (gatewayMatch && gatewayMatch[1]) {
+                        vpnGateway = gatewayMatch[1];
+                    }
+
                     // Look for successful connection and IP
                     if (line.includes('Initialization Sequence Completed')) {
                         if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: true, file: path.basename(activeVpnFile) });
+                        if (activeVpnIp && vpnRouteFailed) {
+                            vpnLogs.push('[System] Route push failed — attempting manual lab route repair...');
+                            tryFixVpnRoutes(activeVpnIp);
+                        }
                     }
                     
                     // Extract assigned IP
                     const ipMatch = line.match(/IPv4 MTU set to.*?(?:local|inet) ([\d\.]+)/) || line.match(/Notified TAP-Windows driver to set a DHCP IP\/netmask of ([\d\.]+)/) || line.match(/ip -f inet addr add ([\d\.]+)/);
                     if (ipMatch && ipMatch[1]) {
                         activeVpnIp = ipMatch[1];
+                        if (!vpnGateway) vpnGateway = guessVpnGateway(ipMatch[1]);
                         if (global.vpnEmitter) global.vpnEmitter.emit('ip', ipMatch[1]);
                         vpnLogs.push(`[System] VPN IP Address Assigned: ${ipMatch[1]}`);
+                        if (vpnRouteFailed) {
+                            vpnLogs.push('[System] Attempting manual lab route repair...');
+                            tryFixVpnRoutes(ipMatch[1]);
+                        }
                     }
                 }
             });
@@ -369,6 +465,43 @@ router.post('/vpn/connect', (req, res) => {
     }
 });
 
+router.post('/vpn/fix-routes', (req, res) => {
+    if (!activeVpnProcess || !activeVpnIp) {
+        return res.status(400).json({ error: 'VPN is not connected' });
+    }
+    const results = tryFixVpnRoutes(activeVpnIp);
+    res.json({ success: true, results, gateway: vpnGateway || guessVpnGateway(activeVpnIp) });
+});
+
+router.post('/vpn/test-target', (req, res) => {
+    const targetIp = (req.body?.targetIp || '').trim();
+    if (!targetIp) return res.status(400).json({ error: 'targetIp is required' });
+
+    const reach = testTargetReachability(targetIp);
+    const routeWarnings = vpnRouteFailed || vpnLogs.some(l => /route addition failed|ROUTE.*failed/i.test(l));
+
+    let recommendation = '';
+    if (!activeVpnProcess) {
+        recommendation = 'Connect to the lab VPN before scanning the target.';
+    } else if (routeWarnings) {
+        recommendation = 'VPN routes may be missing. Run as Administrator or click "Repair Routes" in the scan panel.';
+    } else if (!reach.pingOk && reach.tcpOk === false) {
+        recommendation = 'Target may block ICMP. Use nmap with -Pn (enabled by default for lab scans).';
+    } else if (!reach.pingOk && reach.tcpOk === true) {
+        recommendation = 'ICMP is blocked but TCP port 80 responded — VPN routing looks OK. Use nmap with -Pn.';
+    } else if (reach.pingOk || reach.tcpOk) {
+        recommendation = 'Target appears reachable through the VPN tunnel.';
+    }
+
+    res.json({
+        vpnConnected: activeVpnProcess !== null,
+        vpnIp: activeVpnIp,
+        routeWarnings,
+        ...reach,
+        recommendation,
+    });
+});
+
 router.post('/vpn/disconnect', (req, res) => {
     if (!activeVpnProcess) {
         activeVpnFile = null;
@@ -378,6 +511,9 @@ router.post('/vpn/disconnect', (req, res) => {
         activeVpnProcess.kill();
         activeVpnProcess = null;
         activeVpnFile = null;
+        activeVpnIp = null;
+        vpnGateway = null;
+        vpnRouteFailed = false;
         vpnLogs.push('[System] Disconnected by user.');
         res.json({ success: true });
     } catch(e) {

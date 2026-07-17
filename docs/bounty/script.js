@@ -6,6 +6,53 @@
         let vpnStatus = { connected: false, logs: [] };
         let activeVpnFile = '';
         let saveNotesTimeout = null;
+        let bountyRouteInitialized = false;
+
+        function getBountyRouteFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            return {
+                folderId: params.get('folder') || null,
+                workspaceId: params.get('ws') || null,
+                targetId: params.get('target') || null,
+            };
+        }
+
+        function updateBountyUrl() {
+            const params = new URLSearchParams();
+            if (currentFolder && !currentWorkspace) params.set('folder', currentFolder.id);
+            if (currentWorkspace) params.set('ws', currentWorkspace.id);
+            if (currentTarget) params.set('target', currentTarget.id);
+            const qs = params.toString();
+            const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+            window.history.replaceState({ bountyView: true }, '', nextUrl);
+        }
+
+        function restoreBountyRoute() {
+            const { folderId, workspaceId, targetId } = getBountyRouteFromUrl();
+            if (!folderId && !workspaceId) return;
+
+            if (folderId && !workspaceId) {
+                const folder = folders.find(f => f.id === folderId);
+                if (folder) {
+                    currentFolder = folder;
+                    renderWorkspaces();
+                    return;
+                }
+            }
+
+            if (!workspaceId) return;
+            const workspace = workspaces.find(w => w.id === workspaceId);
+            if (!workspace) return;
+
+            enterWorkspace(workspace.id, { skipUrlUpdate: true });
+
+            if (targetId) {
+                const target = (workspace.targets || []).find(t => t.id === targetId);
+                if (target) enterTarget(target.id, { skipUrlUpdate: true });
+            }
+
+            updateBountyUrl();
+        }
 
         // Fetch Data
         async function fetchWorkspaces() {
@@ -14,6 +61,13 @@
                 const data = await res.json();
                 workspaces = data.workspaces || [];
                 folders = data.folders || [];
+
+                if (!bountyRouteInitialized) {
+                    bountyRouteInitialized = true;
+                    restoreBountyRoute();
+                    if (currentWorkspace || currentFolder) return;
+                }
+
                 renderWorkspaces();
                 
                 // Keep active workspace synchronized
@@ -72,10 +126,12 @@
 
                     if (isThisVpnRunning) {
                         const ipText = vpnStatus.ip ? `<span style="margin-left:8px; padding-left:8px; border-left:1px solid rgba(255,255,255,0.2); color:#60a5fa;">IP: ${vpnStatus.ip}</span>` : '';
+                        const routeWarn = vpnStatus.routeWarnings ? `<span style="margin-left:8px; color:#f59e0b; font-size:10px;">Routes incomplete</span>` : '';
                         statusInd.innerHTML = `
                             <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981; animation: pulse 1s infinite;"></span>
                             <span style="color:#10b981; font-weight:bold; font-size: 11px;">CONNECTED</span>
                             ${ipText}
+                            ${routeWarn}
                         `;
                         btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
@@ -109,6 +165,7 @@
                 }
                 
                 renderWorkspaces();
+                updateNmapConnectivityStatus();
             } catch(e) {}
         }
 
@@ -145,6 +202,7 @@
                 backCard.onclick = () => {
                     currentFolder = null;
                     renderWorkspaces();
+                    updateBountyUrl();
                 };
                 backCard.innerHTML = `<div style="text-align:center; color:var(--text-muted);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:8px;"><polyline points="15 18 9 12 15 6"></polyline></svg><br>Back to Hub</div>`;
                 grid.appendChild(backCard);
@@ -347,7 +405,10 @@
             const f = folders.find(fld => fld.id === folderId);
             if (!f) return;
             currentFolder = f;
+            currentWorkspace = null;
+            currentTarget = null;
             renderWorkspaces();
+            updateBountyUrl();
         }
 
         function renderTargets() {
@@ -397,11 +458,12 @@
         }
 
         // Navigation logic
-        function enterWorkspace(id) {
+        function enterWorkspace(id, options = {}) {
             const w = workspaces.find(ws => ws.id === id);
             if (!w) return;
             currentWorkspace = w;
             currentTarget = null;
+            currentFolder = null;
             
             document.getElementById('hubView').style.display = 'none';
             document.getElementById('workspaceView').style.display = 'none';
@@ -409,9 +471,10 @@
             document.getElementById('bountyTitle').innerHTML = `Workspace: ${w.name} <span class="cursor">_</span>`;
             
             renderTargets();
+            if (!options.skipUrlUpdate) updateBountyUrl();
         }
         
-        function enterTarget(id) {
+        function enterTarget(id, options = {}) {
             if (!currentWorkspace) return;
             const t = (currentWorkspace.targets || []).find(target => target.id === id);
             if (!t) return;
@@ -423,23 +486,25 @@
             
             updateTargetDetails();
             fetchVpnStatus();
+            if (!options.skipUrlUpdate) updateBountyUrl();
         }
 
         function showHub() {
             currentWorkspace = null;
             currentTarget = null;
+            currentFolder = null;
             document.getElementById('targetListView').style.display = 'none';
             document.getElementById('workspaceView').style.display = 'none';
             document.getElementById('vpnToggleHeaderBtn').style.display = 'none';
             document.getElementById('vpnHeaderBar').style.display = 'none';
             document.getElementById('hubView').style.display = 'block';
             document.getElementById('bountyTitle').innerHTML = 'Bounty <span class="cursor">_</span>';
+            updateBountyUrl();
             fetchWorkspaces();
         }
 
         function handleBountyBack() {
             if (currentTarget) {
-                // We are in Target Detail View, go back to Target List
                 currentTarget = null;
                 document.getElementById('workspaceView').style.display = 'none';
                 document.getElementById('targetListView').style.display = 'block';
@@ -447,11 +512,14 @@
                 document.getElementById('vpnHeaderBar').style.display = 'none';
                 document.getElementById('bountyTitle').innerHTML = `Workspace: ${currentWorkspace.name} <span class="cursor">_</span>`;
                 renderTargets();
+                updateBountyUrl();
             } else if (currentWorkspace) {
-                // We are in Target List view, go back to Hub
                 showHub();
+            } else if (currentFolder) {
+                currentFolder = null;
+                renderWorkspaces();
+                updateBountyUrl();
             } else {
-                // We are at root Hub
                 if (window.DeusNav) DeusNav.goBack('/');
                 else window.location.href = '/';
             }
@@ -533,6 +601,7 @@
             }
 
             tasks.forEach((t, i) => {
+                const isRecon = i === 0 || (t.text && t.text.toLowerCase().includes('reconnaissance'));
                 const el = document.createElement('div');
                 el.className = `kill-chain-item ${t.completed ? 'completed' : ''}`;
                 el.innerHTML = `
@@ -541,13 +610,807 @@
                     </div>
                     <div class="kill-chain-content">
                         <span class="kill-chain-text">${t.text}</span>
+                        ${isRecon ? renderReconToolbox() : ''}
                     </div>
-                    <button class="action-icon-btn kill-chain-delete" onclick="deleteTask(${i})" title="Remove item">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
                 `;
                 list.appendChild(el);
             });
+
+            if (document.getElementById('reconConfigPanel') && activeReconTool) {
+                const panel = document.getElementById('reconConfigPanel');
+                panel.classList.add('open');
+                document.querySelectorAll('.btn-recon-config').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.tool === activeReconTool);
+                });
+                renderReconConfigPanel();
+                if (activeReconTool === 'nmap') updateNmapConnectivityStatus();
+                else updateReconConnectivityStatus(activeReconTool);
+            }
+        }
+
+        let activeReconTool = null;
+        const reconConfigs = {};
+        const RECON_SECTION_DEFAULTS = { profile: true, options: false, preview: true };
+
+        function renderReconToolbox() {
+            return `
+                <div class="recon-toolbox">
+                    <div class="recon-toolbox-label">Recon tools</div>
+                    <div class="recon-tools-grid">
+                        ${ReconTools.TOOL_IDS.map(id => {
+                            const m = ReconTools.TOOL_META[id];
+                            return `
+                            <div class="recon-tool-item" data-tool="${id}">
+                                <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}')" title="Run ${m.label}">${m.label}</button>
+                                <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
+                                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                                </button>
+                            </div>`;
+                        }).join('')}
+                    </div>
+                </div>
+                <div id="reconConfigPanel" class="nmap-config-panel"></div>
+                <div id="reconConnectivityStatus" class="nmap-connectivity-status"></div>`;
+        }
+
+        function getReconTargetContext() {
+            return {
+                ip: document.getElementById('wsTargetIp')?.textContent?.trim() || '',
+                name: currentTarget?.name || '',
+            };
+        }
+
+        function getReconConfig(toolId) {
+            if (toolId === 'nmap') return nmapConfig;
+            if (!reconConfigs[toolId]) reconConfigs[toolId] = ReconTools.loadConfig(toolId);
+            return reconConfigs[toolId];
+        }
+
+        function setReconConfig(toolId, config) {
+            if (toolId === 'nmap') {
+                nmapConfig = config;
+                NmapConfig.saveNmapConfig(config);
+                return;
+            }
+            reconConfigs[toolId] = config;
+            ReconTools.saveConfig(toolId, config);
+        }
+
+        function loadReconSectionExpanded(toolId) {
+            try {
+                return { ...RECON_SECTION_DEFAULTS, ...JSON.parse(localStorage.getItem('reconSectionExpanded_' + toolId) || '{}') };
+            } catch (_) {
+                return { ...RECON_SECTION_DEFAULTS };
+            }
+        }
+
+        function reconAccordionSection(toolId, sectionId, title, hint, bodyHtml) {
+            const expanded = loadReconSectionExpanded(toolId);
+            const open = !!expanded[sectionId];
+            return `
+                <div class="nmap-accordion ${open ? 'open' : ''}" data-section="${sectionId}">
+                    <button type="button" class="nmap-accordion-toggle" onclick="toggleReconSection('${toolId}', '${sectionId}')" aria-expanded="${open}">
+                        <span class="nmap-accordion-left">
+                            <span class="nmap-accordion-indicator" aria-hidden="true">
+                                <span class="ind-plus">+</span>
+                                <span class="ind-minus">−</span>
+                            </span>
+                            <span class="nmap-section-label">${title}</span>
+                        </span>
+                        ${hint ? `<span class="nmap-section-hint">${hint}</span>` : ''}
+                    </button>
+                    <div class="nmap-accordion-body"${open ? '' : ' hidden'}>
+                        <div class="nmap-accordion-inner">${bodyHtml}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function toggleReconSection(toolId, sectionId) {
+            const section = document.querySelector(`#reconConfigPanel .nmap-accordion[data-section="${sectionId}"]`);
+            if (!section) return;
+            const willOpen = !section.classList.contains('open');
+            section.classList.toggle('open', willOpen);
+            section.querySelector('.nmap-accordion-toggle')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            const body = section.querySelector('.nmap-accordion-body');
+            if (body) body.hidden = !willOpen;
+            const expanded = loadReconSectionExpanded(toolId);
+            expanded[sectionId] = willOpen;
+            localStorage.setItem('reconSectionExpanded_' + toolId, JSON.stringify(expanded));
+        }
+
+        function renderReconField(toolId, field) {
+            const fid = `recon_${toolId}_${field.key}`;
+            if (field.type === 'preset' || field.type === 'select') {
+                const cfg = getReconConfig(toolId);
+                const opts = (field.options || []).map(([val, label]) =>
+                    `<option value="${val}"${cfg[field.key] === val ? ' selected' : ''}>${label}</option>`
+                ).join('');
+                const change = field.type === 'preset'
+                    ? `applyReconPreset('${toolId}', this.value)`
+                    : `updateReconConfigField('${toolId}', '${field.key}', this.value)`;
+                return `<label class="nmap-field${field.type === 'preset' ? '' : ''}">${field.label || 'Option'}
+                    <select id="${fid}" class="nmap-select" onchange="${change}">${opts}</select>
+                </label>`;
+            }
+            if (field.type === 'text') {
+                const cfg = getReconConfig(toolId);
+                return `<label class="nmap-field nmap-field-wide">${field.label}
+                    <input id="${fid}" class="nmap-input" type="text" placeholder="${field.placeholder || ''}" value="${cfg[field.key] || ''}" oninput="updateReconConfigField('${toolId}', '${field.key}', this.value)">
+                </label>`;
+            }
+            if (field.type === 'checkbox') {
+                const cfg = getReconConfig(toolId);
+                const checked = cfg[field.key] ? ' checked' : '';
+                return `<label class="nmap-chip"><input type="checkbox" id="${fid}"${checked} onchange="updateReconConfigField('${toolId}', '${field.key}', this.checked)"><span>${field.label}</span></label>`;
+            }
+            return '';
+        }
+
+        function renderGenericReconPanel(toolId) {
+            const panel = document.getElementById('reconConfigPanel');
+            const schema = ReconTools.getPanelSchema(toolId);
+            if (!panel || !schema) return;
+            const { ip, name } = getReconTargetContext();
+            const config = getReconConfig(toolId);
+            const validation = ReconTools.validate(toolId, config, ip, name);
+            const preview = validation.target
+                ? ReconTools.buildCommand(toolId, config, ip, name)
+                : 'Set a target to preview the command';
+
+            const sectionsHtml = schema.sections.map(sec =>
+                reconAccordionSection(toolId, sec.id, sec.title, sec.hint,
+                    `<div class="nmap-config-grid">${sec.fields.map(f => renderReconField(toolId, f)).join('')}</div>`
+                )
+            ).join('');
+
+            panel.innerHTML = `
+                <div class="nmap-panel-header">
+                    <div class="nmap-panel-heading">
+                        <div class="nmap-panel-title">${schema.title}</div>
+                        <div class="nmap-panel-subtitle">${ReconTools.TOOL_META[toolId].label} · ${validation.target || ip || name || 'no target set'}</div>
+                    </div>
+                    <div class="nmap-panel-header-actions">
+                        <span class="nmap-valid-badge ${validation.valid ? 'ok' : 'bad'}">${validation.valid ? 'Valid' : 'Invalid'}</span>
+                        <button class="nmap-panel-close" onclick="toggleReconConfig('', true)" title="Close">×</button>
+                    </div>
+                </div>
+                <div class="nmap-panel-body nmap-scroll">
+                    <div class="nmap-accordion-list">${sectionsHtml}
+                        ${reconAccordionSection(toolId, 'preview', 'Command Preview', 'Copy · run', `
+                            <div class="nmap-preview-row">
+                                <button type="button" class="btn-nmap-ghost" onclick="copyReconPreview('${toolId}')">Copy command</button>
+                            </div>
+                            <div class="nmap-command-preview ${validation.valid ? '' : 'invalid'}">
+                                <code id="reconCommandPreview">${preview.replace(/</g, '&lt;')}</code>
+                            </div>
+                        `)}
+                    </div>
+                </div>
+                <div class="nmap-config-actions">
+                    <button class="btn-nmap-primary" id="reconRunBtn" onclick="runReconTool('${toolId}')" ${validation.valid ? '' : 'disabled'}>Run ${ReconTools.TOOL_META[toolId].label}</button>
+                </div>
+            `;
+            syncReconConfigForm(toolId);
+        }
+
+        function renderReconConfigPanel() {
+            if (!activeReconTool) return;
+            if (activeReconTool === 'nmap') renderNmapConfigPanel();
+            else renderGenericReconPanel(activeReconTool);
+        }
+
+        function syncReconConfigForm(toolId) {
+            const config = getReconConfig(toolId);
+            const schema = ReconTools.getPanelSchema(toolId);
+            if (!schema) return;
+            schema.sections.forEach(sec => {
+                sec.fields.forEach(field => {
+                    const el = document.getElementById(`recon_${toolId}_${field.key}`);
+                    if (!el) return;
+                    if (field.type === 'checkbox') {
+                        el.checked = !!config[field.key];
+                        el.closest('.nmap-chip')?.classList.toggle('active', !!config[field.key]);
+                    } else if (el.tagName === 'SELECT' || el.tagName === 'INPUT') {
+                        el.value = config[field.key] ?? '';
+                    }
+                });
+            });
+            refreshReconPreview(toolId);
+        }
+
+        function applyReconPreset(toolId, preset) {
+            const next = ReconTools.applyPreset(toolId, preset, getReconConfig(toolId));
+            setReconConfig(toolId, next);
+            renderReconConfigPanel();
+        }
+
+        function updateReconConfigField(toolId, key, value) {
+            const config = { ...getReconConfig(toolId), [key]: value, preset: 'custom' };
+            setReconConfig(toolId, config);
+            refreshReconPreview(toolId);
+        }
+
+        function refreshReconPreview(toolId) {
+            if (toolId === 'nmap') {
+                refreshNmapPreview();
+                return;
+            }
+            const { ip, name } = getReconTargetContext();
+            const config = getReconConfig(toolId);
+            const result = ReconTools.validate(toolId, config, ip, name);
+            const preview = document.getElementById('reconCommandPreview');
+            if (preview) {
+                preview.textContent = result.target
+                    ? ReconTools.buildCommand(toolId, config, ip, name)
+                    : 'Set a target to preview the command';
+            }
+            const badge = document.querySelector('#reconConfigPanel .nmap-valid-badge');
+            if (badge) {
+                badge.textContent = result.valid && result.target ? 'Valid' : 'Invalid';
+                badge.className = `nmap-valid-badge ${result.valid && result.target ? 'ok' : 'bad'}`;
+            }
+            const previewWrap = document.querySelector('#reconConfigPanel .nmap-command-preview');
+            if (previewWrap) previewWrap.classList.toggle('invalid', !result.valid);
+            const runBtn = document.getElementById('reconRunBtn');
+            if (runBtn) runBtn.disabled = !result.valid || !result.target;
+        }
+
+        function copyReconPreview(toolId) {
+            const { ip, name } = getReconTargetContext();
+            const cmd = ReconTools.buildCommand(toolId, getReconConfig(toolId), ip, name);
+            if (cmd) navigator.clipboard.writeText(cmd);
+        }
+
+        function toggleReconConfig(toolId, forceClose = false) {
+            const panel = document.getElementById('reconConfigPanel');
+            if (!panel) return;
+
+            if (forceClose || !toolId) {
+                activeReconTool = null;
+                panel.classList.remove('open');
+                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                return;
+            }
+
+            if (activeReconTool === toolId && panel.classList.contains('open')) {
+                activeReconTool = null;
+                panel.classList.remove('open');
+                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                return;
+            }
+
+            activeReconTool = toolId;
+            panel.classList.add('open');
+            document.querySelectorAll('.btn-recon-config').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.tool === toolId);
+            });
+            renderReconConfigPanel();
+            if (toolId === 'nmap') updateNmapConnectivityStatus();
+            else updateReconConnectivityStatus(toolId);
+        }
+
+        function updateReconConnectivityStatus(toolId) {
+            const box = document.getElementById('reconConnectivityStatus');
+            if (!box) return;
+            const { ip, name } = getReconTargetContext();
+            const result = ReconTools.validate(toolId, getReconConfig(toolId), ip, name);
+            if (!result.target) {
+                box.innerHTML = '<span class="nmap-status-warn">Set a target name (domain) or IP on the workspace.</span>';
+                return;
+            }
+            box.innerHTML = result.warnings.slice(0, 2).map(w => `<span class="nmap-status-info">${w}</span>`).join(' ');
+        }
+
+        async function runReconTool(toolId) {
+            if (toolId === 'nmap') {
+                runNmapScan();
+                return;
+            }
+            const { ip, name } = getReconTargetContext();
+            const config = getReconConfig(toolId);
+            const result = ReconTools.validate(toolId, config, ip, name);
+            if (!result.valid) {
+                alert('Fix validation errors before running:\n\n' + result.errors.join('\n'));
+                toggleReconConfig(toolId);
+                refreshReconPreview(toolId);
+                return;
+            }
+            const meta = ReconTools.TOOL_META[toolId];
+            if (meta.needsVpn && !vpnStatus.connected) {
+                if (!confirm('VPN is not connected. Run anyway?')) return;
+            }
+            if (!isTerminalVisible) toggleTerminalView();
+            if (terminalTabs.length === 0) createTerminalTab(meta.tabLabel);
+            sendToActivePane(ReconTools.buildCommand(toolId, config, ip, name) + '\r');
+        }
+
+        let nmapConfig = NmapConfig.loadNmapConfig();
+        let nmapScriptSearchQuery = '';
+
+        const NMAP_SECTION_DEFAULTS = {
+            profile: true,
+            scan: false,
+            scripts: false,
+            ports: false,
+            validation: false,
+            preview: false,
+        };
+
+        function loadNmapSectionExpanded() {
+            try {
+                return { ...NMAP_SECTION_DEFAULTS, ...JSON.parse(localStorage.getItem('nmapSectionExpanded') || '{}') };
+            } catch (_) {
+                return { ...NMAP_SECTION_DEFAULTS };
+            }
+        }
+
+        let nmapSectionExpanded = loadNmapSectionExpanded();
+
+        function nmapAccordionSection(id, title, hint, bodyHtml) {
+            const open = !!nmapSectionExpanded[id];
+            return `
+                <div class="nmap-accordion ${open ? 'open' : ''}" data-section="${id}">
+                    <button type="button" class="nmap-accordion-toggle" onclick="toggleNmapSection('${id}')" aria-expanded="${open}">
+                        <span class="nmap-accordion-left">
+                            <span class="nmap-accordion-indicator" aria-hidden="true">
+                                <span class="ind-plus">+</span>
+                                <span class="ind-minus">−</span>
+                            </span>
+                            <span class="nmap-section-label">${title}</span>
+                        </span>
+                        ${hint ? `<span class="nmap-section-hint">${hint}</span>` : ''}
+                    </button>
+                    <div class="nmap-accordion-body"${open ? '' : ' hidden'}>
+                        <div class="nmap-accordion-inner">${bodyHtml}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function toggleNmapSection(id) {
+            const section = document.querySelector(`.nmap-accordion[data-section="${id}"]`);
+            if (!section) return;
+            const willOpen = !section.classList.contains('open');
+            section.classList.toggle('open', willOpen);
+            section.querySelector('.nmap-accordion-toggle')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            const body = section.querySelector('.nmap-accordion-body');
+            if (body) body.hidden = !willOpen;
+            nmapSectionExpanded[id] = willOpen;
+            localStorage.setItem('nmapSectionExpanded', JSON.stringify(nmapSectionExpanded));
+        }
+
+        function renderNmapConfigPanel() {
+            const panel = document.getElementById('reconConfigPanel');
+            if (!panel) return;
+            nmapSectionExpanded = loadNmapSectionExpanded();
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
+            const validation = NmapConfig.validateNmapConfig(nmapConfig, ip || '0.0.0.0');
+            const preview = ip ? NmapConfig.buildNmapCommand(ip, nmapConfig) : 'nmap …';
+
+            panel.innerHTML = `
+                <div class="nmap-panel-header">
+                    <div class="nmap-panel-heading">
+                        <div class="nmap-panel-title">Nmap Scan Builder</div>
+                        <div class="nmap-panel-subtitle">Validated command construction · ${ip || 'no target set'}</div>
+                    </div>
+                    <div class="nmap-panel-header-actions">
+                        <span class="nmap-valid-badge ${validation.valid ? 'ok' : 'bad'}">${validation.valid ? 'Valid' : 'Invalid'}</span>
+                        <button class="nmap-panel-close" onclick="toggleReconConfig('', true)" title="Close">×</button>
+                    </div>
+                </div>
+
+                <div class="nmap-panel-body nmap-scroll">
+                    <div class="nmap-accordion-list">
+                    ${nmapAccordionSection('profile', 'Scan Profile', 'Presets', `
+                        <select id="nmapPreset" class="nmap-select" onchange="applyNmapPreset(this.value)">
+                            <option value="lab-default">Lab Default · -Pn -sV -sC · top 1000</option>
+                            <option value="quick">Quick Recon · -Pn -sT · top 100</option>
+                            <option value="full">Full Audit · -Pn -A · all ports</option>
+                            <option value="stealth">Stealth · -Pn -sS · T2</option>
+                            <option value="vuln-audit">Vuln Scripts · --script vuln</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    `)}
+
+                    ${nmapAccordionSection('scan', 'Host Discovery & Scan Type', 'Flags', `
+                        <div class="nmap-chip-grid nmap-chip-grid-4">
+                            <label class="nmap-chip"><input type="checkbox" id="nmapSkipPing" onchange="updateNmapConfigField('skipPing', this.checked)"><span>-Pn</span><small>Skip ping</small></label>
+                            <label class="nmap-chip"><input type="checkbox" id="nmapVersion" onchange="updateNmapConfigField('version', this.checked)"><span>-sV</span><small>Version</small></label>
+                            <label class="nmap-chip"><input type="checkbox" id="nmapAggressive" onchange="updateNmapConfigField('aggressive', this.checked)"><span>-A</span><small>OS + traceroute</small></label>
+                            <label class="nmap-chip"><input type="checkbox" id="nmapSynScan" onchange="updateNmapConfigField('synScan', this.checked)"><span>-sS</span><small>SYN scan</small></label>
+                            <label class="nmap-chip"><input type="checkbox" id="nmapConnectScan" onchange="updateNmapConfigField('connectScan', this.checked)"><span>-sT</span><small>TCP connect</small></label>
+                        </div>
+                    `)}
+
+                    ${nmapAccordionSection('scripts', 'NSE Scripts', 'Search · wildcards', `
+                        <div class="nmap-script-mode-row">
+                            <label class="nmap-mode-option"><input type="radio" name="nmapScriptMode" value="none" onchange="setNmapScriptMode('none')"><span>None</span></label>
+                            <label class="nmap-mode-option"><input type="radio" name="nmapScriptMode" value="default" onchange="setNmapScriptMode('default')"><span>Default (-sC)</span></label>
+                            <label class="nmap-mode-option"><input type="radio" name="nmapScriptMode" value="custom" onchange="setNmapScriptMode('custom')"><span>Custom</span></label>
+                        </div>
+                        <div id="nmapScriptPicker" class="nmap-script-picker">
+                            <div class="nmap-script-toolbar">
+                                <input id="nmapScriptSearch" class="nmap-input" type="text" placeholder="Search scripts or wildcards…" oninput="filterNmapScripts(this.value)">
+                                <button type="button" class="btn-nmap-ghost" onclick="addNmapWildcardPrompt()">+ Wildcard</button>
+                            </div>
+                            <div id="nmapSelectedScripts" class="nmap-selected-scripts"></div>
+                            <div id="nmapScriptList" class="nmap-script-list nmap-scroll"></div>
+                            <div class="nmap-script-custom-row">
+                                <input id="nmapCustomScriptInput" class="nmap-input" type="text" placeholder="Manual script e.g. banner or ssl-*">
+                                <button type="button" class="btn-nmap-ghost" onclick="addCustomNmapScriptFromInput()">Add</button>
+                            </div>
+                        </div>
+                    `)}
+
+                    ${nmapAccordionSection('ports', 'Ports & Performance', 'Timing · ranges', `
+                        <div class="nmap-config-grid">
+                            <label class="nmap-field">Timing Template
+                                <select id="nmapTiming" class="nmap-select" onchange="updateNmapConfigField('timing', this.value)">
+                                    ${['T0','T1','T2','T3','T4','T5'].map(t => `<option value="${t}">${t}</option>`).join('')}
+                                </select>
+                            </label>
+                            <label class="nmap-field">Top Ports
+                                <input id="nmapTopPorts" class="nmap-input" type="text" placeholder="1000" oninput="updateNmapConfigField('topPorts', this.value)">
+                            </label>
+                            <label class="nmap-field nmap-field-wide">Explicit Port Range (-p)
+                                <input id="nmapPortRange" class="nmap-input" type="text" placeholder="22,80,443 or 1-1000" oninput="updateNmapConfigField('portRange', this.value)">
+                            </label>
+                            <label class="nmap-field nmap-field-wide">Safe Extra Flags
+                                <input id="nmapExtraArgs" class="nmap-input" type="text" placeholder="--open -vv" oninput="updateNmapConfigField('extraArgs', this.value)">
+                            </label>
+                        </div>
+                        <div class="nmap-safe-flags-hint">Allowed: --open, -v, -vv, -vvv, -n, --reason, --version-light, --version-all</div>
+                    `)}
+
+                    ${nmapAccordionSection('validation', 'Validation', 'Live checks', `
+                        <div id="nmapValidationBox" class="nmap-validation-box"></div>
+                    `)}
+
+                    ${nmapAccordionSection('preview', 'Command Preview', 'Copy · run', `
+                        <div class="nmap-preview-row">
+                            <button type="button" class="btn-nmap-ghost" onclick="copyNmapPreview()">Copy command</button>
+                        </div>
+                        <div class="nmap-command-preview ${validation.valid ? '' : 'invalid'}">
+                            <code id="nmapCommandPreview">${preview}</code>
+                        </div>
+                    `)}
+                    </div>
+                </div>
+
+                <div class="nmap-config-actions">
+                    <button class="btn-nmap-ghost" onclick="testTargetConnectivity()">Test Connection</button>
+                    <button class="btn-nmap-ghost" onclick="repairVpnRoutes()">Repair Routes</button>
+                    <button class="btn-nmap-primary" id="nmapRunBtn" onclick="runNmapScan()" ${validation.valid ? '' : 'disabled'}>Run Scan</button>
+                </div>
+            `;
+            syncNmapConfigForm();
+        }
+
+        function renderNmapValidationBox() {
+            const box = document.getElementById('nmapValidationBox');
+            if (!box) return;
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
+            const result = NmapConfig.validateNmapConfig(nmapConfig, ip || '0.0.0.0');
+            const runBtn = document.getElementById('nmapRunBtn');
+            if (runBtn) runBtn.disabled = !result.valid || !ip;
+
+            let html = '';
+            if (result.errors.length) {
+                html += result.errors.map(e => `<div class="nmap-val-error">✕ ${e}</div>`).join('');
+            } else {
+                html += '<div class="nmap-val-ok">✓ Command passes validation checks</div>';
+            }
+            if (result.warnings.length) {
+                html += result.warnings.map(w => `<div class="nmap-val-warn">! ${w}</div>`).join('');
+            }
+            box.innerHTML = html;
+
+            const badge = document.querySelector('.nmap-valid-badge');
+            if (badge) {
+                badge.textContent = result.valid && ip ? 'Valid' : 'Invalid';
+                badge.className = `nmap-valid-badge ${result.valid && ip ? 'ok' : 'bad'}`;
+            }
+            const previewWrap = document.querySelector('.nmap-command-preview');
+            if (previewWrap) previewWrap.classList.toggle('invalid', !result.valid);
+
+            if (result.errors.length) {
+                const valSection = document.querySelector('.nmap-accordion[data-section="validation"]');
+                if (valSection && !valSection.classList.contains('open')) {
+                    toggleNmapSection('validation');
+                }
+            }
+        }
+
+        function renderNmapScriptList() {
+            const list = document.getElementById('nmapScriptList');
+            const selectedBox = document.getElementById('nmapSelectedScripts');
+            if (!list || !selectedBox) return;
+
+            const scripts = NmapConfig.searchScripts(nmapScriptSearchQuery);
+            list.innerHTML = scripts.map(s => `
+                <button type="button" class="nmap-script-item ${nmapConfig.customScripts.includes(s.id) ? 'selected' : ''}" onclick="toggleNmapScript('${s.id.replace(/'/g, "\\'")}')">
+                    <span class="nmap-script-id">${s.id}${s.wildcard ? ' *' : ''}</span>
+                    <span class="nmap-script-label">${s.label}</span>
+                    <span class="nmap-script-cat">${s.category}</span>
+                </button>
+            `).join('') || '<div class="nmap-script-empty">No scripts match your search.</div>';
+
+            selectedBox.innerHTML = nmapConfig.customScripts.length
+                ? nmapConfig.customScripts.map(s => `
+                    <span class="nmap-script-tag">${s}<button type="button" onclick="removeNmapScript('${s.replace(/'/g, "\\'")}')">×</button></span>
+                `).join('')
+                : '<span class="nmap-script-empty-inline">No custom scripts selected</span>';
+        }
+
+        function setNmapScriptMode(mode) {
+            nmapConfig.scriptMode = mode;
+            nmapConfig = NmapConfig.normalizeNmapConfig(nmapConfig);
+            nmapConfig.preset = 'custom';
+            NmapConfig.saveNmapConfig(nmapConfig);
+            if (mode === 'custom') {
+                nmapSectionExpanded.scripts = true;
+                localStorage.setItem('nmapSectionExpanded', JSON.stringify(nmapSectionExpanded));
+                document.querySelector('.nmap-accordion[data-section="scripts"]')?.classList.add('open');
+            }
+            syncNmapConfigForm();
+        }
+
+        function toggleNmapScript(id) {
+            if (nmapConfig.scriptMode !== 'custom') setNmapScriptMode('custom');
+            const idx = nmapConfig.customScripts.indexOf(id);
+            if (idx === -1) nmapConfig.customScripts.push(id);
+            else nmapConfig.customScripts.splice(idx, 1);
+            nmapConfig = NmapConfig.normalizeNmapConfig(nmapConfig);
+            nmapConfig.preset = 'custom';
+            NmapConfig.saveNmapConfig(nmapConfig);
+            renderNmapScriptList();
+            refreshNmapPreview();
+        }
+
+        function removeNmapScript(id) {
+            nmapConfig.customScripts = nmapConfig.customScripts.filter(s => s !== id);
+            NmapConfig.saveNmapConfig(nmapConfig);
+            renderNmapScriptList();
+            refreshNmapPreview();
+        }
+
+        function addCustomNmapScriptFromInput() {
+            const input = document.getElementById('nmapCustomScriptInput');
+            if (!input) return;
+            const val = input.value.trim();
+            if (!val) return;
+            if (!NmapConfig.validateScriptToken(val)) {
+                alert('Invalid script name. Use letters, numbers, hyphens, underscores, or * wildcards.');
+                return;
+            }
+            if (nmapConfig.scriptMode !== 'custom') setNmapScriptMode('custom');
+            if (!nmapConfig.customScripts.includes(val)) nmapConfig.customScripts.push(val);
+            input.value = '';
+            nmapConfig.preset = 'custom';
+            NmapConfig.saveNmapConfig(nmapConfig);
+            renderNmapScriptList();
+            refreshNmapPreview();
+        }
+
+        function addNmapWildcardPrompt() {
+            const val = prompt('Enter wildcard script pattern (e.g. http-*, smb-vuln-*, ssl-*):', 'http-*');
+            if (!val) return;
+            if (!NmapConfig.validateScriptToken(val)) {
+                alert('Invalid wildcard pattern.');
+                return;
+            }
+            if (nmapConfig.scriptMode !== 'custom') setNmapScriptMode('custom');
+            if (!nmapConfig.customScripts.includes(val)) nmapConfig.customScripts.push(val);
+            nmapConfig.preset = 'custom';
+            NmapConfig.saveNmapConfig(nmapConfig);
+            renderNmapScriptList();
+            refreshNmapPreview();
+        }
+
+        function filterNmapScripts(query) {
+            nmapScriptSearchQuery = query;
+            renderNmapScriptList();
+        }
+
+        function copyNmapPreview() {
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
+            if (!ip) return;
+            navigator.clipboard.writeText(NmapConfig.buildNmapCommand(ip, nmapConfig));
+        }
+
+        function syncNmapConfigForm() {
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+            const setChk = (id, val) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.checked = !!val;
+                el.closest('.nmap-chip')?.classList.toggle('active', !!val);
+                el.closest('.nmap-chip')?.classList.toggle('disabled', el.disabled);
+            };
+
+            nmapConfig = NmapConfig.normalizeNmapConfig(nmapConfig);
+            setVal('nmapPreset', nmapConfig.preset || 'lab-default');
+            setVal('nmapTiming', nmapConfig.timing || 'T4');
+            setVal('nmapTopPorts', nmapConfig.topPorts || '');
+            setVal('nmapPortRange', nmapConfig.portRange || '');
+            setVal('nmapExtraArgs', nmapConfig.extraArgs || '');
+            setChk('nmapSkipPing', nmapConfig.skipPing);
+            setChk('nmapVersion', nmapConfig.version);
+            setChk('nmapAggressive', nmapConfig.aggressive);
+            setChk('nmapSynScan', nmapConfig.synScan);
+            setChk('nmapConnectScan', nmapConfig.connectScan);
+
+            const versionEl = document.getElementById('nmapVersion');
+            const synEl = document.getElementById('nmapSynScan');
+            const connEl = document.getElementById('nmapConnectScan');
+            if (nmapConfig.aggressive) {
+                if (versionEl) { versionEl.disabled = true; versionEl.closest('.nmap-chip')?.classList.add('disabled'); }
+                if (synEl) { synEl.disabled = true; synEl.closest('.nmap-chip')?.classList.add('disabled'); }
+                if (connEl) { connEl.disabled = true; connEl.closest('.nmap-chip')?.classList.add('disabled'); }
+            } else {
+                if (versionEl) versionEl.disabled = false;
+                if (synEl) { synEl.disabled = nmapConfig.connectScan; }
+                if (connEl) { connEl.disabled = nmapConfig.synScan; }
+            }
+
+            document.querySelectorAll('input[name="nmapScriptMode"]').forEach(r => {
+                r.checked = r.value === (nmapConfig.scriptMode || 'default');
+            });
+
+            const picker = document.getElementById('nmapScriptPicker');
+            if (picker) picker.classList.toggle('disabled', nmapConfig.scriptMode !== 'custom');
+
+            renderNmapScriptList();
+            refreshNmapPreview();
+        }
+
+        function applyNmapPreset(preset) {
+            if (NmapConfig.NMAP_PRESETS[preset]) {
+                nmapConfig = { ...NmapConfig.normalizeNmapConfig(NmapConfig.NMAP_PRESETS[preset]), preset };
+            } else {
+                nmapConfig.preset = preset;
+            }
+            NmapConfig.saveNmapConfig(nmapConfig);
+            syncNmapConfigForm();
+        }
+
+        function updateNmapConfigField(key, value) {
+            if (key === 'topPorts' && String(value).trim()) nmapConfig.portRange = '';
+            if (key === 'portRange' && String(value).trim()) nmapConfig.topPorts = '';
+            if (key === 'synScan' && value) nmapConfig.connectScan = false;
+            if (key === 'connectScan' && value) nmapConfig.synScan = false;
+            if (key === 'aggressive' && value) {
+                nmapConfig.synScan = false;
+                nmapConfig.connectScan = false;
+            }
+            nmapConfig[key] = value;
+            nmapConfig.preset = 'custom';
+            nmapConfig = NmapConfig.normalizeNmapConfig(nmapConfig);
+            NmapConfig.saveNmapConfig(nmapConfig);
+            const presetEl = document.getElementById('nmapPreset');
+            if (presetEl) presetEl.value = 'custom';
+            syncNmapConfigForm();
+        }
+
+        function refreshNmapPreview() {
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
+            const preview = document.getElementById('nmapCommandPreview');
+            if (preview) preview.textContent = ip ? NmapConfig.buildNmapCommand(ip, nmapConfig) : 'Set a target IP to preview the command';
+            renderNmapValidationBox();
+        }
+
+        function buildNmapCommand(ip, config) {
+            return NmapConfig.buildNmapCommand(ip, config);
+        }
+
+        function toggleNmapConfig(forceClose = false) {
+            if (forceClose) toggleReconConfig('', true);
+            else toggleReconConfig('nmap');
+        }
+
+        async function updateNmapConnectivityStatus() {
+            const box = document.getElementById('reconConnectivityStatus');
+            if (!box) return;
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
+            if (!ip) {
+                box.innerHTML = '<span class="nmap-status-warn">Set a target IP to test connectivity.</span>';
+                return;
+            }
+            if (!vpnStatus.connected) {
+                box.innerHTML = '<span class="nmap-status-warn">VPN not connected — connect before scanning lab targets.</span>';
+                return;
+            }
+            if (vpnStatus.routeWarnings) {
+                box.innerHTML = '<span class="nmap-status-warn">VPN routes may be missing. Try “Repair Routes” or run the app as Administrator.</span>';
+                return;
+            }
+            box.innerHTML = `<span class="nmap-status-ok">VPN connected (${vpnStatus.ip || 'tunnel active'}). Lab targets often block ping — use -Pn.</span>`;
+        }
+
+        async function testTargetConnectivity() {
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
+            const box = document.getElementById('reconConnectivityStatus');
+            if (!ip || !box) return;
+            box.innerHTML = '<span class="nmap-status-pending">Testing reachability...</span>';
+            try {
+                const res = await fetch('/api/bounty/vpn/test-target', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ targetIp: ip })
+                });
+                const data = await res.json();
+                const cls = (data.pingOk || data.tcpOk) ? 'nmap-status-ok' : (data.routeWarnings ? 'nmap-status-warn' : 'nmap-status-info');
+                box.innerHTML = `<span class="${cls}">${data.recommendation || 'Test complete.'}</span>`;
+            } catch (_) {
+                box.innerHTML = '<span class="nmap-status-warn">Connectivity test failed.</span>';
+            }
+        }
+
+        async function repairVpnRoutes() {
+            const box = document.getElementById('reconConnectivityStatus');
+            if (box) box.innerHTML = '<span class="nmap-status-pending">Repairing VPN routes...</span>';
+            try {
+                const res = await fetch('/api/bounty/vpn/fix-routes', { method: 'POST' });
+                const data = await res.json();
+                if (box) {
+                    box.innerHTML = data.success
+                        ? `<span class="nmap-status-ok">Routes repaired via ${data.gateway}. Try the scan again.</span>`
+                        : '<span class="nmap-status-warn">Could not repair routes. Run as Administrator.</span>';
+                }
+                fetchVpnStatus();
+            } catch (_) {
+                if (box) box.innerHTML = '<span class="nmap-status-warn">Route repair failed.</span>';
+            }
+        }
+
+        function getActiveTerminalPane() {
+            const tab = terminalTabs.find(t => t.id === activeTabId);
+            if (!tab) return null;
+            const visibleId = tab.layoutTree ? getFirstPaneId(tab.layoutTree) : tab.panes[0]?.id;
+            return tab.panes.find(p => p.id === visibleId) || tab.panes[0] || null;
+        }
+
+        function getFirstPaneId(node) {
+            if (!node) return null;
+            if (node.type === 'pane') return node.paneId;
+            return getFirstPaneId(node.children?.[0]);
+        }
+
+        function sendToActivePane(command, retries = 20) {
+            const pane = getActiveTerminalPane();
+            if (pane?.ws?.readyState === WebSocket.OPEN) {
+                pane.ws.send(JSON.stringify({ type: 'input', data: command }));
+                return true;
+            }
+            if (retries <= 0) return false;
+            setTimeout(() => sendToActivePane(command, retries - 1), 250);
+            return true;
+        }
+
+        function runNmapScan() {
+            const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
+            if (!ip) {
+                alert('Set a target IP before running nmap.');
+                return;
+            }
+
+            nmapConfig = NmapConfig.loadNmapConfig();
+            const result = NmapConfig.validateNmapConfig(nmapConfig, ip);
+            if (!result.valid) {
+                alert('Fix validation errors before running the scan:\n\n' + result.errors.join('\n'));
+                refreshNmapPreview();
+                return;
+            }
+
+            if (!vpnStatus.connected) {
+                if (!confirm('VPN is not connected. Scan anyway?')) return;
+            }
+
+            if (!isTerminalVisible) toggleTerminalView();
+            if (terminalTabs.length === 0) createTerminalTab('Nmap Scan');
+
+            sendToActivePane(NmapConfig.buildNmapCommand(ip, result.config) + '\r');
         }
 
         function toggleTask(index) {
@@ -1048,6 +1911,11 @@
                 } else {
                     setTimeout(() => resizeAllPanes(), 400);
                 }
+                const sidebar = document.getElementById('terminalTreeSidebar');
+                if (sidebar) {
+                    sidebar.style.display = 'flex';
+                    renderTerminalTree();
+                }
             } else {
                 if (sidePanel) sidePanel.classList.remove('open');
                 if (mainView) mainView.classList.remove('terminal-dock-right', 'terminal-dock-left', 'terminal-dock-top', 'terminal-dock-bottom');
@@ -1100,19 +1968,25 @@
             
             terminalTabs.forEach(t => {
                 const tabEl = document.createElement('div');
-                tabEl.className = `terminal-tab ${t.id === activeTabId ? 'active' : ''}`;
+                tabEl.className = `terminal-tab ${t.id === activeTabId ? 'active' : ''} tab-drop-target`;
+                tabEl.dataset.tabId = t.id;
                 tabEl.onclick = () => switchTerminalTab(t.id);
                 tabEl.innerHTML = `
+                    <span class="tab-status-dot ${t.panes.some(p => p.ws?.readyState === WebSocket.OPEN) ? 'live' : 'idle'}"></span>
                     <span class="tab-title" title="Double click to rename" ondblclick="renameTab('${t.id}')">${t.name}</span>
-                    <button class="tab-edit-btn" onclick="event.stopPropagation(); renameTab('${t.id}')" title="Rename Tab" style="background: none; border: none; color: inherit; opacity: 0.5; cursor: pointer; padding: 2px; margin-left: 4px;">
+                    <span class="tab-pane-count">${t.panes.length}</span>
+                    <button class="tab-edit-btn" onclick="event.stopPropagation(); renameTab('${t.id}')" title="Rename Tab">
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                     </button>
-                    <button class="tab-close-btn" onclick="event.stopPropagation(); closeTerminalTab('${t.id}')" style="margin-left: auto;">
+                    <button class="tab-close-btn" onclick="event.stopPropagation(); closeTerminalTab('${t.id}')">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 `;
+                bindTabDropTarget(tabEl);
                 container.appendChild(tabEl);
             });
+            bindTabDropTarget(document.getElementById('terminalTabDropZone'));
+            updateTreeSessionCount();
         }
 
         function switchTerminalTab(id) {
@@ -1364,15 +2238,149 @@
         }
 
         let backgroundPanes = [];
+        let draggedPaneMeta = null;
+
+        function getShellLabel(shell) {
+            const labels = { powershell: 'PowerShell', cmd: 'CMD', bash: 'Bash', wsl: 'WSL', python_venv: 'Python VM' };
+            return labels[shell] || shell || 'Shell';
+        }
+
+        function getPaneStatusClass(pane) {
+            if (!pane) return 'idle';
+            if (pane.ws?.readyState === WebSocket.OPEN) return 'live';
+            if (pane.ws?.readyState === WebSocket.CONNECTING) return 'connecting';
+            return 'exited';
+        }
+
+        function updateTreeSessionCount() {
+            const el = document.getElementById('treeSessionCount');
+            if (!el) return;
+            const activeCount = terminalTabs.reduce((sum, t) => sum + t.panes.length, 0);
+            el.textContent = `${activeCount + backgroundPanes.length}`;
+        }
 
         function toggleTerminalTree() {
             const sidebar = document.getElementById('terminalTreeSidebar');
-            if (sidebar.style.display === 'none') {
-                sidebar.style.display = 'flex';
-                renderTerminalTree();
-            } else {
-                sidebar.style.display = 'none';
+            if (!sidebar) return;
+            const open = sidebar.style.display === 'none' || !sidebar.style.display;
+            sidebar.style.display = open ? 'flex' : 'none';
+            if (open) renderTerminalTree();
+        }
+
+        function bindPaneDrag(nodeEl, meta) {
+            nodeEl.draggable = true;
+            nodeEl.addEventListener('dragstart', (e) => {
+                draggedPaneMeta = meta;
+                nodeEl.classList.add('dragging');
+                document.getElementById('terminalTabDropZone')?.classList.add('visible');
+                e.dataTransfer.setData('text/plain', JSON.stringify(meta));
+                e.dataTransfer.effectAllowed = 'move';
+            });
+            nodeEl.addEventListener('dragend', () => {
+                nodeEl.classList.remove('dragging');
+                draggedPaneMeta = null;
+                document.getElementById('terminalTabDropZone')?.classList.remove('visible');
+                document.querySelectorAll('.tab-drop-target.drag-over, .terminal-tab-dropzone.drag-over').forEach(el => el.classList.remove('drag-over'));
+            });
+        }
+
+        function bindTabDropTarget(el) {
+            if (!el) return;
+            el.addEventListener('dragover', (e) => {
+                if (!draggedPaneMeta) return;
+                e.preventDefault();
+                el.classList.add('drag-over');
+            });
+            el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+            el.addEventListener('drop', (e) => {
+                e.preventDefault();
+                el.classList.remove('drag-over');
+                if (!draggedPaneMeta) return;
+                const targetTabId = el.dataset?.tabId || null;
+                handlePaneDrop(draggedPaneMeta, targetTabId);
+            });
+        }
+
+        function extractPaneFromSource(meta) {
+            if (meta.source === 'background') {
+                const idx = backgroundPanes.findIndex(p => p.id === meta.paneId);
+                if (idx === -1) return null;
+                const pane = backgroundPanes.splice(idx, 1)[0];
+                pane.el = null;
+                return pane;
             }
+            const tab = terminalTabs.find(t => t.id === meta.tabId);
+            if (!tab) return null;
+            const pIdx = tab.panes.findIndex(p => p.id === meta.paneId);
+            if (pIdx === -1) return null;
+            const pane = tab.panes[pIdx];
+            tab.panes.splice(pIdx, 1);
+            if (pane.el && pane.el.parentNode) pane.el.parentNode.removeChild(pane.el);
+            pane.el = null;
+            if (tab.layoutTree?.type === 'pane' && tab.layoutTree.paneId === meta.paneId) {
+                tab.layoutTree = null;
+            } else {
+                removeNodeFromTree(tab.layoutTree, meta.paneId);
+                tab.layoutTree = simplifyTree(tab.layoutTree);
+            }
+            if (!tab.layoutTree && tab.panes.length === 0) {
+                const tabIndex = terminalTabs.findIndex(t => t.id === tab.id);
+                if (tabIndex !== -1) terminalTabs.splice(tabIndex, 1);
+                if (activeTabId === tab.id) activeTabId = terminalTabs[0]?.id || null;
+                renderTabsBar();
+            } else if (tab.id === activeTabId) {
+                renderTabPanes(tab.id);
+            }
+            return pane;
+        }
+
+        function handlePaneDrop(meta, targetTabId) {
+            if (meta.source === 'tab' && meta.tabId === targetTabId) return;
+            const pane = extractPaneFromSource(meta);
+            if (!pane) return;
+
+            if (!targetTabId) {
+                tabCounter++;
+                const tabId = `tab-${tabCounter}`;
+                const tabObj = {
+                    id: tabId,
+                    name: pane.label || getShellLabel(pane.shell),
+                    panes: [pane],
+                    layoutTree: { type: 'pane', paneId: pane.id }
+                };
+                terminalTabs.push(tabObj);
+                switchTerminalTab(tabId);
+            } else {
+                const tab = terminalTabs.find(t => t.id === targetTabId);
+                if (!tab) return;
+                tab.panes.push(pane);
+                if (!tab.layoutTree) {
+                    tab.layoutTree = { type: 'pane', paneId: pane.id };
+                } else if (tab.layoutTree.type === 'pane') {
+                    tab.layoutTree = { type: 'row', children: [tab.layoutTree, { type: 'pane', paneId: pane.id }] };
+                } else {
+                    tab.layoutTree = { type: 'row', children: [tab.layoutTree, { type: 'pane', paneId: pane.id }] };
+                }
+                switchTerminalTab(targetTabId);
+            }
+            renderTabsBar();
+            renderTerminalTree();
+        }
+
+        function focusPane(tabId, paneId) {
+            switchTerminalTab(tabId);
+            const tab = terminalTabs.find(t => t.id === tabId);
+            const pane = tab?.panes.find(p => p.id === paneId);
+            if (pane?.el) {
+                pane.el.classList.add('pane-focused');
+                setTimeout(() => pane.el.classList.remove('pane-focused'), 1200);
+            }
+        }
+
+        function killAllBackgroundPanes() {
+            if (!backgroundPanes.length) return;
+            if (!confirm(`Kill ${backgroundPanes.length} background session(s)?`)) return;
+            backgroundPanes.slice().forEach(p => killBackgroundPane(p.id));
         }
         
         function getPaneIdsInNode(node) {
@@ -1387,86 +2395,109 @@
             return ids;
         }
 
-        function buildTreeDOM(node, tabId) {
+        function buildTreeDOM(node, tabId, depth = 0) {
             const div = document.createElement('div');
             div.className = 'tree-node';
+            div.style.marginLeft = `${depth * 10}px`;
             
             if (node.type === 'pane') {
                 const tab = terminalTabs.find(t => t.id === tabId);
-                const pane = tab.panes.find(p => p.id === node.paneId);
+                const pane = tab?.panes.find(p => p.id === node.paneId);
                 if (!pane) return div;
+                const status = getPaneStatusClass(pane);
                 div.innerHTML = `
-                    <div class="tree-node-content tree-pane-active">
-                        <span style="display:flex; align-items:center; gap:4px;">
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-                            ${pane.shell}
-                        </span>
-                        <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to Background" style="background:transparent; border:none; color:inherit; cursor:pointer;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg></button>
+                    <div class="tree-node-content tree-pane-active" data-pane-id="${pane.id}">
+                        <div class="tree-node-main" onclick="focusPane('${tabId}', '${pane.id}')">
+                            <span class="tree-status-dot ${status}"></span>
+                            <span class="tree-node-icon">${getShellLabel(pane.shell).slice(0, 2).toUpperCase()}</span>
+                            <span class="tree-node-label">${pane.label || getShellLabel(pane.shell)}</span>
+                            <span class="tree-node-id">${pane.id.replace('pane-', '#')}</span>
+                        </div>
+                        <div class="tree-node-actions">
+                            <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to background">BG</button>
+                            <button onclick="closeTabPane('${tabId}', '${pane.id}')" title="Close pane">×</button>
+                        </div>
                     </div>
                 `;
+                bindPaneDrag(div.querySelector('.tree-node-content'), { source: 'tab', tabId, paneId: pane.id });
             } else {
-                const childIds = getPaneIdsInNode(node);
-                const childIdsStr = JSON.stringify(childIds).replace(/"/g, '&quot;');
-                
                 div.innerHTML = `
-                    <div class="tree-node-content">
-                        <span onclick="const n = this.parentElement.nextElementSibling; n.style.display = n.style.display === 'none' ? 'block' : 'none';" style="display:flex; align-items:center; gap: 4px; flex: 1;">
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            ${node.type === 'row' ? 'Row Split' : 'Column Split'}
-                        </span>
-                        <button onclick="backgroundMultiplePanes('${tabId}', ${childIdsStr})" title="Background all panes in this split" style="background:transparent; border:none; color:inherit; cursor:pointer; margin-left: 4px;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg></button>
-                        <button onclick="flipNode('${tabId}', '${childIds[0]}')" title="Flip Split Orientation" style="background:transparent; border:none; color:inherit; cursor:pointer;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3l4 4-4 4"></path><path d="M3 17l4 4 4-4"></path><path d="M21 7H13a4 4 0 0 0-4 4v6"></path><path d="M3 17h8a4 4 0 0 0 4-4V7"></path></svg></button>
+                    <div class="tree-node-content tree-split-node">
+                        <span class="tree-split-label">${node.type === 'row' ? 'Horizontal split' : 'Vertical split'}</span>
+                        <span class="tree-split-count">${getPaneIdsInNode(node).length} panes</span>
                     </div>
-                    <div class="tree-children" style="display:block;"></div>
+                    <div class="tree-children"></div>
                 `;
                 const container = div.querySelector('.tree-children');
-                node.children.forEach(child => {
-                    container.appendChild(buildTreeDOM(child, tabId));
-                });
+                node.children.forEach(child => container.appendChild(buildTreeDOM(child, tabId, depth + 1)));
             }
             return div;
         }
 
         function renderTerminalTree() {
-            const activeList = document.getElementById('terminalTreeActiveList');
+            const tabsList = document.getElementById('terminalTreeTabsList');
             const bgList = document.getElementById('terminalTreeBackgroundList');
-            if (!activeList || !bgList) return;
-            
-            activeList.innerHTML = '';
+            if (!tabsList || !bgList) return;
+
+            tabsList.innerHTML = '';
             bgList.innerHTML = '';
-            
-            if (activeTabId) {
-                const tab = terminalTabs.find(t => t.id === activeTabId);
-                if (tab && tab.layoutTree) {
-                    const rootNode = buildTreeDOM(tab.layoutTree, tab.id);
-                    rootNode.style.marginLeft = '0';
-                    activeList.appendChild(rootNode);
-                } else {
-                    activeList.innerHTML = '<div style="font-size:11px; color:#555;">No active panes</div>';
-                }
+
+            if (terminalTabs.length === 0) {
+                tabsList.innerHTML = '<div class="tree-empty">No open tabs yet</div>';
+            } else {
+                terminalTabs.forEach(tab => {
+                    const tabBlock = document.createElement('div');
+                    tabBlock.className = `tree-tab-block ${tab.id === activeTabId ? 'active-tab-block' : ''}`;
+                    tabBlock.innerHTML = `
+                        <div class="tree-tab-header" onclick="switchTerminalTab('${tab.id}')">
+                            <span class="tree-tab-chevron">▸</span>
+                            <span class="tree-tab-name">${tab.name}</span>
+                            <span class="tree-tab-meta">${tab.panes.length} pane${tab.panes.length !== 1 ? 's' : ''}</span>
+                        </div>
+                        <div class="tree-tab-body"></div>
+                    `;
+                    const body = tabBlock.querySelector('.tree-tab-body');
+                    if (tab.layoutTree) body.appendChild(buildTreeDOM(tab.layoutTree, tab.id));
+                    else body.innerHTML = '<div class="tree-empty">Empty tab</div>';
+                    bindTabDropTarget(tabBlock);
+                    tabBlock.dataset.tabId = tab.id;
+                    tabsList.appendChild(tabBlock);
+                });
             }
-            
+
             if (backgroundPanes.length > 0) {
                 backgroundPanes.forEach(p => {
                     const div = document.createElement('div');
                     div.className = 'tree-node';
+                    const status = getPaneStatusClass(p);
                     div.innerHTML = `
                         <div class="tree-node-content tree-pane-bg">
-                            <span style="display:flex; align-items:center; gap:4px;">
-                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-                                ${p.shell}
-                            </span>
-                            <div style="display:flex; gap: 4px;">
-                                <button onclick="restoreBackgroundPane('${p.id}')" title="Restore to Grid" style="background:transparent; border:none; color:inherit; cursor:pointer;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg></button>
-                                <button onclick="killBackgroundPane('${p.id}')" title="Kill Process" style="background:transparent; border:none; color:#ef4444; cursor:pointer;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                            <div class="tree-node-main">
+                                <span class="tree-status-dot ${status}"></span>
+                                <span class="tree-node-icon">BG</span>
+                                <span class="tree-node-label">${p.label || getShellLabel(p.shell)}</span>
+                            </div>
+                            <div class="tree-node-actions">
+                                <button onclick="restoreBackgroundPane('${p.id}')" title="Restore">↩</button>
+                                <button onclick="movePaneToNewTabFromBackground('${p.id}')" title="Open as new tab">Tab</button>
+                                <button onclick="killBackgroundPane('${p.id}')" title="Kill">×</button>
                             </div>
                         </div>
                     `;
+                    bindPaneDrag(div.querySelector('.tree-node-content'), { source: 'background', paneId: p.id });
                     bgList.appendChild(div);
                 });
             } else {
-                bgList.innerHTML = '<div style="font-size:11px; color:#555;">No background tasks</div>';
+                bgList.innerHTML = '<div class="tree-empty">No background sessions</div>';
             }
+
+            updateTreeSessionCount();
+        }
+
+        function movePaneToNewTabFromBackground(paneId) {
+            draggedPaneMeta = { source: 'background', paneId };
+            handlePaneDrop(draggedPaneMeta, null);
+            draggedPaneMeta = null;
         }
 
         function removeNodeFromTree(node, paneId) {
@@ -1608,6 +2639,10 @@
         function initPaneTerminal(pane) {
             const container = document.getElementById(`container-${pane.id}`);
             if (!container) return;
+            if (typeof Terminal === 'undefined') {
+                container.innerHTML = '<div style="padding:16px;color:#ef4444;font-size:13px;">Terminal library failed to load. Refresh the page.</div>';
+                return;
+            }
 
             pane.term = new Terminal({
                 theme: {

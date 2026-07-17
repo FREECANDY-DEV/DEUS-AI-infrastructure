@@ -112,7 +112,7 @@ router.post('/run', (req, res) => {
             }
             tempFile = require('path').join(actualCwd, `temp_script_${Date.now()}${runtime.ext}`);
             require('fs').writeFileSync(tempFile, command);
-            const interp = interpreter === 'powershell' || interpreter === 'pwsh'
+            const interp = /powershell|pwsh/i.test(interpreter)
                 ? `${interpreter} -NoProfile -ExecutionPolicy Bypass -File`
                 : interpreter;
             execCommand = `${interp} "${tempFile}"`;

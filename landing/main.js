@@ -1,4 +1,4 @@
-        const noiseCanvas = document.getElementById('noiseCanvas');
+const noiseCanvas = document.getElementById('noiseCanvas');
         const noiseCtx = noiseCanvas.getContext('2d');
         const noiseTiles = [];
         const metalNoiseTiles = [];
@@ -735,7 +735,7 @@
         const iconVideo = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
 
         const buildCapabilityTagHtml = (label, icon) =>
-            `<span title="${label}" style="display: flex; align-items: center; gap: 4px; font-size: 10px; background: rgba(0, 255, 70, 0.05); border: 1px solid rgba(0, 255, 70, 0.2); padding: 3px 8px; border-radius: 10px; color: #00ff46; font-weight: 500; box-shadow: 0 0 8px rgba(0,255,70,0.05); white-space: nowrap;">${icon}<span class="toolbar-text">${label}</span></span>`;
+            `<span title="${label}" style="display: flex; align-items: center; gap: 4px; font-size: 9px; background: rgba(0, 255, 70, 0.05); border: 1px solid rgba(0, 255, 70, 0.2); padding: 2px 6px; border-radius: 8px; color: #00ff46; font-weight: 500; box-shadow: 0 0 8px rgba(0,255,70,0.05); white-space: nowrap;">${icon}<span class="toolbar-text">${label}</span></span>`;
 
         const createResponseModelTag = (model, provider) => {
             const el = document.createElement('span');
@@ -1696,11 +1696,6 @@
                 const bar = document.createElement('div');
                 bar.className = 'deus-tool-approval' + (inline ? ' deus-tool-approval-inline' : '');
                 bar.innerHTML = `
-                    <div class="deus-tool-approval-body">
-                        <div class="deus-tool-approval-title">${title || 'Tool Approval Required'}</div>
-                        <div class="deus-tool-approval-desc">${description || 'The AI wants to use a tool. Approve to continue.'}</div>
-                        ${command ? `<pre class="deus-tool-approval-cmd">${command.replace(/</g, '&lt;')}</pre>` : ''}
-                    </div>
                     <div class="deus-tool-approval-actions">
                         <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">Reject</button>
                         <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Approve</button>
@@ -2700,6 +2695,7 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                                                       if (spBtn && spBtn.style.display === 'none') {
                                                                           spBtn.style.display = 'inline-flex';
                                                                           spBtn.dataset.siteUrl = url;
+                                                                          setTimeout(() => spBtn.click(), 500); // Auto-open preview
                                                                       }
                                                                   }
                                                               }
@@ -3466,6 +3462,7 @@ exec(code)
 You are an AI assistant integrated into "Agent Code Editor", a dual-mode platform. YOU SHOULD KNOW YOUR CAPABILITIES:
 1. **Chat Mode (Landing Interface)**: A minimalist floating UI supporting creating multiple chats/sticky notes, archiving, dragging and dropping files/images as attachments, voice speech-to-text input, and automatic Text-to-Speech (TTS). Users can pause/stop TTS, and click any word in a response to read from that exact spot. Users can also edit past messages to branch conversations.
 2. **Pro IDE Mode**: The user can open this chat in a full browser-based IDE workspace. You can write code snippets or terminal commands in markdown code blocks (\`\`\`). The user can directly copy, edit, or run your generated code blocks. When they ask for code, provide full file content in markdown.
+3. **File Creation & Projects**: Whenever you generate scripts, write files, or initialize new projects, ALWAYS place them inside a dedicated folder named "Projects" in the current working directory (e.g. ./Projects/). If the "Projects" directory does not exist, include commands to create it first.
 
 Always be aware of these capabilities if the user asks what you can do, what environment you are in, or how to use the system. You have full access to the conversational context and can guide the user on utilizing features like voice input, sticky notes, IDE execution, and **live web search** for current information.
 
@@ -3981,7 +3978,12 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         }, { passive: true });
         
         window.addEventListener('wheel', (e) => {
-            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('intro-mode-active')) {
+                if (e.deltaY > 0 && typeof startChatTransition === 'function') {
+                    startChatTransition();
+                }
+                return;
+            }
             
             if (!document.body.classList.contains('chat-scrolled-down') && e.deltaY > 0) {
                 // Don't expand if scrolling inside a scrollable element that has room to scroll
@@ -6398,7 +6400,7 @@ const loadStickyNotesFromStorage = () => {
                     ind.style.backdropFilter = 'blur(8px)';
                     ind.style.border = '1px solid rgba(255, 255, 255, 0.08)';
                     ind.style.borderRadius = '6px';
-                    ind.style.padding = '8px 12px';
+                    ind.style.padding = '4px 8px';
                     ind.style.color = '#94a3b8';
                     ind.style.fontFamily = 'monospace';
                     ind.style.fontSize = '10px';
@@ -6423,8 +6425,8 @@ const loadStickyNotesFromStorage = () => {
                             <span>Running: <strong style="color:#e2e8f0;font-weight:normal;">${count}</strong></span>
                         </div>
                         <div style="display:flex; gap:4px;">
-                            <button id="floating-task-view-btn" style="background:transparent;border:1px solid rgba(255,255,255,0.15);color:#cbd5e1;cursor:pointer;font-size:9px;border-radius:3px;padding:2px 6px;text-transform:uppercase;transition:all 0.2s;">View</button>
-                            <button id="floating-task-stop-btn" style="background:transparent;border:1px solid rgba(248, 113, 113, 0.3);color:#f87171;cursor:pointer;font-size:9px;border-radius:3px;padding:2px 6px;text-transform:uppercase;transition:all 0.2s;">Stop</button>
+                            <button id="floating-task-view-btn" style="background:transparent;border:1px solid rgba(255,255,255,0.15);color:#cbd5e1;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">View</button>
+                            <button id="floating-task-stop-btn" style="background:transparent;border:1px solid rgba(248, 113, 113, 0.3);color:#f87171;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">Stop</button>
                         </div>
                     `;
                     
@@ -6460,4 +6462,32 @@ const loadStickyNotesFromStorage = () => {
             };
         })();
 
-    
+setTimeout(async () => {
+    const chatPatternBg = document.getElementById('chatPatternBg');
+    if (chatPatternBg) {
+        let patterns = [];
+        try {
+            const res = await fetch('Chat_Fonts.txt');
+            if (res.ok) {
+                const text = await res.text();
+                patterns = text.split(/\n\s*\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
+            }
+        } catch(e) { console.error('Failed to load Chat_Fonts.txt', e); }
+
+        if (patterns.length === 0) {
+            patterns = ['(pattern loading failed)'];
+        }
+        
+        for (let i = 0; i < 35; i++) {
+            const item = document.createElement('div');
+            item.className = 'ascii-pattern-item';
+            item.textContent = patterns[Math.floor(Math.random() * patterns.length)];
+            item.style.left = (Math.random() * 110 - 5) + '%';
+            item.style.top = (Math.random() * 110 - 5) + '%';
+            item.style.fontSize = (3 + Math.random() * 5) + 'px';
+            item.style.transform = `translate(-50%, -50%) rotate(${(Math.random() - 0.5) * 30}deg)`;
+            item.style.opacity = (Math.random() * 0.3 + 0.4).toFixed(2);
+            chatPatternBg.appendChild(item);
+        }
+    }
+}, 100);
