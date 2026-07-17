@@ -64,7 +64,7 @@ router.post('/run', (req, res) => {
         if (lang === 'python') { ext = '.py'; interpreter = 'python'; }
         else if (lang === 'node' || lang === 'javascript' || lang === 'js') { ext = '.js'; interpreter = 'node'; }
         else if (lang === 'bash' || lang === 'sh') { ext = '.sh'; interpreter = 'bash'; }
-        else if (lang === 'powershell' || lang === 'ps1') { ext = '.ps1'; interpreter = 'powershell'; }
+        else if (lang === 'powershell' || lang === 'ps1') { ext = '.ps1'; interpreter = 'powershell -ExecutionPolicy Bypass'; }
         
         if (ext && interpreter) {
             tempFile = require('path').join(actualCwd, `temp_script_${Date.now()}${ext}`);

@@ -82,7 +82,7 @@ function buildShellSpawn(command, cwd, shellType) {
                     file: process.env.SystemRoot
                         ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
                         : 'powershell.exe',
-                    args: ['-NoProfile', '-NonInteractive', '-Command', command],
+                    args: ['-ExecutionPolicy', 'Bypass', '-NoProfile', '-NonInteractive', '-Command', command],
                     options: baseOptions,
                 };
         }
