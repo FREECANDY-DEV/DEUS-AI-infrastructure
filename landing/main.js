@@ -2296,8 +2296,11 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             isConfiguring: false,
                             isArchived: false,
                             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                            x: Math.random() * 40 + 20,
-                            y: Math.random() * 40 + 20
+                            x: 40,
+                            y: (() => {
+                                const active = stickyNotes.filter(n => !n.isArchived);
+                                return active.length ? Math.max(...active.map(n => n.y)) + 150 : 40;
+                            })()
                         };
                         stickyNotes.push(newNote);
                         activeNoteID = newNote.id;
@@ -4861,7 +4864,7 @@ const loadStickyNotesFromStorage = () => {
             if (!floatBtn) {
                 floatBtn = document.createElement('button');
                 floatBtn.id = 'stickyLayoutFloatBtn';
-                floatBtn.innerHTML = '&#9776; History';
+                floatBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:0px; display:block;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
                 floatBtn.title = 'Dock chat history to the side';
                 floatBtn.addEventListener('click', () => setStickyLayout('docked'));
                 document.body.appendChild(floatBtn);
@@ -5278,8 +5281,11 @@ const loadStickyNotesFromStorage = () => {
                     isConfiguring: false,
                     isArchived: false,
                     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                    x: Math.random() * 40 + 20,
-                    y: Math.random() * 40 + 20
+                    x: 40,
+                    y: (() => {
+                        const active = stickyNotes.filter(n => !n.isArchived);
+                        return active.length ? Math.max(...active.map(n => n.y)) + 150 : 40;
+                    })()
                 };
                 stickyNotes.push(newNote);
                 activeNoteID = newNote.id;
@@ -6820,51 +6826,8 @@ const loadStickyNotesFromStorage = () => {
             }, 3000);
         })();
 
-setTimeout(async () => {
-    const chatPatternBg = document.getElementById('chatPatternBg');
-    if (!chatPatternBg) return;
-
-    let patterns = [];
-    try {
-        const res = await fetch('Chat_Fonts.txt');
-        if (res.ok) {
-            const text = await res.text();
-            patterns = text.split(/\n\s*\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
-        }
-    } catch (e) {
-        console.error('Failed to load Chat_Fonts.txt', e);
-    }
-
-    if (!patterns.length) {
-        patterns = ['DEUS'];
-    }
-
-    const cols = 6;
-    const rows = 5;
-    const total = cols * rows;
-    chatPatternBg.innerHTML = '';
-
-    for (let i = 0; i < total; i++) {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const cellW = 100 / cols;
-        const cellH = 100 / rows;
-        // Center each art in its grid cell with a small jitter so they never stack
-        const jitterX = (Math.random() - 0.5) * cellW * 0.22;
-        const jitterY = (Math.random() - 0.5) * cellH * 0.22;
-        const left = cellW * col + cellW * 0.5 + jitterX;
-        const top = cellH * row + cellH * 0.5 + jitterY;
-
-        const item = document.createElement('div');
-        item.className = 'ascii-pattern-item';
-        item.textContent = patterns[Math.floor(Math.random() * patterns.length)];
-        item.style.left = `${left}%`;
-        item.style.top = `${top}%`;
-        item.style.fontSize = `${(1.6 + Math.random() * 1.1).toFixed(2)}px`;
-        const scale = (0.42 + Math.random() * 0.18).toFixed(2);
-        const rot = ((Math.random() - 0.5) * 18).toFixed(1);
-        item.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
-        item.style.opacity = (0.05 + Math.random() * 0.07).toFixed(2);
-        chatPatternBg.appendChild(item);
+setTimeout(() => {
+    if (typeof window.deusInitAsciiBackgrounds === 'function') {
+        window.deusInitAsciiBackgrounds();
     }
 }, 100);

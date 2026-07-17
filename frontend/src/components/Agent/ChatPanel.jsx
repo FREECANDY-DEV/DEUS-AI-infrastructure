@@ -636,6 +636,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                 {editing ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <textarea
+                            dir="auto"
                             value={editText}
                             onChange={e => setEditText(e.target.value)}
                             onKeyDown={e => {
@@ -655,9 +656,9 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                     (msg.isError || msg.errorInfo) ? (
                         <ErrorCard info={msg.errorInfo} fallbackText={parsed.actualContent} onRetry={onRetry ? () => onRetry(idx) : null} />
                     ) : isUser || isSystem ? (
-                        parsed.actualContent
+                        <div dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{parsed.actualContent}</div>
                     ) : (
-                        <div className="markdown-body">
+                        <div className="markdown-body" dir="auto">
                             <ReactMarkdown 
                                 remarkPlugins={[remarkGfm]}
                                 components={{
@@ -975,6 +976,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 let buffer = '';
                 
                 while (true) {
+                    if (streamFinished) break;
                     const { done, value } = await reader.read();
                     if (done) break;
                     
@@ -1012,6 +1014,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 }
                             } else if (parsed.type === 'finish') {
                                 streamFinished = true;
+                                setLoading(false);
+                                window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
                                 const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
                                 clearInterval(timerRef.current);
                                 clearTimeout(streamTimeoutId);
@@ -1087,6 +1091,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 }
                                 setMessages(finalMsgs);
                                 await saveMessages(finalMsgs, targetChatId);
+                                break;
                             }
                         } catch(e) { console.error('Error parsing stream chunk', line, e); }
                     }
@@ -1789,6 +1794,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         </div>
                     </div>
                     <textarea
+                        dir="auto"
                         value={input}
                         onChange={e => setInput(e.target.value)}
                         onKeyDown={e => {
