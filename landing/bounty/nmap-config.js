@@ -1,7 +1,8 @@
 (function () {
     const TIMING_LEVELS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5'];
     const SAFE_EXTRA_FLAGS = new Set([
-        '--open', '--reason', '--packet-trace', '--iflist', '-vv', '-vvv', '-v', '-n', '-6', '--badsum', '--version-light', '--version-all'
+        '--open', '--reason', '--packet-trace', '--iflist', '-vv', '-vvv', '-v', '-n', '-6', '--badsum',
+        '--version-light', '--version-all', '-sn', '-O', '-sC', '-sV', '-sS', '-Pn',
     ]);
     const IP_RE = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$|^[\da-fA-F:]+$/;
     const PORT_RANGE_RE = /^(\d{1,5}(-\d{1,5})?)(,\s*\d{1,5}(-\d{1,5})?)*$/;
@@ -67,6 +68,17 @@
             preset: 'vuln-audit', skipPing: true, version: true, aggressive: false,
             synScan: false, connectScan: false, scriptMode: 'custom', customScripts: ['vuln'],
             timing: 'T3', topPorts: '1000', portRange: '', extraArgs: '',
+        },
+        // From PT notes: host discovery + full SYN service/OS sweep
+        'host-discovery': {
+            preset: 'host-discovery', skipPing: false, version: false, aggressive: false,
+            synScan: false, connectScan: false, scriptMode: 'none', customScripts: [],
+            timing: 'T4', topPorts: '', portRange: '', extraArgs: '-sn',
+        },
+        'full-syn': {
+            preset: 'full-syn', skipPing: true, version: true, aggressive: false,
+            synScan: true, connectScan: false, scriptMode: 'default', customScripts: [],
+            timing: 'T4', topPorts: '', portRange: '1-65535', extraArgs: '-O',
         },
     };
 
@@ -209,9 +221,10 @@
         return joined.includes('*') ? `--script="${joined}"` : `--script=${joined}`;
     }
 
-    function buildNmapCommand(ip, config) {
+    function buildNmapCommand(ip, config, binaryPath = 'nmap') {
         const { config: c } = validateNmapConfig(config, ip);
-        const parts = ['nmap'];
+        const bin = String(binaryPath || 'nmap').trim() || 'nmap';
+        const parts = [/\s/.test(bin) ? `"${bin}"` : bin];
 
         if (c.skipPing) parts.push('-Pn');
         if (c.aggressive) parts.push('-A');

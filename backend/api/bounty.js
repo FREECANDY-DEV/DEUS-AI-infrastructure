@@ -5,6 +5,9 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const multer = require('multer');
 const EventEmitter = require('events');
+const { ensureOpenVpn, findOpenVpnBinary, isWindowsAdmin } = require('../utils/openvpn');
+const { ensureNmap, findNmapBinary } = require('../utils/nmap');
+const os = require('os');
 
 if (!global.vpnEmitter) global.vpnEmitter = new EventEmitter();
 
@@ -54,6 +57,9 @@ let activeVpnIp = null;
 let vpnGateway = null;
 let vpnRouteFailed = false;
 let vpnLogs = [];
+let vpnLogWatchTimer = null;
+let vpnElevatedMeta = null; // { logPath, exitPath, pidPath, pid }
+let vpnTunnelUp = false;
 
 const LAB_ROUTE_NETWORKS = [
     ['10.0.0.0', '255.0.0.0'],
@@ -309,159 +315,375 @@ router.use('/img', express.static(imagesDir));
 // VPN connection control
 router.get('/vpn/status', (req, res) => {
     res.json({
-        connected: activeVpnProcess !== null,
+        connected: vpnTunnelUp && activeVpnProcess !== null,
+        connecting: activeVpnProcess !== null && !vpnTunnelUp,
         logs: vpnLogs,
         ovpnFile: activeVpnFile,
         ip: activeVpnIp,
         gateway: vpnGateway,
         routeFailed: vpnRouteFailed,
-        routeWarnings: vpnRouteFailed || vpnLogs.some(l => /route addition failed|ROUTE.*failed/i.test(l)),
+        routeWarnings: vpnRouteFailed || vpnLogs.some(l => /route addition failed|ROUTE.*failed|NETSH: command failed/i.test(l)),
     });
 });
 
-router.post('/vpn/connect', (req, res) => {
+/** Resolve / auto-install Nmap so bounty terminal can run scans on any machine. */
+router.post('/tools/ensure-nmap', async (req, res) => {
+    const logs = [];
+    const onLog = (m) => logs.push(String(m));
+    try {
+        const info = await ensureNmap(onLog);
+        res.json({
+            success: true,
+            path: info.path,
+            quoted: info.quoted,
+            npcap: info.npcap,
+            installedNow: info.installedNow,
+            logs,
+        });
+    } catch (err) {
+        res.status(500).json({
+            success: false,
+            error: err.message || String(err),
+            logs,
+            hint: 'Install from https://nmap.org/download.html and retry Run Scan.',
+        });
+    }
+});
+
+router.get('/tools/nmap-status', (req, res) => {
+    const { hasNpc } = require('../utils/nmap');
+    const bin = findNmapBinary();
+    res.json({
+        installed: Boolean(bin),
+        path: bin,
+        npcap: hasNpc(),
+    });
+});
+
+function pushVpnLog(plain, colored = plain) {
+    vpnLogs.push(plain);
+    if (vpnLogs.length > 500) vpnLogs.shift();
+    if (global.vpnEmitter) {
+        global.vpnEmitter.emit(
+            'data',
+            colored.endsWith('\n') || colored.endsWith('\r') ? colored : `${colored}\r\n`
+        );
+    }
+}
+
+function stopVpnLogWatch() {
+    if (vpnLogWatchTimer) {
+        clearInterval(vpnLogWatchTimer);
+        vpnLogWatchTimer = null;
+    }
+}
+
+function clearVpnElevatedMeta() {
+    stopVpnLogWatch();
+    vpnElevatedMeta = null;
+}
+
+function ingestOpenVpnLogLine(line) {
+    if (!line.trim()) return;
+    vpnLogs.push(`[OpenVPN] ${line.trim()}`);
+    if (vpnLogs.length > 500) vpnLogs.shift();
+    if (global.vpnEmitter) global.vpnEmitter.emit('data', `${line}\r\n`);
+
+    if (/route addition failed|ROUTE.* failed|NETSH: command failed|command failed: returned error code/i.test(line)) {
+        vpnRouteFailed = true;
+    }
+
+    const gatewayMatch = line.match(/net route: (?:ADD|add).*gateway (\d+\.\d+\.\d+\.\d+)/i)
+        || line.match(/route gateway (\d+\.\d+\.\d+\.\d+)/i);
+    if (gatewayMatch && gatewayMatch[1]) {
+        vpnGateway = gatewayMatch[1];
+    }
+
+    if (line.includes('Initialization Sequence Completed')) {
+        vpnTunnelUp = true;
+        if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: true, file: path.basename(activeVpnFile || '') });
+        if (activeVpnIp && vpnRouteFailed) {
+            pushVpnLog('[System] Route push failed — attempting manual lab route repair...');
+            tryFixVpnRoutes(activeVpnIp);
+        }
+    }
+
+    const ipMatch = line.match(/Notified TAP-Windows driver to set a DHCP IP\/netmask of ([\d\.]+)/)
+        || line.match(/ip -f inet addr add ([\d\.]+)/)
+        || line.match(/ifconfig\s+\S+\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\.\d+\.\d+\.\d+/i)
+        || line.match(/netsh.*set address\s+\d+\s+static\s+(\d+\.\d+\.\d+\.\d+)/i)
+        || line.match(/IPv4 MTU set to.*?(?:local|inet)\s+(\d+\.\d+\.\d+\.\d+)/);
+    if (ipMatch && ipMatch[1] && !/^255\./.test(ipMatch[1])) {
+        activeVpnIp = ipMatch[1];
+        if (!vpnGateway) vpnGateway = guessVpnGateway(ipMatch[1]);
+        if (global.vpnEmitter) global.vpnEmitter.emit('ip', ipMatch[1]);
+        pushVpnLog(`[System] VPN IP Address Assigned: ${ipMatch[1]}`);
+        if (vpnRouteFailed) {
+            pushVpnLog('[System] Attempting manual lab route repair...');
+            tryFixVpnRoutes(ipMatch[1]);
+        }
+    }
+}
+
+function attachVpnProcessHandlers(proc) {
+    proc.on('error', (err) => {
+        pushVpnLog(
+            `[Error] Failed to spawn OpenVPN: ${err.message}${err.code ? ` (${err.code})` : ''}`,
+            `\r\n\x1b[1;31m[Error]\x1b[0m Failed to spawn OpenVPN: ${err.message}\r\n`
+        );
+        activeVpnProcess = null;
+        activeVpnFile = null;
+        activeVpnIp = null;
+        vpnTunnelUp = false;
+        clearVpnElevatedMeta();
+    });
+
+    proc.stdout.on('data', (data) => {
+        for (const line of data.toString().split(/\r?\n/)) {
+            ingestOpenVpnLogLine(line);
+        }
+    });
+
+    proc.stderr.on('data', (data) => {
+        const str = data.toString();
+        if (global.vpnEmitter) global.vpnEmitter.emit('data', `\x1b[31m${str}\x1b[0m`);
+        for (const line of str.split(/\r?\n/)) {
+            if (!line.trim()) continue;
+            vpnLogs.push(`[Error] ${line.trim()}`);
+            if (vpnLogs.length > 500) vpnLogs.shift();
+            if (/NETSH|command failed|fatal error/i.test(line)) vpnRouteFailed = true;
+        }
+    });
+
+    proc.on('close', (code) => {
+        pushVpnLog(`[System] OpenVPN process exited with code ${code}`);
+        if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: false });
+        activeVpnProcess = null;
+        activeVpnFile = null;
+        activeVpnIp = null;
+        vpnTunnelUp = false;
+        clearVpnElevatedMeta();
+    });
+}
+
+function startVpnLogTail(logPath, exitPath, pidPath) {
+    let offset = 0;
+    stopVpnLogWatch();
+    vpnLogWatchTimer = setInterval(() => {
+        try {
+            if (fs.existsSync(logPath)) {
+                const stat = fs.statSync(logPath);
+                if (stat.size > offset) {
+                    const fd = fs.openSync(logPath, 'r');
+                    const len = stat.size - offset;
+                    const buf = Buffer.alloc(len);
+                    fs.readSync(fd, buf, 0, len, offset);
+                    fs.closeSync(fd);
+                    offset = stat.size;
+                    for (const line of buf.toString('utf8').split(/\r?\n/)) {
+                        ingestOpenVpnLogLine(line);
+                    }
+                }
+            }
+            if (pidPath && fs.existsSync(pidPath) && vpnElevatedMeta && !vpnElevatedMeta.pid) {
+                const pid = Number(String(fs.readFileSync(pidPath, 'utf8')).trim());
+                if (pid) vpnElevatedMeta.pid = pid;
+            }
+            if (exitPath && fs.existsSync(exitPath)) {
+                const code = Number(String(fs.readFileSync(exitPath, 'utf8')).trim());
+                pushVpnLog(`[System] OpenVPN process exited with code ${Number.isFinite(code) ? code : 1}`);
+                if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: false });
+                activeVpnProcess = null;
+                activeVpnFile = null;
+                activeVpnIp = null;
+                vpnTunnelUp = false;
+                clearVpnElevatedMeta();
+            }
+        } catch (e) {
+            // ignore transient read errors while log is being written
+        }
+    }, 400);
+}
+
+function killElevatedOpenVpn() {
+    const pid = vpnElevatedMeta?.pid;
+    if (pid) {
+        try {
+            spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+        } catch { /* ignore */ }
+    } else {
+        // Fallback: only kill openvpn started for DEUS if we have no PID
+        try {
+            spawnSync('taskkill', ['/IM', 'openvpn.exe', '/F'], { windowsHide: true });
+        } catch { /* ignore */ }
+    }
+    clearVpnElevatedMeta();
+}
+
+function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
+    const id = Date.now();
+    const logPath = path.join(os.tmpdir(), `deus-ovpn-${id}.log`);
+    const exitPath = path.join(os.tmpdir(), `deus-ovpn-${id}.exit`);
+    const pidPath = path.join(os.tmpdir(), `deus-ovpn-${id}.pid`);
+    const ps1Path = path.join(os.tmpdir(), `deus-ovpn-${id}.ps1`);
+    // Copy config to ASCII-only TEMP path — Hebrew / RTL folder names break elevated OpenVPN.
+    const safeConfigPath = path.join(os.tmpdir(), `deus-ovpn-${id}.ovpn`);
+    fs.copyFileSync(configPath, safeConfigPath);
+
+    fs.writeFileSync(logPath, '', 'utf8');
+    try { fs.unlinkSync(exitPath); } catch { /* ignore */ }
+    try { fs.unlinkSync(pidPath); } catch { /* ignore */ }
+
+    const q = (s) => String(s).replace(/'/g, "''");
+    const ps1 = [
+        "$ErrorActionPreference = 'Continue'",
+        `$bin = '${q(openVpnBin)}'`,
+        `$config = '${q(safeConfigPath)}'`,
+        `$log = '${q(logPath)}'`,
+        `$exitFile = '${q(exitPath)}'`,
+        `$pidFile = '${q(pidPath)}'`,
+        // disable-dco: OpenVPN 2.7 otherwise grabs NordVPN's ovpn-dco adapter and fails with Access denied.
+        `$argList = @('--config', $config, '--route-delay', '2', '--disable-dco', '--windows-driver', 'tap-windows6', '--log', $log, '--verb', '3')`,
+        'try {',
+        '  if (-not (Test-Path -LiteralPath $bin)) { Set-Content -Path $exitFile -Value 1; exit 1 }',
+        '  if (-not (Test-Path -LiteralPath $config)) { Set-Content -Path $exitFile -Value 1; exit 1 }',
+        // Do NOT write into $log while OpenVPN holds it open — causes IOException lock errors.
+        '  $p = Start-Process -FilePath $bin -ArgumentList $argList -PassThru -WindowStyle Hidden',
+        '  if ($null -eq $p) { Set-Content -Path $exitFile -Value 1223; exit 1223 }',
+        '  Set-Content -Path $pidFile -Value $p.Id -Encoding ascii',
+        '  Wait-Process -Id $p.Id',
+        '  $code = if ($null -ne $p.ExitCode) { $p.ExitCode } else { 1 }',
+        '  Set-Content -Path $exitFile -Value $code -Encoding ascii',
+        '} catch {',
+        '  Set-Content -Path $exitFile -Value 1 -Encoding ascii',
+        '}',
+    ].join('\r\n');
+
+    fs.writeFileSync(ps1Path, ps1, 'utf8');
+    onLog('[System] Requesting Administrator (UAC) so OpenVPN can run netsh / TAP…');
+    onLog('[System] Approve the Windows prompt — without it, NETSH set address will fail.');
+    onLog(`[System] Using safe config copy: ${safeConfigPath}`);
+
+    const launcher = spawn('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+        `Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','${q(ps1Path)}') -Verb RunAs`,
+    ], { windowsHide: true });
+
+    vpnElevatedMeta = { logPath, exitPath, pidPath, pid: null, ps1Path, safeConfigPath };
+
+    // Pseudo-process so disconnect() can kill the elevated OpenVPN
+    const pseudo = {
+        killed: false,
+        kill() {
+            if (this.killed) return;
+            this.killed = true;
+            killElevatedOpenVpn();
+            pushVpnLog('[System] Disconnected by user.');
+            if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: false });
+            activeVpnProcess = null;
+            activeVpnFile = null;
+            activeVpnIp = null;
+            vpnTunnelUp = false;
+        },
+        stdout: { on() {} },
+        stderr: { on() {} },
+        on() {},
+    };
+
+    launcher.on('error', (err) => {
+        pushVpnLog(`[Error] Failed to request elevation: ${err.message}`);
+    });
+
+    startVpnLogTail(logPath, exitPath, pidPath);
+    return pseudo;
+}
+
+function spawnOpenVpnProcess(openVpnBin, configPath, onLog = () => {}) {
+    // Always use ASCII temp copy — workspace path may contain Hebrew / RTL marks.
+    const safeConfigPath = path.join(os.tmpdir(), `deus-ovpn-${Date.now()}.ovpn`);
+    try {
+        fs.copyFileSync(configPath, safeConfigPath);
+        onLog(`[System] Config staged to TEMP (avoids non-ASCII path issues).`);
+    } catch (e) {
+        onLog(`[Error] Failed to stage config: ${e.message}`);
+        throw e;
+    }
+
+    if (process.platform === 'win32' && !isWindowsAdmin()) {
+        return spawnOpenVpnElevated(openVpnBin, safeConfigPath, onLog);
+    }
+
+    const args = ['--config', safeConfigPath, '--route-delay', '2', '--disable-dco', '--windows-driver', 'tap-windows6', '--verb', '3'];
+    const proc = spawn(openVpnBin, args, {
+        windowsHide: true,
+        shell: false,
+    });
+    attachVpnProcessHandlers(proc);
+    return proc;
+}
+
+router.post('/vpn/connect', async (req, res) => {
     const { ovpnFile } = req.body;
     if (!ovpnFile) return res.status(400).json({ error: 'ovpnFile is required' });
-    
+
     const safePath = path.resolve(ovpnDir, path.basename(ovpnFile));
     if (!fs.existsSync(safePath)) {
         return res.status(400).json({ error: 'VPN configuration file not found' });
     }
-    
+
     if (activeVpnProcess) {
         return res.status(400).json({ error: 'VPN connection is already active' });
     }
-    
+
     vpnLogs = [`[System] Initiating connection using ${path.basename(ovpnFile)}...`];
     activeVpnFile = ovpnFile;
     activeVpnIp = null;
     vpnGateway = null;
     vpnRouteFailed = false;
-    
-    const args = ['--config', safePath];
-    if (process.platform === 'win32') {
-        args.push('--route-delay', '2', '--route-method', 'exe');
-    }
+    vpnTunnelUp = false;
+    clearVpnElevatedMeta();
+
+    const onLog = (msg) => {
+        const plain = String(msg);
+        const colored = /CRITICAL|Error|failed/i.test(plain)
+            ? `\x1b[1;31m${plain}\x1b[0m`
+            : /Installer|Downloading|Trying|UAC|Administrator/i.test(plain)
+                ? `\x1b[1;33m${plain}\x1b[0m`
+                : plain;
+        pushVpnLog(plain, colored);
+    };
+
     try {
-        const openVpnPath = process.platform === 'win32' ? '"C:\\Program Files\\OpenVPN\\bin\\openvpn.exe"' : 'openvpn';
-        activeVpnProcess = spawn(process.platform === 'win32' ? 'C:\\Program Files\\OpenVPN\\bin\\openvpn.exe' : 'openvpn', args);
-        
-        activeVpnProcess.on('error', (err) => {
-            let errorMsgPlain = `[Error] Failed to spawn OpenVPN: ${err.message}`;
-            let errorMsgColored = `\r\n[Error] Failed to spawn OpenVPN: ${err.message}\r\n`;
-            
-            if (err.code === 'ENOENT') {
-                errorMsgPlain = `[CRITICAL ERROR] OpenVPN is not installed or not in your system PATH!\n\n` +
-                           `Attempting to automatically install OpenVPN via winget... Please wait.`;
-                           
-                errorMsgColored = `\r\n\x1b[1;31m[CRITICAL ERROR]\x1b[0m OpenVPN is not installed or not in your system PATH!\r\n\r\n` +
-                           `\x1b[1;33mAttempting to automatically install OpenVPN via winget... Please wait.\x1b[0m\r\n`;
-                           
-                vpnLogs.push(errorMsgPlain);
-                if (global.vpnEmitter) global.vpnEmitter.emit('data', errorMsgColored);
-                
-                // Spawn automatic installer
-                const installProcess = spawn('powershell.exe', ['-NoProfile', '-Command', 'winget install OpenVPNTechnologies.OpenVPN --accept-source-agreements --accept-package-agreements --silent']);
-                
-                installProcess.stdout.on('data', (data) => {
-                    const str = data.toString();
-                    if (global.vpnEmitter) global.vpnEmitter.emit('data', str);
-                    vpnLogs.push(`[Installer] ${str.trim()}`);
-                });
-                
-                installProcess.stderr.on('data', (data) => {
-                    const str = data.toString();
-                    if (global.vpnEmitter) global.vpnEmitter.emit('data', `\x1b[31m${str}\x1b[0m`);
-                    vpnLogs.push(`[Installer Error] ${str.trim()}`);
-                });
-                
-                installProcess.on('close', (code) => {
-                    const doneMsgPlain = `[System] Installation finished (Code: ${code}). Please try establishing the connection again! (Note: You may need to restart the application completely if the system PATH was updated).`;
-                    const doneMsgColored = `\r\n\x1b[1;32m[System]\x1b[0m Installation finished (Code: ${code}). Please try establishing the connection again! \x1b[90m(Note: You may need to restart the application completely if the system PATH was updated).\x1b[0m\r\n`;
-                    vpnLogs.push(doneMsgPlain);
-                    if (global.vpnEmitter) global.vpnEmitter.emit('data', doneMsgColored);
-                });
-                
-                activeVpnProcess = null;
-                activeVpnFile = null;
-                return;
-            }
-            vpnLogs.push(errorMsgPlain);
-            if (global.vpnEmitter) global.vpnEmitter.emit('data', errorMsgColored);
-            activeVpnProcess = null;
-            activeVpnFile = null;
+        let openVpnBin = findOpenVpnBinary();
+        if (!openVpnBin) {
+            openVpnBin = await ensureOpenVpn(onLog);
+        } else {
+            onLog(`[System] Found OpenVPN at: ${openVpnBin}`);
+        }
+
+        if (process.platform === 'win32' && isWindowsAdmin()) {
+            onLog('[System] Backend is elevated — OpenVPN can configure TAP/netsh.');
+        }
+
+        activeVpnProcess = spawnOpenVpnProcess(openVpnBin, safePath, onLog);
+        res.json({
+            success: true,
+            message: 'OpenVPN process spawned',
+            openVpnPath: openVpnBin,
+            elevated: process.platform === 'win32' && !isWindowsAdmin(),
         });
-        
-        activeVpnProcess.stdout.on('data', (data) => {
-            const str = data.toString();
-            if (global.vpnEmitter) global.vpnEmitter.emit('data', str);
-            const lines = str.split('\n');
-            lines.forEach(line => {
-                if (line.trim()) {
-                    vpnLogs.push(`[OpenVPN] ${line.trim()}`);
-                    if (vpnLogs.length > 500) vpnLogs.shift();
-                    
-                    if (/route addition failed|ROUTE.* failed/i.test(line)) {
-                        vpnRouteFailed = true;
-                    }
-
-                    const gatewayMatch = line.match(/net route: (?:ADD|add).*gateway (\d+\.\d+\.\d+\.\d+)/i)
-                        || line.match(/route gateway (\d+\.\d+\.\d+\.\d+)/i);
-                    if (gatewayMatch && gatewayMatch[1]) {
-                        vpnGateway = gatewayMatch[1];
-                    }
-
-                    // Look for successful connection and IP
-                    if (line.includes('Initialization Sequence Completed')) {
-                        if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: true, file: path.basename(activeVpnFile) });
-                        if (activeVpnIp && vpnRouteFailed) {
-                            vpnLogs.push('[System] Route push failed — attempting manual lab route repair...');
-                            tryFixVpnRoutes(activeVpnIp);
-                        }
-                    }
-                    
-                    // Extract assigned IP
-                    const ipMatch = line.match(/IPv4 MTU set to.*?(?:local|inet) ([\d\.]+)/) || line.match(/Notified TAP-Windows driver to set a DHCP IP\/netmask of ([\d\.]+)/) || line.match(/ip -f inet addr add ([\d\.]+)/);
-                    if (ipMatch && ipMatch[1]) {
-                        activeVpnIp = ipMatch[1];
-                        if (!vpnGateway) vpnGateway = guessVpnGateway(ipMatch[1]);
-                        if (global.vpnEmitter) global.vpnEmitter.emit('ip', ipMatch[1]);
-                        vpnLogs.push(`[System] VPN IP Address Assigned: ${ipMatch[1]}`);
-                        if (vpnRouteFailed) {
-                            vpnLogs.push('[System] Attempting manual lab route repair...');
-                            tryFixVpnRoutes(ipMatch[1]);
-                        }
-                    }
-                }
-            });
-        });
-
-        activeVpnProcess.stderr.on('data', (data) => {
-            const str = data.toString();
-            if (global.vpnEmitter) global.vpnEmitter.emit('data', `\x1b[31m${str}\x1b[0m`);
-            const lines = str.split('\n');
-            lines.forEach(line => {
-                if (line.trim()) {
-                    vpnLogs.push(`[Error] ${line.trim()}`);
-                    if (vpnLogs.length > 500) vpnLogs.shift();
-                }
-            });
-        });
-
-        activeVpnProcess.on('close', (code) => {
-            vpnLogs.push(`[System] OpenVPN process exited with code ${code}`);
-            if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: false });
-            activeVpnProcess = null;
-            activeVpnFile = null;
-            activeVpnIp = null;
-        });
-
-        res.json({ success: true, message: 'OpenVPN process spawned' });
-    } catch(err) {
+    } catch (err) {
         activeVpnProcess = null;
         activeVpnFile = null;
-        vpnLogs.push(`[Error] Failed to spawn OpenVPN: ${err.message}`);
-        res.status(500).json({ error: `Failed to spawn OpenVPN: ${err.message}. Make sure openvpn is in your system PATH.` });
+        clearVpnElevatedMeta();
+        const message = err.message || String(err);
+        if (!vpnLogs.some(l => l.includes('CRITICAL'))) {
+            pushVpnLog(`[Error] ${message}`);
+        }
+        res.status(500).json({
+            error: message,
+            hint: 'Install OpenVPN Community from https://openvpn.net/community-downloads/ or set OPENVPN_PATH to openvpn.exe',
+        });
     }
 });
 
@@ -505,18 +727,23 @@ router.post('/vpn/test-target', (req, res) => {
 router.post('/vpn/disconnect', (req, res) => {
     if (!activeVpnProcess) {
         activeVpnFile = null;
+        clearVpnElevatedMeta();
         return res.json({ success: true, message: 'No active VPN process' });
     }
     try {
-        activeVpnProcess.kill();
+        if (typeof activeVpnProcess.kill === 'function') activeVpnProcess.kill();
+        else killElevatedOpenVpn();
         activeVpnProcess = null;
         activeVpnFile = null;
         activeVpnIp = null;
         vpnGateway = null;
         vpnRouteFailed = false;
-        vpnLogs.push('[System] Disconnected by user.');
+        vpnTunnelUp = false;
+        if (!vpnLogs.some(l => /Disconnected by user/i.test(l))) {
+            vpnLogs.push('[System] Disconnected by user.');
+        }
         res.json({ success: true });
-    } catch(e) {
+    } catch (e) {
         res.status(500).json({ error: `Failed to terminate VPN: ${e.message}` });
     }
 });

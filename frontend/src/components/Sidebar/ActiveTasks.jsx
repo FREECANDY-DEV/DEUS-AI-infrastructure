@@ -1,93 +1,244 @@
-import React, { useState, useEffect } from 'react';
-import { Activity, X, TerminalSquare } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Activity, Square, ChevronDown, ChevronRight, TerminalSquare, Ban } from 'lucide-react';
 
+const API = 'http://localhost:3001';
+
+function formatElapsed(startTime) {
+    if (!startTime) return '';
+    const ms = Date.now() - new Date(startTime).getTime();
+    if (Number.isNaN(ms) || ms < 0) return '';
+    const s = Math.floor(ms / 1000);
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}m ${rem}s`;
+}
+
+function sourceLabel(source, kind) {
+    if (kind === 'agent' || source === 'agent') return 'Agent';
+    if (source === 'script') return 'Script';
+    return 'Background';
+}
+
+/**
+ * Cursor-style running process manager for agent / script / background tasks.
+ */
 const ActiveTasks = () => {
     const [tasks, setTasks] = useState([]);
     const [isExpanded, setIsExpanded] = useState(true);
+    const [now, setNow] = useState(Date.now());
+
+    const refresh = useCallback(() => {
+        fetch(`${API}/api/tasks`)
+            .then(res => res.json())
+            .then(data => setTasks(Array.isArray(data) ? data : []))
+            .catch(() => {});
+    }, []);
 
     useEffect(() => {
-        // Fetch initial tasks
-        fetch('http://localhost:3001/api/tasks')
-            .then(res => res.json())
-            .then(data => {
-                // Filter out non-running tasks for cleaner UI initially, or keep all
-                setTasks(data);
-            })
-            .catch(console.error);
+        refresh();
+        const tick = setInterval(() => setNow(Date.now()), 1000);
+        const poll = setInterval(refresh, 4000);
 
-        let ws = new WebSocket('ws://localhost:3001/api/task-events');
-        ws.onmessage = (event) => {
-            try {
-                const data = JSON.parse(event.data);
-                if (data.type === 'task-started') {
-                    setTasks(prev => [...prev, data.payload]);
-                } else if (data.type === 'task-stopped') {
-                    setTasks(prev => prev.map(t => t.id === data.payload.id ? { ...t, status: data.payload.status } : t));
-                    // Optionally remove killed tasks after a few seconds
-                    setTimeout(() => {
-                        setTasks(prev => prev.filter(t => t.id !== data.payload.id));
-                    }, 5000);
-                }
-            } catch (e) {}
+        let ws;
+        try {
+            ws = new WebSocket(`ws://localhost:3001/api/task-events`);
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'task-started') {
+                        setTasks(prev => {
+                            const exists = prev.some(t => t.id === data.payload.id);
+                            if (exists) {
+                                return prev.map(t => t.id === data.payload.id ? { ...t, ...data.payload } : t);
+                            }
+                            return [data.payload, ...prev];
+                        });
+                        setIsExpanded(true);
+                    } else if (data.type === 'task-stopped' || data.type === 'tool-stopped') {
+                        const id = data.payload.id || (data.payload.toolCallId ? `agent-${data.payload.toolCallId}` : null);
+                        if (!id) return;
+                        setTasks(prev => prev.map(t =>
+                            t.id === id ? { ...t, status: data.payload.status || 'stopped' } : t
+                        ));
+                        setTimeout(() => {
+                            setTasks(prev => prev.filter(t => t.id !== id || t.status === 'running'));
+                        }, 4000);
+                    }
+                } catch (_) {}
+            };
+            ws.onclose = () => setTimeout(refresh, 1000);
+        } catch (_) {}
+
+        return () => {
+            clearInterval(tick);
+            clearInterval(poll);
+            if (ws) ws.close();
         };
-        
-        return () => ws.close();
-    }, []);
+    }, [refresh]);
 
     const killTask = async (id) => {
         try {
-            await fetch(`http://localhost:3001/api/tasks/${id}/kill`, { method: 'POST' });
+            await fetch(`${API}/api/tasks/${encodeURIComponent(id)}/kill`, { method: 'POST' });
             setTasks(prev => prev.filter(t => t.id !== id));
-        } catch(e) {
+        } catch (e) {
             console.error('Failed to kill task', e);
         }
     };
 
-    if (tasks.length === 0) return null; // Hide if no tasks
+    const killAll = async () => {
+        try {
+            await fetch(`${API}/api/tasks/kill-all`, { method: 'POST' });
+            setTasks([]);
+        } catch (e) {
+            console.error('Failed to kill all', e);
+        }
+    };
+
+    const running = tasks.filter(t => t.status === 'running');
+    // silence unused now lint by referencing in render via formatElapsed which uses Date.now;
+    void now;
+
+    if (running.length === 0 && tasks.length === 0) return null;
 
     return (
-        <div style={{ marginTop: '16px' }}>
-            <div 
+        <div className="deus-process-manager" style={{
+            margin: '8px 10px 12px',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: 8,
+            background: 'rgba(0,0,0,0.35)',
+            overflow: 'hidden',
+        }}>
+            <button
+                type="button"
                 onClick={() => setIsExpanded(!isExpanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', userSelect: 'none' }}
+                style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 10px',
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-secondary, #a1a1aa)',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                    fontWeight: 650,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                }}
             >
-                <Activity size={14} color="var(--accent-color)" style={{ animation: 'pulse 2s infinite' }} />
-                Active Tasks ({tasks.filter(t => t.status === 'running').length})
-            </div>
+                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <Activity size={13} color="#60a5fa" style={{ animation: running.length ? 'deusPulse 1.6s infinite' : 'none' }} />
+                <span style={{ flex: 1, textAlign: 'left' }}>
+                    {running.length} background {running.length === 1 ? 'process' : 'processes'}
+                </span>
+                {running.length > 0 && (
+                    <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => { e.stopPropagation(); killAll(); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); killAll(); } }}
+                        title="Stop all"
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '2px 7px',
+                            borderRadius: 4,
+                            border: '1px solid rgba(248,113,113,0.35)',
+                            color: '#f87171',
+                            fontSize: 10,
+                        }}
+                    >
+                        <Ban size={11} /> Stop all
+                    </span>
+                )}
+            </button>
+
             {isExpanded && (
-                <div style={{ padding: '4px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {tasks.map(task => (
-                        <div key={task.id} style={{ display: 'flex', flexDirection: 'column', padding: '8px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                                <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>{task.id}</span>
-                                {task.status === 'running' ? (
-                                    <span style={{ fontSize: '10px', color: 'var(--success)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                        <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)' }} />
-                                        Running
-                                    </span>
-                                ) : (
-                                    <span style={{ fontSize: '10px', color: 'var(--danger)' }}>{task.status}</span>
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', maxHeight: 260, overflowY: 'auto' }}>
+                    {tasks.length === 0 && (
+                        <div style={{ padding: '10px 12px', fontSize: 11, color: '#71717a' }}>No running processes</div>
+                    )}
+                    {tasks.map(task => {
+                        const isRunning = task.status === 'running';
+                        return (
+                            <div
+                                key={task.id}
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: 8,
+                                    padding: '8px 10px',
+                                    borderBottom: '1px solid rgba(255,255,255,0.04)',
+                                    opacity: isRunning ? 1 : 0.55,
+                                }}
+                            >
+                                <TerminalSquare size={14} style={{ marginTop: 2, flexShrink: 0, color: isRunning ? '#93c5fd' : '#71717a' }} />
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 2 }}>
+                                        <span style={{
+                                            fontSize: 9,
+                                            textTransform: 'uppercase',
+                                            letterSpacing: '0.06em',
+                                            color: task.source === 'agent' || task.kind === 'agent' ? '#c4b5fd' : '#67e8f9',
+                                            fontWeight: 700,
+                                        }}>
+                                            {sourceLabel(task.source, task.kind)}
+                                        </span>
+                                        {task.pid ? (
+                                            <span style={{ fontSize: 9, color: '#52525b', fontFamily: 'var(--font-mono, monospace)' }}>
+                                                pid {task.pid}
+                                            </span>
+                                        ) : null}
+                                        <span style={{ fontSize: 9, color: '#71717a', marginLeft: 'auto' }}>
+                                            {isRunning ? formatElapsed(task.startTime) : task.status}
+                                        </span>
+                                    </div>
+                                    <div style={{
+                                        fontSize: 11,
+                                        color: '#e4e4e7',
+                                        fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                                        wordBreak: 'break-all',
+                                        lineHeight: 1.35,
+                                    }}>
+                                        {task.command}
+                                    </div>
+                                </div>
+                                {isRunning && (
+                                    <button
+                                        type="button"
+                                        title="Stop process"
+                                        onClick={() => killTask(task.id)}
+                                        style={{
+                                            flexShrink: 0,
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: 4,
+                                            padding: '4px 8px',
+                                            background: 'rgba(248,113,113,0.1)',
+                                            border: '1px solid rgba(248,113,113,0.3)',
+                                            color: '#f87171',
+                                            borderRadius: 5,
+                                            fontSize: 10,
+                                            fontWeight: 650,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        <Square size={10} fill="currentColor" /> Stop
+                                    </button>
                                 )}
                             </div>
-                            <div style={{ fontSize: '12px', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all', marginBottom: '8px' }}>
-                                $ {task.command}
-                            </div>
-                            {task.status === 'running' && (
-                                <div style={{ display: 'flex', gap: '6px' }}>
-                                    <button onClick={() => killTask(task.id)} style={{ flex: 1, padding: '4px 8px', background: 'rgba(255, 95, 86, 0.1)', color: 'var(--danger)', border: '1px solid rgba(255, 95, 86, 0.2)', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', transition: 'all 0.2s' }} onMouseOver={e => e.currentTarget.style.background = 'rgba(255, 95, 86, 0.2)'} onMouseOut={e => e.currentTarget.style.background = 'rgba(255, 95, 86, 0.1)'}>
-                                        <X size={12} /> Kill
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
+
             <style>{`
-                @keyframes pulse {
-                    0% { opacity: 0.6; }
+                @keyframes deusPulse {
+                    0%, 100% { opacity: 0.55; }
                     50% { opacity: 1; }
-                    100% { opacity: 0.6; }
                 }
             `}</style>
         </div>

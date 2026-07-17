@@ -462,6 +462,7 @@ const availableFunctions = {
       const { spawnBackgroundTask } = require('./tasks');
       const shellType = req.body?.terminalShell || req.body?.shell;
       const root = getWorkspaceRoot(req);
+      const chatId = getChatIdFromReq(req);
       let cwd = root;
       if (args.cwd) {
           const resolved = resolveInWorkspace(req, args.cwd, { permissions: req.body.permissions });
@@ -470,7 +471,7 @@ const availableFunctions = {
       }
 
       if (args.is_background) {
-          const taskId = spawnBackgroundTask(args.command, cwd, null, shellType);
+          const taskId = spawnBackgroundTask(args.command, cwd, null, shellType, 'agent', chatId);
           return `Background task started with ID: ${taskId}\nUse the manage_background_tasks tool to list or kill it.`;
       }
 
@@ -479,9 +480,33 @@ const availableFunctions = {
           let output = '';
           
           if (toolId) {
+              child.__deusCommand = args.command;
+              child.__deusCwd = cwd;
+              child.__deusStartTime = new Date().toISOString();
+              child.__deusSource = 'agent';
+              child.__deusChatId = chatId;
               global.activeToolProcesses.set(toolId, child);
               if (global.broadcastTaskWebSocket) {
-                  global.broadcastTaskWebSocket('tool-started', { toolCallId: toolId, pid: child.pid, command: args.command });
+                  global.broadcastTaskWebSocket('tool-started', {
+                      toolCallId: toolId,
+                      pid: child.pid,
+                      command: args.command,
+                      cwd,
+                      startTime: child.__deusStartTime,
+                      chatId,
+                  });
+                  global.broadcastTaskWebSocket('task-started', {
+                      id: `agent-${toolId}`,
+                      toolCallId: toolId,
+                      pid: child.pid,
+                      command: args.command,
+                      cwd,
+                      startTime: child.__deusStartTime,
+                      status: 'running',
+                      source: 'agent',
+                      kind: 'agent',
+                      chatId,
+                  });
               }
           }
 
@@ -524,7 +549,12 @@ const availableFunctions = {
               if (toolId) {
                   global.activeToolProcesses.delete(toolId);
                   if (global.broadcastTaskWebSocket) {
-                      global.broadcastTaskWebSocket('tool-stopped', { toolCallId: toolId, code, signal });
+                      global.broadcastTaskWebSocket('tool-stopped', { toolCallId: toolId, code, signal, chatId });
+                      global.broadcastTaskWebSocket('task-stopped', {
+                          id: `agent-${toolId}`,
+                          status: signal ? 'killed' : `exited with code ${code}`,
+                          chatId,
+                      });
                   }
               }
 
@@ -541,24 +571,25 @@ const availableFunctions = {
   },
   manage_background_tasks: async (args, req) => {
       try {
+          const chatId = getChatIdFromReq(req);
           if (args.action === 'list') {
-              if (!global.activeTasks || global.activeTasks.size === 0) return "No active background tasks.";
-              let result = "Active Background Tasks:\n";
-              for (const [id, t] of global.activeTasks.entries()) {
-                  result += `- ${id} | Status: ${t.status} | Command: ${t.command}\n`;
+              const { listRunningProcesses } = require('./tasks');
+              const procs = listRunningProcesses(chatId);
+              if (!procs.length) return "No active background tasks for this chat.";
+              let result = "Active Background Tasks (this chat):\n";
+              for (const t of procs) {
+                  result += `- ${t.id} | Status: ${t.status} | Command: ${t.command}\n`;
               }
               return result;
           } else if (args.action === 'kill') {
               if (!args.taskId) return "Error: taskId is required to kill a task.";
-              if (!global.activeTasks || !global.activeTasks.has(args.taskId)) return `Error: Task ${args.taskId} not found.`;
-              
-              const task = global.activeTasks.get(args.taskId);
-              if (task.process && !task.process.killed) {
-                  task.process.kill('SIGTERM');
-                  setTimeout(() => { try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch(e){} }, 2000);
+              const { killProcessById, listRunningProcesses } = require('./tasks');
+              const owned = listRunningProcesses(chatId).some(p => p.id === args.taskId);
+              if (!owned && !(global.activeTasks && global.activeTasks.has(args.taskId) && global.activeTasks.get(args.taskId).chatId === chatId)) {
+                  return `Error: Task ${args.taskId} not found in this chat.`;
               }
-              task.status = 'killed';
-              if (global.broadcastTaskWebSocket) global.broadcastTaskWebSocket('task-stopped', { id: args.taskId, status: 'killed' });
+              const result = killProcessById(args.taskId);
+              if (!result.ok) return `Error: ${result.error || 'Failed to kill task'}`;
               return `Successfully killed task ${args.taskId}`;
           }
           return "Error: Invalid action.";

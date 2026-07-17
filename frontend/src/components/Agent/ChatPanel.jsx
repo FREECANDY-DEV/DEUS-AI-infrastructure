@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
+import ChatProcessManager from './ChatProcessManager';
 
 const TERMINAL_SHELL_STORAGE_KEY = 'deus_terminal_shell';
 
@@ -1582,6 +1583,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         );
                     }
                 })()}
+
+                <ChatProcessManager chatId={chatId} />
 
                 <div style={{
                     display: 'flex', flexDirection: 'column', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',

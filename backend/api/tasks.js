@@ -13,15 +13,97 @@ const broadcastTaskEvent = (eventType, payload) => {
 };
 
 router.get('/', (req, res) => {
-    const tasks = Array.from(global.activeTasks.entries()).map(([id, t]) => ({
+    const chatId = (req.query && req.query.chatId) || null;
+    res.json(listRunningProcesses(chatId));
+});
+
+function listRunningProcesses(filterChatId = null) {
+    const chatFilter = filterChatId ? String(filterChatId) : null;
+    const tasks = Array.from(global.activeTasks.entries())
+        .filter(([, t]) => t.status === 'running')
+        .filter(([, t]) => !chatFilter || String(t.chatId || '') === chatFilter)
+        .map(([id, t]) => ({
         id,
         command: t.command,
         cwd: t.cwd,
         startTime: t.startTime,
         status: t.status,
-        outputLength: t.output.length
+        pid: t.process && t.process.pid ? t.process.pid : null,
+        source: t.source || 'background',
+        chatId: t.chatId || null,
+        outputLength: (t.output || []).length,
+        kind: 'task',
     }));
-    res.json(tasks);
+
+    const agents = [];
+    if (global.activeToolProcesses) {
+        for (const [toolId, child] of global.activeToolProcesses.entries()) {
+            if (!child || child.killed) continue;
+            const agentChatId = child.__deusChatId || null;
+            if (chatFilter && String(agentChatId || '') !== chatFilter) continue;
+            agents.push({
+                id: `agent-${toolId}`,
+                toolCallId: toolId,
+                command: child.__deusCommand || '(agent command)',
+                cwd: child.__deusCwd || '',
+                startTime: child.__deusStartTime || null,
+                status: 'running',
+                pid: child.pid || null,
+                source: 'agent',
+                chatId: agentChatId,
+                outputLength: 0,
+                kind: 'agent',
+            });
+        }
+    }
+
+    return [...agents, ...tasks].sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')));
+}
+
+function killProcessById(id) {
+    if (String(id).startsWith('agent-')) {
+        const toolId = String(id).slice('agent-'.length);
+        const child = global.activeToolProcesses && global.activeToolProcesses.get(toolId);
+        if (!child) return { ok: false, status: 404, error: 'Agent process not found' };
+        try {
+            if (child.pid) {
+                try { process.kill(child.pid, 'SIGTERM'); } catch (_) {}
+                setTimeout(() => {
+                    try { if (child.pid) process.kill(child.pid, 'SIGKILL'); } catch (_) {}
+                }, 1500);
+            } else if (typeof child.kill === 'function') {
+                child.kill('SIGTERM');
+            }
+            broadcastTaskEvent('tool-stopped', { toolCallId: toolId, code: null, signal: 'SIGTERM', killedByUser: true, chatId: child.__deusChatId || null });
+            broadcastTaskEvent('task-stopped', { id: `agent-${toolId}`, status: 'killed', chatId: child.__deusChatId || null });
+            return { ok: true };
+        } catch (e) {
+            return { ok: false, status: 500, error: e.message };
+        }
+    }
+
+    const task = global.activeTasks.get(id);
+    if (!task) return { ok: false, status: 404, error: 'Task not found' };
+    try {
+        if (task.process && !task.process.killed) {
+            task.process.kill('SIGTERM');
+            setTimeout(() => {
+                try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch (e) {}
+            }, 2000);
+        }
+        task.status = 'killed';
+        broadcastTaskEvent('task-stopped', { id, status: 'killed', chatId: task.chatId || null });
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, status: 500, error: e.message };
+    }
+}
+
+router.post('/kill-all', (req, res) => {
+    const chatId = (req.query && req.query.chatId) || (req.body && req.body.chatId) || null;
+    const procs = listRunningProcesses(chatId).filter(p => p.status === 'running');
+    const results = procs.map(p => ({ id: p.id, ...killProcessById(p.id) }));
+    res.json({ success: true, killed: results.filter(r => r.ok).length, results });
 });
 
 // Return the buffered output for a task (fallback if the client missed live events).
@@ -36,24 +118,9 @@ router.get('/:id/output', (req, res) => {
 });
 
 router.post('/:id/kill', (req, res) => {
-    const { id } = req.params;
-    const task = global.activeTasks.get(id);
-    if (!task) return res.status(404).json({ error: 'Task not found' });
-    
-    try {
-        if (task.process && !task.process.killed) {
-            task.process.kill('SIGTERM');
-            // Force kill after 2 seconds if still alive
-            setTimeout(() => {
-                try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch(e){}
-            }, 2000);
-        }
-        task.status = 'killed';
-        broadcastTaskEvent('task-stopped', { id, status: 'killed' });
-        res.json({ success: true, message: 'Task killed' });
-    } catch(e) {
-        res.status(500).json({ error: e.message });
-    }
+    const result = killProcessById(req.params.id);
+    if (!result.ok) return res.status(result.status || 500).json({ error: result.error });
+    res.json({ success: true, message: 'Process stopped' });
 });
 
 const { getWorkspaceRoot } = require('../utils');
@@ -119,32 +186,19 @@ router.post('/run', (req, res) => {
         }
     }
     
-    const taskId = spawnBackgroundTask(execCommand, actualCwd, tempFile);
+    const taskId = spawnBackgroundTask(execCommand, actualCwd, tempFile, null, 'script', chatId || req.headers['x-chat-id'] || 'default');
     res.json({ success: true, taskId });
 });
 
 // Alias so the frontend's DELETE /api/tasks/:id stops a task.
 router.delete('/:id', (req, res) => {
-    const { id } = req.params;
-    const task = global.activeTasks.get(id);
-    if (!task) return res.status(404).json({ error: 'Task not found' });
-    try {
-        if (task.process && !task.process.killed) {
-            task.process.kill('SIGTERM');
-            setTimeout(() => {
-                try { if (task.process && !task.process.killed) task.process.kill('SIGKILL'); } catch(e){}
-            }, 2000);
-        }
-        task.status = 'killed';
-        broadcastTaskEvent('task-stopped', { id, status: 'killed' });
-        res.json({ success: true, message: 'Task killed' });
-    } catch(e) {
-        res.status(500).json({ error: e.message });
-    }
+    const result = killProcessById(req.params.id);
+    if (!result.ok) return res.status(result.status || 500).json({ error: result.error });
+    res.json({ success: true, message: 'Process stopped' });
 });
 
 // We need a helper to start a background task from the AI
-const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = null) => {
+const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = null, source = 'background', chatId = null) => {
     const { spawnShellCommand } = require('../shell');
     const taskId = 'task-' + Math.random().toString(36).substr(2, 6);
     
@@ -157,12 +211,23 @@ const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = n
         cwd,
         startTime: new Date().toISOString(),
         status: 'running',
-        output: []
+        output: [],
+        source: source || 'background',
+        chatId: chatId || null,
+        pid: child.pid || null,
     };
     
     global.activeTasks.set(taskId, taskData);
     broadcastTaskEvent('task-started', {
-        id: taskId, command, cwd, startTime: taskData.startTime, status: 'running'
+        id: taskId,
+        command,
+        cwd,
+        startTime: taskData.startTime,
+        status: 'running',
+        pid: child.pid || null,
+        source: taskData.source,
+        chatId: taskData.chatId,
+        kind: 'task',
     });
 
     const handleOutput = (data) => {
@@ -171,7 +236,7 @@ const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = n
         if (taskData.output.length > 500) { // Keep last 500 chunks
             taskData.output.shift();
         }
-        broadcastTaskEvent('task-output', { id: taskId, output: text });
+        broadcastTaskEvent('task-output', { id: taskId, output: text, chatId: taskData.chatId });
     };
 
     child.stdout.on('data', handleOutput);
@@ -181,7 +246,7 @@ const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = n
         handleOutput(`\n[Failed to start process] ${err.message}\n`);
         taskData.status = 'error';
         taskData.process = null;
-        broadcastTaskEvent('task-stopped', { id: taskId, status: 'error' });
+        broadcastTaskEvent('task-stopped', { id: taskId, status: 'error', chatId: taskData.chatId });
         if (tempFileToClean && require('fs').existsSync(tempFileToClean)) {
             try { require('fs').unlinkSync(tempFileToClean); } catch (e) {}
         }
@@ -190,7 +255,7 @@ const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = n
     child.on('close', (code) => {
         taskData.status = `exited with code ${code}`;
         taskData.process = null; // Free memory
-        broadcastTaskEvent('task-stopped', { id: taskId, status: taskData.status });
+        broadcastTaskEvent('task-stopped', { id: taskId, status: taskData.status, chatId: taskData.chatId });
         if (tempFileToClean && require('fs').existsSync(tempFileToClean)) {
             try { require('fs').unlinkSync(tempFileToClean); } catch (e) {}
         }
@@ -201,7 +266,8 @@ const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = n
     return taskId;
 };
 
-module.exports = {
-    router,
-    spawnBackgroundTask
-};
+module.exports = router;
+module.exports.router = router;
+module.exports.spawnBackgroundTask = spawnBackgroundTask;
+module.exports.listRunningProcesses = listRunningProcesses;
+module.exports.killProcessById = killProcessById;

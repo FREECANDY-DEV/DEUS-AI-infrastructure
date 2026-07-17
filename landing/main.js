@@ -3782,14 +3782,17 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 } else if (aiProvider === 'cursor') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Cursor API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
 
-                    // Stop the generic Thinking timer so we can show real Cursor status.
+                    // Keep a live timer like Gemini/Pro — status label changes, clock keeps ticking.
                     if (chatThinkingInterval) { clearInterval(chatThinkingInterval); chatThinkingInterval = null; }
                     const cursorStartTime = Date.now();
+                    let cursorStatusLabel = 'connecting';
                     const setCursorStatus = (label) => {
+                        if (label) cursorStatusLabel = label;
                         const secs = Math.floor((Date.now() - cursorStartTime) / 1000);
-                        chatResponse.innerText = `Cursor · ${label} · ${secs}s`;
+                        chatResponse.innerText = `Cursor · ${cursorStatusLabel} · ${secs}s`;
                     };
                     setCursorStatus('connecting');
+                    chatThinkingInterval = setInterval(() => setCursorStatus(), 200);
 
                     let cleanApiKey = userApiKey.replace(/[^\x20-\x7E]/g, '').trim();
                     // Use the Cursor SDK via our backend (local agent). Cloud Agents REST is for
@@ -6602,79 +6605,219 @@ const loadStickyNotesFromStorage = () => {
                 }
             });
             
+            // Cursor-style running process manager (agent + script + background)
             window.activeTasks = new Set();
-            window.updateTasksIndicator = function() {
-                let ind = document.getElementById('active-tasks-indicator');
-                if (!ind) {
-                    ind = document.createElement('div');
-                    ind.id = 'active-tasks-indicator';
-                    ind.style.position = 'fixed';
-                    ind.style.bottom = '20px';
-                    ind.style.right = '20px';
-                    ind.style.background = 'rgba(15, 23, 42, 0.85)';
-                    ind.style.backdropFilter = 'blur(8px)';
-                    ind.style.border = '1px solid rgba(255, 255, 255, 0.08)';
-                    ind.style.borderRadius = '6px';
-                    ind.style.padding = '4px 8px';
-                    ind.style.color = '#94a3b8';
-                    ind.style.fontFamily = 'monospace';
-                    ind.style.fontSize = '10px';
-                    ind.style.textTransform = 'uppercase';
-                    ind.style.letterSpacing = '0.5px';
-                    ind.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.3)';
-                    ind.style.zIndex = '9999';
-                    ind.style.display = 'none';
-                    ind.style.alignItems = 'center';
-                    ind.style.gap = '16px';
-                    document.body.appendChild(ind);
-                }
-                
-                if (window.activeTasks && window.activeTasks.size > 0) {
-                    const count = window.activeTasks.size;
-                    const taskList = Array.from(window.activeTasks);
-                    const lastTaskId = taskList[taskList.length - 1];
-                    
-                    ind.innerHTML = `
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <svg viewBox="0 0 50 50" style="width:12px;height:12px;animation: spinBtn 1s linear infinite;color:#60a5fa;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>
-                            <span>Running: <strong style="color:#e2e8f0;font-weight:normal;">${count}</strong></span>
-                        </div>
-                        <div style="display:flex; gap:4px;">
-                            <button id="floating-task-view-btn" style="background:transparent;border:1px solid rgba(255,255,255,0.15);color:#cbd5e1;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">View</button>
-                            <button id="floating-task-stop-btn" style="background:transparent;border:1px solid rgba(248, 113, 113, 0.3);color:#f87171;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">Stop</button>
-                        </div>
-                    `;
-                    
-                    const viewBtn = ind.querySelector('#floating-task-view-btn');
-                    const stopBtn = ind.querySelector('#floating-task-stop-btn');
-                    
-                    viewBtn.onmouseover = () => viewBtn.style.background = 'rgba(255,255,255,0.1)';
-                    viewBtn.onmouseout = () => viewBtn.style.background = 'transparent';
-                    
-                    stopBtn.onmouseover = () => stopBtn.style.background = 'rgba(248, 113, 113, 0.1)';
-                    stopBtn.onmouseout = () => stopBtn.style.background = 'transparent';
-                    
-                    viewBtn.addEventListener('click', () => {
-                        const btn = window.taskButtons && window.taskButtons[lastTaskId];
-                        if(btn) {
-                            btn.scrollIntoView({behavior:'smooth', block:'center'});
-                            btn.style.boxShadow = '0 0 10px 2px rgba(59,130,246,0.6)';
-                            setTimeout(() => btn.style.boxShadow = '', 2000);
-                        } else {
-                            console.error('Task button not found for', lastTaskId);
+            window.deusProcessMap = window.deusProcessMap || new Map();
+            window.deusProcessPanelExpanded = true;
+
+            function deusEsc(s) {
+                return String(s == null ? '' : s)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function deusElapsed(startTime) {
+                if (!startTime) return '';
+                const ms = Date.now() - new Date(startTime).getTime();
+                if (Number.isNaN(ms) || ms < 0) return '';
+                const s = Math.floor(ms / 1000);
+                if (s < 60) return s + 's';
+                return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+            }
+
+            function deusSourceLabel(p) {
+                if (p.kind === 'agent' || p.source === 'agent') return 'Agent';
+                if (p.source === 'script') return 'Script';
+                return 'Background';
+            }
+
+            window.applyTaskEventToProcessMap = function(msg) {
+                if (!msg || !msg.payload) return;
+                if (msg.type === 'task-started') {
+                    const p = msg.payload;
+                    window.deusProcessMap.set(p.id, Object.assign({ status: 'running' }, p));
+                    if (window.activeTasks) window.activeTasks.add(p.id);
+                    window.deusProcessPanelExpanded = true;
+                    window.renderProcessManager();
+                } else if (msg.type === 'task-stopped' || msg.type === 'tool-stopped') {
+                    const id = msg.payload.id || (msg.payload.toolCallId ? ('agent-' + msg.payload.toolCallId) : null);
+                    if (!id) return;
+                    const prev = window.deusProcessMap.get(id) || { id: id, command: '(process)' };
+                    prev.status = msg.payload.status || 'stopped';
+                    window.deusProcessMap.set(id, prev);
+                    if (window.activeTasks) window.activeTasks.delete(id);
+                    window.renderProcessManager();
+                    setTimeout(() => {
+                        const cur = window.deusProcessMap.get(id);
+                        if (cur && cur.status !== 'running') {
+                            window.deusProcessMap.delete(id);
+                            window.renderProcessManager();
                         }
-                    });
-                    
-                    stopBtn.addEventListener('click', () => {
-                        stopBtn.innerText = '...';
-                        fetch(window.location.origin + '/api/tasks/' + lastTaskId, { method: 'DELETE' }).catch(err => console.error(err));
-                    });
-                    
-                    ind.style.display = 'flex';
-                } else {
-                    ind.style.display = 'none';
+                    }, 4000);
                 }
             };
+
+            window.syncProcessManagerFromApi = async function() {
+                try {
+                    const res = await fetch(window.location.origin + '/api/tasks');
+                    if (!res.ok) return;
+                    const list = await res.json();
+                    if (!Array.isArray(list)) return;
+                    const next = new Map();
+                    list.forEach(p => {
+                        if (p && p.id) next.set(p.id, p);
+                    });
+                    // Keep recently stopped entries briefly for UI feedback
+                    window.deusProcessMap.forEach((p, id) => {
+                        if (p.status !== 'running' && !next.has(id)) next.set(id, p);
+                    });
+                    window.deusProcessMap = next;
+                    window.activeTasks = new Set(
+                        Array.from(next.values()).filter(p => p.status === 'running').map(p => p.id)
+                    );
+                    window.renderProcessManager();
+                } catch (_) {}
+            };
+
+            window.renderProcessManager = function() {
+                let panel = document.getElementById('active-tasks-indicator');
+                if (!panel) {
+                    panel = document.createElement('div');
+                    panel.id = 'active-tasks-indicator';
+                    panel.style.cssText = [
+                        'position:fixed', 'bottom:20px', 'right:20px', 'width:min(380px,calc(100vw - 24px))',
+                        'background:rgba(12,14,18,0.92)', 'backdrop-filter:blur(12px)',
+                        'border:1px solid rgba(255,255,255,0.1)', 'border-radius:10px',
+                        'color:#a1a1aa', 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
+                        'font-size:11px', 'box-shadow:0 12px 40px rgba(0,0,0,0.45)',
+                        'z-index:9999', 'display:none', 'overflow:hidden'
+                    ].join(';');
+                    document.body.appendChild(panel);
+                    if (!document.getElementById('deus-pm-style')) {
+                        const st = document.createElement('style');
+                        st.id = 'deus-pm-style';
+                        st.textContent = '@keyframes deusPmSpin{to{transform:rotate(360deg)}}';
+                        document.head.appendChild(st);
+                    }
+                }
+
+                const all = Array.from(window.deusProcessMap.values());
+                const running = all.filter(p => p.status === 'running');
+                if (all.length === 0) {
+                    panel.style.display = 'none';
+                    panel.innerHTML = '';
+                    return;
+                }
+
+                panel.style.display = 'block';
+                const expanded = window.deusProcessPanelExpanded !== false;
+                const rows = all.map(p => {
+                    const isRun = p.status === 'running';
+                    const src = deusSourceLabel(p);
+                    const srcColor = (p.kind === 'agent' || p.source === 'agent') ? '#c4b5fd' : '#67e8f9';
+                    return `
+                        <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-top:1px solid rgba(255,255,255,0.05);opacity:${isRun ? '1' : '0.55'};">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${isRun ? '#93c5fd' : '#71717a'}" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                            <div style="flex:1;min-width:0;">
+                                <div style="display:flex;gap:6px;align-items:center;margin-bottom:2px;">
+                                    <span style="font-size:9px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${srcColor};">${src}</span>
+                                    ${p.pid ? `<span style="font-size:9px;color:#52525b;">pid ${p.pid}</span>` : ''}
+                                    <span style="margin-left:auto;font-size:9px;color:#71717a;">${isRun ? deusElapsed(p.startTime) : deusEsc(p.status)}</span>
+                                </div>
+                                <div style="color:#e4e4e7;word-break:break-all;line-height:1.35;">${deusEsc(p.command || '(command)')}</div>
+                            </div>
+                            ${isRun ? `<button type="button" data-kill-id="${deusEsc(p.id)}" class="deus-pm-stop" style="flex-shrink:0;display:inline-flex;align-items:center;gap:4px;padding:4px 8px;background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);color:#f87171;border-radius:5px;font-size:10px;font-weight:650;cursor:pointer;font-family:inherit;">■ Stop</button>` : ''}
+                        </div>`;
+                }).join('');
+
+                panel.innerHTML = `
+                    <button type="button" id="deus-pm-toggle" style="width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;background:transparent;border:none;color:#a1a1aa;cursor:pointer;font:inherit;text-align:left;">
+                        <span style="font-size:12px;opacity:0.8;">${expanded ? '▾' : '▸'}</span>
+                        <svg width="12" height="12" viewBox="0 0 50 50" style="animation:${running.length ? 'deusPmSpin 1s linear infinite' : 'none'};color:#60a5fa;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>
+                        <span style="flex:1;font-size:11px;font-weight:650;letter-spacing:0.04em;text-transform:uppercase;">${running.length} background ${running.length === 1 ? 'process' : 'processes'}</span>
+                        ${running.length ? `<span id="deus-pm-stop-all" style="padding:2px 7px;border-radius:4px;border:1px solid rgba(248,113,113,0.35);color:#f87171;font-size:10px;">Stop all</span>` : ''}
+                    </button>
+                    ${expanded ? `<div style="max-height:280px;overflow:auto;">${rows}</div>` : ''}
+                `;
+
+                const toggle = panel.querySelector('#deus-pm-toggle');
+                if (toggle) {
+                    toggle.addEventListener('click', (e) => {
+                        if (e.target && e.target.id === 'deus-pm-stop-all') return;
+                        window.deusProcessPanelExpanded = !expanded;
+                        window.renderProcessManager();
+                    });
+                }
+                const stopAll = panel.querySelector('#deus-pm-stop-all');
+                if (stopAll) {
+                    stopAll.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        stopAll.textContent = '...';
+                        try {
+                            await fetch(window.location.origin + '/api/tasks/kill-all', { method: 'POST' });
+                        } catch (_) {}
+                        window.syncProcessManagerFromApi();
+                    });
+                }
+                panel.querySelectorAll('.deus-pm-stop').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const id = btn.getAttribute('data-kill-id');
+                        btn.textContent = '...';
+                        try {
+                            await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id) + '/kill', { method: 'POST' });
+                        } catch (_) {
+                            try { await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id), { method: 'DELETE' }); } catch (__) {}
+                        }
+                        window.syncProcessManagerFromApi();
+                    });
+                });
+            };
+
+            // Backward-compatible entry used by Run buttons
+            window.updateTasksIndicator = function() {
+                window.syncProcessManagerFromApi();
+            };
+
+            window.ensureProcessManagerSocket = function() {
+                if (window._deusPmSocketBound && window.taskEventsSocket &&
+                    (window.taskEventsSocket.readyState === 0 || window.taskEventsSocket.readyState === 1)) {
+                    return;
+                }
+                const attach = (ws) => {
+                    if (!ws || ws._deusPmAttached) return;
+                    ws._deusPmAttached = true;
+                    ws.addEventListener('message', (event) => {
+                        try {
+                            const msg = JSON.parse(event.data);
+                            window.applyTaskEventToProcessMap(msg);
+                        } catch (_) {}
+                    });
+                };
+                if (window.taskEventsSocket &&
+                    (window.taskEventsSocket.readyState === 0 || window.taskEventsSocket.readyState === 1)) {
+                    attach(window.taskEventsSocket);
+                    window._deusPmSocketBound = true;
+                    return;
+                }
+                try {
+                    window.taskEventsSocket = new WebSocket(`ws://${window.location.host}/api/task-events`);
+                    attach(window.taskEventsSocket);
+                    window._deusPmSocketBound = true;
+                    window.taskEventsSocket.addEventListener('close', () => {
+                        window._deusPmSocketBound = false;
+                        setTimeout(() => window.ensureProcessManagerSocket(), 1500);
+                    });
+                } catch (_) {}
+            };
+
+            window.ensureProcessManagerSocket();
+            window.syncProcessManagerFromApi();
+            setInterval(() => {
+                window.ensureProcessManagerSocket();
+                window.syncProcessManagerFromApi();
+                // refresh elapsed timers
+                if (window.deusProcessMap && window.deusProcessMap.size) window.renderProcessManager();
+            }, 3000);
         })();
 
 setTimeout(async () => {

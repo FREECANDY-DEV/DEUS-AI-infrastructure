@@ -137,6 +137,15 @@
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
                             Stop Connection
                         </button>`;
+                    } else if (vpnStatus.connecting && activeVpnFile === currentTarget.ovpnFile) {
+                        statusInd.innerHTML = `
+                            <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#eab308; animation: pulse 1s infinite;"></span>
+                            <span style="color:#eab308; font-weight:bold; font-size: 11px;">CONNECTING…</span>
+                        `;
+                        btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
+                            Cancel
+                        </button>`;
                     } else if (vpnStatus.connected) {
                         statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">Other Active</span>`;
                         btnArea.innerHTML = `<button style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); color:var(--text-muted); border:1px solid rgba(255,255,255,0.1); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; opacity:0.5; pointer-events:none;">
@@ -167,6 +176,45 @@
                 renderWorkspaces();
                 updateNmapConnectivityStatus();
             } catch(e) {}
+        }
+
+        async function copyVpnLogs() {
+            const btn = document.getElementById('vpnCopyLogsBtn');
+            const fromStatus = Array.isArray(vpnStatus?.logs) ? vpnStatus.logs.join('\n') : '';
+            const fromDom = document.getElementById('vpnInlineLogs')?.textContent || '';
+            const text = (fromStatus.trim() || fromDom.trim() || 'No VPN logs yet.');
+            const payload = [
+                '=== DEUS VPN Debug Logs ===',
+                `Time: ${new Date().toISOString()}`,
+                `Connected: ${vpnStatus?.connected ? 'yes' : 'no'}`,
+                `IP: ${vpnStatus?.ip || 'n/a'}`,
+                `Profile: ${vpnStatus?.ovpnFile || activeVpnFile || 'n/a'}`,
+                '---',
+                text,
+                '=== End ===',
+            ].join('\n');
+            try {
+                await navigator.clipboard.writeText(payload);
+                if (btn) {
+                    const prev = btn.textContent;
+                    btn.textContent = 'Copied!';
+                    btn.style.color = '#6ee7b7';
+                    setTimeout(() => {
+                        btn.textContent = prev || 'Copy logs';
+                        btn.style.color = '#34d399';
+                    }, 1500);
+                }
+            } catch (e) {
+                // Fallback for older browsers / denied clipboard
+                const ta = document.createElement('textarea');
+                ta.value = payload;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+                if (btn) btn.textContent = 'Copied!';
+                alert('VPN logs copied to clipboard.');
+            }
         }
 
         function renderWorkspaces() {
@@ -601,7 +649,10 @@
             }
 
             tasks.forEach((t, i) => {
-                const isRecon = i === 0 || (t.text && t.text.toLowerCase().includes('reconnaissance'));
+                const text = (t.text || '').toLowerCase();
+                const phase = (i === 0 || text.includes('reconnaissance')) ? 'recon'
+                    : (i === 3 || text.includes('exploitation')) ? 'exploit'
+                    : null;
                 const el = document.createElement('div');
                 el.className = `kill-chain-item ${t.completed ? 'completed' : ''}`;
                 el.innerHTML = `
@@ -610,21 +661,25 @@
                     </div>
                     <div class="kill-chain-content">
                         <span class="kill-chain-text">${t.text}</span>
-                        ${isRecon ? renderReconToolbox() : ''}
+                        ${phase ? renderPhaseToolbox(phase) : ''}
                     </div>
                 `;
                 list.appendChild(el);
             });
 
-            if (document.getElementById('reconConfigPanel') && activeReconTool) {
-                const panel = document.getElementById('reconConfigPanel');
-                panel.classList.add('open');
-                document.querySelectorAll('.btn-recon-config').forEach(btn => {
-                    btn.classList.toggle('active', btn.dataset.tool === activeReconTool);
-                });
-                renderReconConfigPanel();
-                if (activeReconTool === 'nmap') updateNmapConnectivityStatus();
-                else updateReconConnectivityStatus(activeReconTool);
+            if (activeReconTool) {
+                const meta = ReconTools.TOOL_META[activeReconTool];
+                const panel = document.getElementById(meta?.phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
+                    || getActiveConfigPanel();
+                if (panel) {
+                    panel.classList.add('open');
+                    document.querySelectorAll('.btn-recon-config').forEach(btn => {
+                        btn.classList.toggle('active', btn.dataset.tool === activeReconTool);
+                    });
+                    renderReconConfigPanel();
+                    if (activeReconTool === 'nmap') updateNmapConnectivityStatus();
+                    else updateReconConnectivityStatus(activeReconTool);
+                }
             }
         }
 
@@ -632,25 +687,40 @@
         const reconConfigs = {};
         const RECON_SECTION_DEFAULTS = { profile: true, options: false, preview: true };
 
-        function renderReconToolbox() {
+        function renderPhaseToolbox(phase) {
+            const ids = typeof ReconTools.toolsForPhase === 'function'
+                ? ReconTools.toolsForPhase(phase)
+                : ReconTools.TOOL_IDS;
+            const groups = typeof ReconTools.groupToolsByCategory === 'function'
+                ? ReconTools.groupToolsByCategory(ids)
+                : [{ category: phase === 'exploit' ? 'Exploit tools' : 'Recon tools', tools: ids }];
+            const title = phase === 'exploit' ? 'Exploit / post tools (THM · HTB)' : 'Recon tools (THM · HTB)';
+            const panelId = phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel';
+            const statusId = phase === 'exploit' ? 'exploitConnectivityStatus' : 'reconConnectivityStatus';
+
             return `
-                <div class="recon-toolbox">
-                    <div class="recon-toolbox-label">Recon tools</div>
-                    <div class="recon-tools-grid">
-                        ${ReconTools.TOOL_IDS.map(id => {
-                            const m = ReconTools.TOOL_META[id];
-                            return `
-                            <div class="recon-tool-item" data-tool="${id}">
-                                <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}')" title="Run ${m.label}">${m.label}</button>
-                                <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
-                                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-                                </button>
-                            </div>`;
-                        }).join('')}
-                    </div>
+                <div class="recon-toolbox" data-phase="${phase}">
+                    <div class="recon-toolbox-label">${title}</div>
+                    ${groups.map(g => `
+                        <div class="recon-tool-category">
+                            <div class="recon-tool-category-label">${g.category}</div>
+                            <div class="recon-tools-grid">
+                                ${g.tools.map(id => {
+                                    const m = ReconTools.TOOL_META[id];
+                                    return `
+                                    <div class="recon-tool-item" data-tool="${id}">
+                                        <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}')" title="Run ${m.label}">${m.label}</button>
+                                        <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
+                                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                                        </button>
+                                    </div>`;
+                                }).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
                 </div>
-                <div id="reconConfigPanel" class="nmap-config-panel"></div>
-                <div id="reconConnectivityStatus" class="nmap-connectivity-status"></div>`;
+                <div id="${panelId}" class="nmap-config-panel"></div>
+                <div id="${statusId}" class="nmap-connectivity-status"></div>`;
         }
 
         function getReconTargetContext() {
@@ -672,8 +742,27 @@
                 NmapConfig.saveNmapConfig(config);
                 return;
             }
-            reconConfigs[toolId] = config;
-            ReconTools.saveConfig(toolId, config);
+            const normalized = typeof ReconTools.normalizeConfig === 'function'
+                ? ReconTools.normalizeConfig(toolId, config)
+                : config;
+            reconConfigs[toolId] = normalized;
+            ReconTools.saveConfig(toolId, normalized);
+        }
+
+        function getActiveConfigPanel() {
+            const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
+            if (phase === 'exploit') {
+                return document.getElementById('exploitConfigPanel') || document.getElementById('reconConfigPanel');
+            }
+            return document.getElementById('reconConfigPanel') || document.getElementById('exploitConfigPanel');
+        }
+
+        function getActiveStatusBox() {
+            const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
+            if (phase === 'exploit') {
+                return document.getElementById('exploitConnectivityStatus') || document.getElementById('reconConnectivityStatus');
+            }
+            return document.getElementById('reconConnectivityStatus') || document.getElementById('exploitConnectivityStatus');
         }
 
         function loadReconSectionExpanded(toolId) {
@@ -707,7 +796,7 @@
         }
 
         function toggleReconSection(toolId, sectionId) {
-            const section = document.querySelector(`#reconConfigPanel .nmap-accordion[data-section="${sectionId}"]`);
+            const section = document.querySelector(`#reconConfigPanel .nmap-accordion[data-section="${sectionId}"], #exploitConfigPanel .nmap-accordion[data-section="${sectionId}"]`);
             if (!section) return;
             const willOpen = !section.classList.contains('open');
             section.classList.toggle('open', willOpen);
@@ -748,7 +837,7 @@
         }
 
         function renderGenericReconPanel(toolId) {
-            const panel = document.getElementById('reconConfigPanel');
+            const panel = getActiveConfigPanel();
             const schema = ReconTools.getPanelSchema(toolId);
             if (!panel || !schema) return;
             const { ip, name } = getReconTargetContext();
@@ -828,7 +917,13 @@
         function updateReconConfigField(toolId, key, value) {
             const config = { ...getReconConfig(toolId), [key]: value, preset: 'custom' };
             setReconConfig(toolId, config);
+            // Re-render when mode/OS changes so incompatible fields clear in the UI
+            if (key === 'mode' || key === 'os' || key === 'preset') {
+                renderReconConfigPanel();
+                return;
+            }
             refreshReconPreview(toolId);
+            syncReconConfigForm(toolId);
         }
 
         function refreshReconPreview(toolId) {
@@ -845,15 +940,20 @@
                     ? ReconTools.buildCommand(toolId, config, ip, name)
                     : 'Set a target to preview the command';
             }
-            const badge = document.querySelector('#reconConfigPanel .nmap-valid-badge');
+            const panel = getActiveConfigPanel();
+            const badge = panel?.querySelector('.nmap-valid-badge');
             if (badge) {
                 badge.textContent = result.valid && result.target ? 'Valid' : 'Invalid';
                 badge.className = `nmap-valid-badge ${result.valid && result.target ? 'ok' : 'bad'}`;
             }
-            const previewWrap = document.querySelector('#reconConfigPanel .nmap-command-preview');
+            const previewWrap = panel?.querySelector('.nmap-command-preview');
             if (previewWrap) previewWrap.classList.toggle('invalid', !result.valid);
             const runBtn = document.getElementById('reconRunBtn');
             if (runBtn) runBtn.disabled = !result.valid || !result.target;
+            const warnBox = getActiveStatusBox();
+            if (warnBox && result.warnings?.length) {
+                warnBox.innerHTML = result.warnings.slice(0, 3).map(w => `<span class="nmap-status-info">${w}</span>`).join(' ');
+            }
         }
 
         function copyReconPreview(toolId) {
@@ -863,19 +963,23 @@
         }
 
         function toggleReconConfig(toolId, forceClose = false) {
-            const panel = document.getElementById('reconConfigPanel');
+            // Close any open panels first when switching phases/tools
+            document.querySelectorAll('.nmap-config-panel').forEach(p => p.classList.remove('open'));
+
+            const meta = toolId ? ReconTools.TOOL_META[toolId] : null;
+            const phase = meta?.phase || 'recon';
+            const panel = document.getElementById(phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
+                || getActiveConfigPanel();
             if (!panel) return;
 
             if (forceClose || !toolId) {
                 activeReconTool = null;
-                panel.classList.remove('open');
                 document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
                 return;
             }
 
-            if (activeReconTool === toolId && panel.classList.contains('open')) {
+            if (activeReconTool === toolId) {
                 activeReconTool = null;
-                panel.classList.remove('open');
                 document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
                 return;
             }
@@ -891,7 +995,9 @@
         }
 
         function updateReconConnectivityStatus(toolId) {
-            const box = document.getElementById('reconConnectivityStatus');
+            const meta = ReconTools.TOOL_META[toolId];
+            const box = document.getElementById(meta?.phase === 'exploit' ? 'exploitConnectivityStatus' : 'reconConnectivityStatus')
+                || getActiveStatusBox();
             if (!box) return;
             const { ip, name } = getReconTargetContext();
             const result = ReconTools.validate(toolId, getReconConfig(toolId), ip, name);
@@ -981,7 +1087,7 @@
         }
 
         function renderNmapConfigPanel() {
-            const panel = document.getElementById('reconConfigPanel');
+            const panel = document.getElementById('reconConfigPanel') || getActiveConfigPanel();
             if (!panel) return;
             nmapSectionExpanded = loadNmapSectionExpanded();
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
@@ -1005,6 +1111,8 @@
                     ${nmapAccordionSection('profile', 'Scan Profile', 'Presets', `
                         <select id="nmapPreset" class="nmap-select" onchange="applyNmapPreset(this.value)">
                             <option value="lab-default">Lab Default · -Pn -sV -sC · top 1000</option>
+                            <option value="host-discovery">Host Discovery · -sn (from notes)</option>
+                            <option value="full-syn">Full SYN · -sS -sV -sC -O -p-</option>
                             <option value="quick">Quick Recon · -Pn -sT · top 100</option>
                             <option value="full">Full Audit · -Pn -A · all ports</option>
                             <option value="stealth">Stealth · -Pn -sS · T2</option>
@@ -1470,7 +1578,14 @@
                 });
                 const data = await res.json();
                 if (!data.success) {
-                    alert(data.error);
+                    // Prefer VPN log panel over a giant alert — keep a short notice.
+                    const short = String(data.error || 'VPN connect failed')
+                        .split('\n')
+                        .filter(Boolean)
+                        .slice(0, 3)
+                        .join('\n');
+                    const hint = data.hint ? `\n\n${data.hint}` : '';
+                    alert(short + hint + '\n\nCheck VPN Connection Logs — approve UAC if Windows asks.');
                 }
                 fetchVpnStatus();
             } catch(e) {
