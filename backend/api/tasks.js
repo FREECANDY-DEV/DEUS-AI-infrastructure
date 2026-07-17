@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 
-// Central store for background tasks
+// Central store for running tasks
 // Map: taskId -> { process: ChildProcess, command, cwd, startTime, status, output: string[] }
 global.activeTasks = new Map();
 
@@ -18,6 +18,11 @@ router.get('/', (req, res) => {
 });
 
 function listRunningProcesses(filterChatId = null) {
+    try {
+        const { pruneStaleAgentTools } = require('../utils/cursor-shell-tracker');
+        pruneStaleAgentTools();
+    } catch (_) { /* optional */ }
+
     const chatFilter = filterChatId ? String(filterChatId) : null;
     const tasks = Array.from(global.activeTasks.entries())
         .filter(([, t]) => t.status === 'running')
@@ -61,38 +66,76 @@ function listRunningProcesses(filterChatId = null) {
     return [...agents, ...tasks].sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')));
 }
 
-function killProcessById(id) {
-    if (String(id).startsWith('agent-')) {
-        const toolId = String(id).slice('agent-'.length);
+function resolveAgentToolEntry(rawId) {
+    if (!global.activeToolProcesses) return { toolId: null, child: null };
+    let id = String(rawId || '');
+    if (id.startsWith('agent-')) id = id.slice('agent-'.length);
+    if (global.activeToolProcesses.has(id)) {
+        return { toolId: id, child: global.activeToolProcesses.get(id) };
+    }
+    // Fuzzy match — Cursor call ids sometimes don't match the UI id exactly
+    for (const [k, child] of global.activeToolProcesses.entries()) {
+        if (!k) continue;
+        if (k === id || k.endsWith(id) || id.endsWith(k) || String(k).includes(id) || id.includes(String(k))) {
+            return { toolId: k, child };
+        }
+    }
+    return { toolId: id || null, child: null };
+}
+
+/**
+ * @param {string} id
+ * @param {{ pid?: number|string, command?: string }=} extras
+ */
+function killProcessById(id, extras = {}) {
+    const { forceKillPid, forceKillByCommandNeedles } = require('../utils/force-kill');
+    const { stopTrackedTool, killCommandThoroughly } = require('../utils/cursor-shell-tracker');
+    const fallbackPid = extras.pid != null ? Number(extras.pid) : null;
+    const fallbackCommand = extras.command || '';
+
+    const raw = String(id || '');
+    const looksAgent = raw.startsWith('agent-') || raw.startsWith('tool-') || (global.activeToolProcesses && global.activeToolProcesses.has(raw));
+
+    if (looksAgent || raw.startsWith('agent-')) {
         try {
-            const { stopTrackedTool, killCommandThoroughly } = require('../utils/cursor-shell-tracker');
-            const child = global.activeToolProcesses && global.activeToolProcesses.get(toolId);
-            // Cursor / synthetic tools — thorough kill (Start-Process orphans etc.)
-            if (child && child.__deusSource === 'cursor-agent') {
-                const result = stopTrackedTool(toolId);
-                if (!result.ok) return { ok: false, status: 404, error: result.error };
-                if (result.remaining && result.remaining.length) {
-                    killCommandThoroughly(child.__deusCommand || '', null);
+            const { toolId, child } = resolveAgentToolEntry(raw.startsWith('agent-') ? raw : `agent-${raw}`);
+            if (child && toolId) {
+                if (child.__deusSource === 'cursor-agent') {
+                    const result = stopTrackedTool(toolId);
+                    if (result.remaining && result.remaining.length) {
+                        killCommandThoroughly(child.__deusCommand || fallbackCommand || '', null);
+                    }
+                } else {
+                    const command = child.__deusCommand || fallbackCommand || '';
+                    const pid = child.pid || fallbackPid;
+                    if (pid) forceKillPid(pid);
+                    if (command) killCommandThoroughly(command, pid);
+                    if (global.activeToolProcesses) global.activeToolProcesses.delete(toolId);
+                    broadcastTaskEvent('tool-stopped', { toolCallId: toolId, code: null, signal: 'SIGKILL', killedByUser: true, chatId: child.__deusChatId || null });
+                    broadcastTaskEvent('task-stopped', { id: `agent-${toolId}`, status: 'killed', chatId: child.__deusChatId || null });
+                }
+                // Always also honor explicit PID from UI (tracked pid can be stale)
+                if (fallbackPid) forceKillPid(fallbackPid);
+                if (fallbackCommand) {
+                    forceKillByCommandNeedles(
+                        fallbackCommand.match(/[^\s"'\\/]+\.(?:py|js|mjs|ps1|bat|cmd)\b/gi) || [fallbackCommand.slice(0, 40)]
+                    );
                 }
                 return { ok: true };
             }
-            if (child) {
-                // DEUS-spawned tool child: kill process tree + any matching leftovers
-                const command = child.__deusCommand || '';
-                const pid = child.pid;
-                try {
-                    if (process.platform === 'win32' && pid) {
-                        const { execSync } = require('child_process');
-                        try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch (_) {}
-                    } else if (typeof child.kill === 'function') {
-                        child.kill('SIGKILL');
-                    }
-                } catch (_) {}
-                if (command) killCommandThoroughly(command, pid);
-                if (global.activeToolProcesses) global.activeToolProcesses.delete(toolId);
-                broadcastTaskEvent('tool-stopped', { toolCallId: toolId, code: null, signal: 'SIGKILL', killedByUser: true, chatId: child.__deusChatId || null });
-                broadcastTaskEvent('task-stopped', { id: `agent-${toolId}`, status: 'killed', chatId: child.__deusChatId || null });
-                return { ok: true };
+
+            // Not in map — still kill by PID/command from the UI (fixes the console 404 case)
+            let killed = false;
+            if (fallbackPid) killed = forceKillPid(fallbackPid) || killed;
+            if (fallbackCommand) {
+                const needles = fallbackCommand.match(/[^\s"'\\/]+\.(?:py|js|mjs|ps1|bat|cmd)\b/gi) || [];
+                if (needles.length) forceKillByCommandNeedles(needles);
+                else if (fallbackCommand.length >= 6) forceKillByCommandNeedles([fallbackCommand.slice(0, 48)]);
+                killed = true;
+            }
+            if (killed) {
+                broadcastTaskEvent('task-stopped', { id: raw.startsWith('agent-') ? raw : `agent-${raw}`, status: 'killed', killedByUser: true });
+                return { ok: true, orphan: true };
             }
             return { ok: false, status: 404, error: 'Agent process not found' };
         } catch (e) {
@@ -101,18 +144,15 @@ function killProcessById(id) {
     }
 
     const task = global.activeTasks.get(id);
-    if (!task) return { ok: false, status: 404, error: 'Task not found' };
+    if (!task) {
+        if (fallbackPid && forceKillPid(fallbackPid)) return { ok: true, orphan: true };
+        return { ok: false, status: 404, error: 'Task not found' };
+    }
     try {
-        const command = task.command || '';
-        const pid = task.process && task.process.pid;
-        if (process.platform === 'win32' && pid) {
-            const { execSync } = require('child_process');
-            try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch (_) {}
-        } else if (task.process && !task.process.killed) {
-            try { task.process.kill('SIGKILL'); } catch (_) {}
-        }
+        const command = task.command || fallbackCommand || '';
+        const pid = (task.process && task.process.pid) || fallbackPid;
+        if (pid) forceKillPid(pid);
         try {
-            const { killCommandThoroughly } = require('../utils/cursor-shell-tracker');
             if (command) killCommandThoroughly(command, pid);
         } catch (_) {}
         task.status = 'killed';
@@ -124,10 +164,48 @@ function killProcessById(id) {
     }
 }
 
+function killAllForChat(chatId = null, { forceAll = false } = {}) {
+    const chatFilter = chatId && !forceAll ? String(chatId) : null;
+    const results = [];
+
+    if (global.activeToolProcesses) {
+        const { stopTrackedTool, killCommandThoroughly } = require('../utils/cursor-shell-tracker');
+        for (const [toolId, child] of [...global.activeToolProcesses.entries()]) {
+            const childChat = child?.__deusChatId != null ? String(child.__deusChatId) : '';
+            // Important: orphans (empty chatId) used to be skipped and survived Stop
+            if (chatFilter && childChat && childChat !== chatFilter) continue;
+            try {
+                if (child && child.__deusSource === 'cursor-agent') {
+                    results.push({ id: `agent-${toolId}`, ...stopTrackedTool(toolId) });
+                } else {
+                    results.push({ id: `agent-${toolId}`, ...killProcessById(`agent-${toolId}`, { pid: child?.pid, command: child?.__deusCommand }) });
+                }
+                if (child?.__deusCommand) killCommandThoroughly(child.__deusCommand, child.pid);
+                if (child?.pid) {
+                    const { forceKillPid } = require('../utils/force-kill');
+                    forceKillPid(child.pid);
+                }
+            } catch (e) {
+                results.push({ id: `agent-${toolId}`, ok: false, error: e.message });
+            }
+        }
+    }
+
+    for (const [id, task] of global.activeTasks.entries()) {
+        if (task.status !== 'running') continue;
+        const taskChat = task.chatId != null ? String(task.chatId) : '';
+        if (chatFilter && taskChat && taskChat !== chatFilter) continue;
+        results.push({ id, ...killProcessById(id, { pid: task.process?.pid, command: task.command }) });
+    }
+
+    return results;
+}
+
 router.post('/kill-all', (req, res) => {
     const chatId = (req.query && req.query.chatId) || (req.body && req.body.chatId) || null;
-    const procs = listRunningProcesses(chatId).filter(p => p.status === 'running');
-    const results = procs.map(p => ({ id: p.id, ...killProcessById(p.id) }));
+    const forceAll = String(req.query?.forceAll || req.body?.forceAll || '') === '1' || req.body?.forceAll === true;
+    const results = killAllForChat(chatId, { forceAll: forceAll || !chatId });
+    console.log('[tasks] kill-all', { chatId, forceAll, killed: results.filter(r => r.ok).length, results });
     res.json({ success: true, killed: results.filter(r => r.ok).length, results });
 });
 
@@ -143,9 +221,14 @@ router.get('/:id/output', (req, res) => {
 });
 
 router.post('/:id/kill', (req, res) => {
-    const result = killProcessById(req.params.id);
+    const extras = {
+        pid: req.body?.pid,
+        command: req.body?.command,
+    };
+    console.log('[tasks] kill', req.params.id, extras, 'tracked=', global.activeToolProcesses ? [...global.activeToolProcesses.keys()] : []);
+    const result = killProcessById(req.params.id, extras);
     if (!result.ok) return res.status(result.status || 500).json({ error: result.error });
-    res.json({ success: true, message: 'Process stopped' });
+    res.json({ success: true, message: 'Process stopped', ...result });
 });
 
 const { getWorkspaceRoot } = require('../utils');
@@ -222,7 +305,7 @@ router.delete('/:id', (req, res) => {
     res.json({ success: true, message: 'Process stopped' });
 });
 
-// We need a helper to start a background task from the AI
+// Helper to start a running task from the AI
 const spawnBackgroundTask = (command, cwd, tempFileToClean = null, shellType = null, source = 'background', chatId = null) => {
     const { spawnShellCommand } = require('../shell');
     const taskId = 'task-' + Math.random().toString(36).substr(2, 6);
@@ -296,3 +379,4 @@ module.exports.router = router;
 module.exports.spawnBackgroundTask = spawnBackgroundTask;
 module.exports.listRunningProcesses = listRunningProcesses;
 module.exports.killProcessById = killProcessById;
+module.exports.killAllForChat = killAllForChat;

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { DiffEditor } from '@monaco-editor/react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import Editor from '@monaco-editor/react';
 import { X, Save } from 'lucide-react';
 
 const Typewriter = ({ text }) => {
@@ -171,27 +171,36 @@ const MatrixPlaceholder = () => {
   );
 };
 
-const detachDiffEditor = (diffEditor) => {
-  if (!diffEditor) return;
-  try {
-    diffEditor.setModel(null);
-  } catch {
-    // DiffEditor may already be mid-dispose.
-  }
+
+/** Stable Editor options — never recreate (avoids updateOptions mid-layout crashes). */
+const STABLE_EDITOR_OPTIONS = {
+  minimap: { enabled: true },
+  fontSize: 14,
+  fontFamily: 'JetBrains Mono, monospace',
+  wordWrap: 'on',
+  padding: { top: 16 },
+  scrollBeyondLastLine: false,
+  automaticLayout: true,
+  renderLineHighlight: 'all',
 };
 
-const disposeFileModels = (monaco, filePath) => {
-  if (!monaco || !filePath) return;
-  const originalUri = monaco.Uri.parse(`${filePath}#original`);
-  const modifiedUri = monaco.Uri.parse(`${filePath}#modified`);
-  monaco.editor.getModel(originalUri)?.dispose();
-  monaco.editor.getModel(modifiedUri)?.dispose();
+const getLanguageFromName = (filename) => {
+  if (!filename) return 'plaintext';
+  if (filename.endsWith('.js') || filename.endsWith('.jsx')) return 'javascript';
+  if (filename.endsWith('.ts') || filename.endsWith('.tsx')) return 'typescript';
+  if (filename.endsWith('.py')) return 'python';
+  if (filename.endsWith('.css')) return 'css';
+  if (filename.endsWith('.html') || filename.endsWith('.htm')) return 'html';
+  if (filename.endsWith('.json')) return 'json';
+  if (filename.endsWith('.md')) return 'markdown';
+  if (filename.endsWith('.sh') || filename.endsWith('.ps1')) return 'shell';
+  return 'plaintext';
 };
 
 const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentChatId }) => {
   const [fileStates, setFileStates] = useState({});
   const [isSaving, setIsSaving] = useState(false);
-  const diffEditorRef = useRef(null);
+  const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const changeListenerRef = useRef(null);
   const activeFilePathRef = useRef(null);
@@ -199,6 +208,9 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
   const fileStatesRef = useRef(fileStates);
   const previewRafRef = useRef(null);
   const pendingPreviewUpdatesRef = useRef(new Map());
+  /** Buffer preview payload until the Editor is mounted / file is active */
+  const pendingStreamRef = useRef(null);
+  const newFileDecorationsRef = useRef(null);
   fileStatesRef.current = fileStates;
 
   const getActiveState = () => {
@@ -210,7 +222,8 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
       isModified: false,
       isLargeFile: false,
       largeFileMessage: '',
-      isPendingPreview: false
+      isPendingPreview: false,
+      isNewFile: false,
     };
   };
 
@@ -225,7 +238,8 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         isModified: false,
         isLargeFile: false,
         largeFileMessage: '',
-        isPendingPreview: false
+        isPendingPreview: false,
+        isNewFile: false,
       };
       const hasChange = Object.entries(updates).some(([key, value]) => current[key] !== value);
       if (!hasChange) return prev;
@@ -239,32 +253,68 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
     });
   };
 
+  const isMissingFileError = (msg) => typeof msg === 'string' && (msg.includes('ENOENT') || msg.includes('no such file'));
+
   const fetchOriginalFromDisk = useCallback(async (path) => {
     try {
+      const existing = fileStatesRef.current[path];
+      // Brand-new pending files must stay original='' (all green) — never pull disk baseline
+      if (existing?.isNewFile) {
+        updateFileState(path, { originalContent: '', isNewFile: true });
+        return;
+      }
+      // Never clobber an active pending preview
+      if (existing?.isPendingPreview && existing?.content) {
+        return;
+      }
       const res = await fetch(`http://localhost:3001/api/files/read?path=${encodeURIComponent(path)}`, {
         headers: { 'x-chat-id': currentChatId || '' }
       });
       if (res.status === 404) {
-        updateFileState(path, { originalContent: '', isPendingPreview: true });
+        updateFileState(path, {
+          originalContent: '',
+          isPendingPreview: existing?.isPendingPreview || false,
+          isNewFile: !!existing?.isPendingPreview,
+        });
         return;
       }
       const data = await res.json();
       if (!res.ok || data.error) {
         if (isMissingFileError(data.error)) {
-          updateFileState(path, { originalContent: '', isPendingPreview: true });
+          updateFileState(path, {
+            originalContent: '',
+            isPendingPreview: existing?.isPendingPreview || false,
+            isNewFile: !!existing?.isPendingPreview,
+          });
         }
+        return;
+      }
+      if (data.existed === false || data.pending && data.existed === false) {
+        updateFileState(path, {
+          originalContent: '',
+          isNewFile: true,
+          isPendingPreview: true,
+          content: data.content ?? existing?.content ?? '',
+        });
+        return;
+      }
+      // Pending edit: baseline is originalContent from API, not the proposed file body
+      if (existing?.isPendingPreview || data.pending) {
+        updateFileState(path, {
+          originalContent: data.originalContent != null ? String(data.originalContent) : (data.content || ''),
+          isNewFile: false,
+        });
         return;
       }
       updateFileState(path, {
         originalContent: data.content || data.preview || '',
-        isPendingPreview: false
+        isPendingPreview: false,
+        isNewFile: false,
       });
     } catch {
       // Ignore transient read failures during preview streaming.
     }
   }, [currentChatId]);
-
-  const isMissingFileError = (msg) => typeof msg === 'string' && (msg.includes('ENOENT') || msg.includes('no such file'));
 
   const releaseModelChangeSuppression = useCallback(() => {
     requestAnimationFrame(() => {
@@ -272,56 +322,68 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
     });
   }, []);
 
-  const applyStreamingContentToEditor = useCallback((path, streamContent) => {
-    if (path !== activeFilePathRef.current || !diffEditorRef.current) return;
-    const modified = diffEditorRef.current.getModifiedEditor?.();
-    const model = modified?.getModel();
-    if (!model || model.getValue() === streamContent) return;
-    suppressModelChangeRef.current = true;
-    model.setValue(streamContent);
-    releaseModelChangeSuppression();
-  }, [releaseModelChangeSuppression]);
+  const flushPendingStream = useCallback(() => {
+    const pending = pendingStreamRef.current;
+    if (!pending?.path) return;
+    const { path, content, originalContent } = pending;
+    const st = fileStatesRef.current[path] || {};
+    const orig = st.isNewFile
+      ? ''
+      : (originalContent != null ? String(originalContent) : (st.originalContent ?? ''));
+    updateFileState(path, {
+      content: content ?? '',
+      originalContent: orig,
+      isDiffMode: true,
+      isPendingPreview: true,
+      isModified: false,
+    });
+    pendingStreamRef.current = null;
+  }, []);
 
-  const schedulePreviewStateUpdate = useCallback((path, streamContent) => {
-    pendingPreviewUpdatesRef.current.set(path, streamContent);
+
+  const schedulePreviewStateUpdate = useCallback((path, streamContent, originalContent) => {
+    pendingPreviewUpdatesRef.current.set(path, { content: streamContent, originalContent });
     if (previewRafRef.current !== null) return;
     previewRafRef.current = requestAnimationFrame(() => {
       previewRafRef.current = null;
       const updates = pendingPreviewUpdatesRef.current;
       pendingPreviewUpdatesRef.current = new Map();
-      updates.forEach((content, updatePath) => {
+      updates.forEach((payload, updatePath) => {
+        const st = fileStatesRef.current[updatePath] || {};
+        const orig = st.isNewFile ? '' : payload.originalContent;
         updateFileState(updatePath, {
-          content,
+          content: payload.content ?? '',
+          ...(orig != null ? { originalContent: String(orig) } : {}),
           isDiffMode: true,
-          isPendingPreview: true
+          isPendingPreview: true,
+          ...(st.isNewFile ? { isNewFile: true, originalContent: '' } : {}),
         });
       });
     });
-  }, []);
+  }, [flushPendingStream]);
 
   const acceptPreviewForPath = useCallback(async (path) => {
     if (!path) return;
 
-    if (path === activeFilePathRef.current) {
-      suppressModelChangeRef.current = true;
-    }
+    const finishLocal = (fileContent) => {
+      updateFileState(path, {
+        content: fileContent,
+        originalContent: fileContent,
+        isDiffMode: false,
+        isModified: false,
+        isPendingPreview: false,
+        isNewFile: false,
+      });
+    };
 
     try {
       const res = await fetch(`http://localhost:3001/api/files/read?path=${encodeURIComponent(path)}`, {
         headers: { 'x-chat-id': currentChatId || '' }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) {
         const existing = fileStatesRef.current[path];
-        if (existing) {
-          updateFileState(path, {
-            isDiffMode: false,
-            isPendingPreview: false,
-            isModified: false,
-            originalContent: existing.content
-          });
-        }
-        if (path === activeFilePathRef.current) releaseModelChangeSuppression();
+        finishLocal(existing?.content ?? '');
         return;
       }
 
@@ -332,51 +394,54 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         isDiffMode: false,
         isModified: false,
         isPendingPreview: false,
+        isNewFile: false,
         isLargeFile: !!data.truncated,
         largeFileMessage: data.message || (data.truncated ? `File preview truncated at ${Math.round((data.size || 0) / 1024)} KB.` : '')
       });
-      if (path === activeFilePathRef.current) releaseModelChangeSuppression();
+      
     } catch {
       const existing = fileStatesRef.current[path];
-      if (existing) {
-        updateFileState(path, {
-          isDiffMode: false,
-          isPendingPreview: false,
-          isModified: false,
-          originalContent: existing.content
-        });
-      }
-      if (path === activeFilePathRef.current) releaseModelChangeSuppression();
+      finishLocal(existing?.content ?? '');
     }
-  }, [currentChatId, releaseModelChangeSuppression]);
+  }, [currentChatId]);
 
   const loadFile = (force = false) => {
     if (activeFile) {
-      const existing = fileStatesRef.current[activeFile.path];
+      const path = activeFile.path;
+      const existing = fileStatesRef.current[path];
       if (!force && existing && (existing.isPendingPreview || existing.isDiffMode || existing.originalContent !== '')) {
+        // Still try to push buffered preview into Monaco
+        flushPendingStream();
         return;
       }
 
-      fetch(`http://localhost:3001/api/files/read?path=${encodeURIComponent(activeFile.path)}`, {
+      fetch(`http://localhost:3001/api/files/read?path=${encodeURIComponent(path)}`, {
         headers: { 'x-chat-id': currentChatId || '' }
       })
         .then(async res => {
             const data = await res.json();
+            // Race: a pending preview may have arrived while this fetch was in-flight
+            const now = fileStatesRef.current[path];
+            if (now?.isPendingPreview || now?.isDiffMode) {
+              flushPendingStream();
+              return;
+            }
             if (!res.ok || data.error) {
                 if (isMissingFileError(data.error)) {
-                    updateFileState(activeFile.path, {
-                        content: existing?.content || '',
-                        originalContent: '',
-                        isDiffMode: !!(existing?.content),
-                        isPendingPreview: true,
+                    updateFileState(path, {
+                        content: now?.content || existing?.content || '',
+                        originalContent: now?.originalContent ?? '',
+                        isDiffMode: !!(now?.content || existing?.content),
+                        isPendingPreview: !!(now?.content || existing?.content),
                         isLargeFile: false,
                         largeFileMessage: '',
                         isModified: false
                     });
+                    flushPendingStream();
                     return;
                 }
                 console.error(data.error);
-                updateFileState(activeFile.path, {
+                updateFileState(path, {
                     content: 'Unable to open file: ' + data.error,
                     isLargeFile: false,
                     largeFileMessage: '',
@@ -387,7 +452,33 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
             }
 
             const fileContent = data.content || data.preview || '';
-            updateFileState(activeFile.path, {
+
+            // Staged create/edit — render in IDE without the file living on disk yet
+            if (data.pending) {
+                const isNewFile = data.existed === false;
+                const original = isNewFile
+                  ? ''
+                  : (data.originalContent != null ? String(data.originalContent) : '');
+                updateFileState(path, {
+                    content: fileContent,
+                    originalContent: original,
+                    isDiffMode: true,
+                    isPendingPreview: true,
+                    isNewFile,
+                    isModified: false,
+                    isLargeFile: false,
+                    largeFileMessage: '',
+                });
+                pendingStreamRef.current = {
+                    path,
+                    content: fileContent,
+                    originalContent: original,
+                };
+                flushPendingStream();
+                return;
+            }
+
+            updateFileState(path, {
                 content: fileContent,
                 originalContent: fileContent,
                 isDiffMode: false,
@@ -416,25 +507,51 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         }
     };
     const handlePreviewStreaming = (e) => {
-        const { path, content: streamContent } = e.detail;
-        const existing = fileStatesRef.current[path] || {
-            content: '',
-            originalContent: '',
-            isDiffMode: false,
-            isModified: false,
-            isLargeFile: false,
-            largeFileMessage: '',
-            isPendingPreview: false
-        };
+        const {
+          path,
+          content: streamContent,
+          originalContent: providedOriginal,
+          focus,
+          existed,
+          isNewFile: detailIsNew,
+        } = e.detail || {};
+        if (!path) return;
+        const existing = fileStatesRef.current[path] || {};
+        const isNewFile = detailIsNew === true
+          || existed === false
+          || (!!existing.isNewFile && existed !== true);
+        const nextContent = streamContent ?? '';
+        // New files: empty baseline so the whole buffer can paint green
+        const nextOriginal = isNewFile
+          ? ''
+          : (providedOriginal != null ? String(providedOriginal) : (existing.originalContent ?? ''));
 
-        if (existing.content === streamContent && existing.isDiffMode && existing.isPendingPreview) {
-            return;
+        updateFileState(path, {
+          content: nextContent,
+          originalContent: nextOriginal,
+          isDiffMode: true,
+          isPendingPreview: true,
+          isModified: false,
+          isNewFile,
+        });
+
+        // Background tabs: store state only — don't thrash Monaco when many files arrive
+        if (path !== activeFilePathRef.current && focus === false) {
+          return;
         }
 
-        applyStreamingContentToEditor(path, streamContent);
-        schedulePreviewStateUpdate(path, streamContent);
+        pendingStreamRef.current = {
+          path,
+          content: nextContent,
+          originalContent: nextOriginal,
+        };
 
-        if (existing.originalContent === undefined || existing.originalContent === '') {
+        schedulePreviewStateUpdate(path, nextContent, nextOriginal);
+        // React `value` owns content — flush only clears the buffer after state is applied
+        flushPendingStream();
+
+        // Never fetch disk original for brand-new files (would introduce red "deleted" empty line)
+        if (!isNewFile && providedOriginal == null && (existing.originalContent === undefined || existing.originalContent === '')) {
             fetchOriginalFromDisk(path);
         }
     };
@@ -454,9 +571,9 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
           isPathAffectedByDeletion(filePath, path, isDirectory)
         );
 
-        if (affectedPaths.includes(activeFilePathRef.current)) {
-          detachDiffEditor(diffEditorRef.current);
-          diffEditorRef.current = null;
+        const activeHit = affectedPaths.includes(activeFilePathRef.current);
+        if (activeHit) {
+          suppressModelChangeRef.current = true;
         }
 
         setFileStates(prev => {
@@ -469,11 +586,7 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
             return next;
         });
 
-        if (monacoRef.current) {
-          requestAnimationFrame(() => {
-            affectedPaths.forEach((filePath) => disposeFileModels(monacoRef.current, filePath));
-          });
-        }
+        if (activeHit) releaseModelChangeSuppression();
     };
 
     const handleAcceptPreview = (e) => {
@@ -482,27 +595,44 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         acceptPreviewForPath(path);
     };
 
+    const handleRequestEditorContent = (e) => {
+        const path = e.detail?.path;
+        if (!path) return;
+        let content = null;
+        if (path === activeFilePathRef.current && editorRef.current) {
+            try {
+                content = editorRef.current.getValue?.() ?? null;
+            } catch (_) {
+                content = null;
+            }
+        }
+        if (content == null) {
+            content = fileStatesRef.current[path]?.content ?? null;
+        }
+        window.dispatchEvent(new CustomEvent('editor-content-response', {
+            detail: { path, content },
+        }));
+    };
+
     window.addEventListener('workspace-changed', handleWorkspaceChanged);
     window.addEventListener('preview-streaming-file-normalized', handlePreviewStreaming);
     window.addEventListener('discard-preview-file', handleDiscardPreview);
     window.addEventListener('accept-preview-file-normalized', handleAcceptPreview);
+    window.addEventListener('request-editor-content', handleRequestEditorContent);
     return () => {
         window.removeEventListener('workspace-changed', handleWorkspaceChanged);
         window.removeEventListener('preview-streaming-file-normalized', handlePreviewStreaming);
         window.removeEventListener('discard-preview-file', handleDiscardPreview);
         window.removeEventListener('accept-preview-file-normalized', handleAcceptPreview);
+        window.removeEventListener('request-editor-content', handleRequestEditorContent);
     };
-  }, [activeFile?.path, currentChatId, fetchOriginalFromDisk, acceptPreviewForPath, applyStreamingContentToEditor, schedulePreviewStateUpdate]);
+  }, [activeFile?.path, currentChatId, fetchOriginalFromDisk, acceptPreviewForPath, schedulePreviewStateUpdate, flushPendingStream, releaseModelChangeSuppression]);
 
   useEffect(() => {
-    const previousPath = activeFilePathRef.current;
     activeFilePathRef.current = activeFile?.path ?? null;
+    requestAnimationFrame(() => flushPendingStream());
+  }, [activeFile?.path, flushPendingStream]);
 
-    return () => {
-      if (!previousPath || !monacoRef.current) return;
-      requestAnimationFrame(() => disposeFileModels(monacoRef.current, previousPath));
-    };
-  }, [activeFile?.path]);
 
   const handleEditorChange = useCallback((value) => {
     const path = activeFilePathRef.current;
@@ -528,53 +658,104 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
 
   const handleEditorDidMount = (editor, monaco) => {
     monacoRef.current = monaco;
-    diffEditorRef.current = editor;
+    editorRef.current = editor;
 
-    changeListenerRef.current?.dispose();
-    const modifiedEditor = editor.getModifiedEditor();
-    changeListenerRef.current = modifiedEditor.onDidChangeModelContent(() => {
-      handleEditorChange(modifiedEditor.getValue());
+    try {
+      monaco.editor.defineTheme('deus-diff-dark', {
+        base: 'vs-dark',
+        inherit: true,
+        rules: [],
+        colors: {
+          'editor.lineHighlightBackground': '#22c55e22',
+        },
+      });
+      monaco.editor.setTheme('deus-diff-dark');
+    } catch (_) { /* theme may already exist */ }
+
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      saveFileRef.current();
     });
 
-    modifiedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-        saveFileRef.current();
-    });
+    requestAnimationFrame(() => flushPendingStream());
   };
-
-  useEffect(() => {
-    if (!activeFile || !activeState.isDiffMode || !diffEditorRef.current) return;
-    const modified = diffEditorRef.current.getModifiedEditor?.();
-    if (modified) {
-      const lineCount = modified.getModel()?.getLineCount() || 1;
-      modified.revealLine(lineCount);
-    }
-  }, [activeFile?.path, activeState.content, activeState.isDiffMode]);
 
   useEffect(() => {
     return () => {
       changeListenerRef.current?.dispose();
       changeListenerRef.current = null;
-      detachDiffEditor(diffEditorRef.current);
-      diffEditorRef.current = null;
+      editorRef.current = null;
     };
   }, []);
+
+  // Green whole-file tint for brand-new pending files (Editor, not DiffEditor — no view-zone crashes)
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco) return;
+    const model = editor.getModel?.();
+    if (!model || model.isDisposed?.()) return;
+
+    if (!newFileDecorationsRef.current) {
+      newFileDecorationsRef.current = editor.createDecorationsCollection?.() || null;
+    }
+    const collection = newFileDecorationsRef.current;
+    if (!collection) return;
+
+    if (!activeState.isNewFile) {
+      try { collection.clear?.(); } catch { /* ignore */ }
+      return;
+    }
+
+    try {
+      const lineCount = model.getLineCount();
+      if (!Number.isFinite(lineCount) || lineCount < 1) return;
+      const endCol = model.getLineMaxColumn(lineCount) || 1;
+      collection.set([{
+        range: new monaco.Range(1, 1, lineCount, endCol),
+        options: {
+          isWholeLine: true,
+          className: 'deus-new-file-line',
+          marginClassName: 'deus-new-file-margin',
+        },
+      }]);
+    } catch {
+      /* ignore layout races */
+    }
+  }, [activeFile?.path, activeState.content, activeState.isNewFile]);
 
   const saveFileRef = useRef(async () => {});
 
   const saveFile = async () => {
-    if (!activeFile || activeState.isLargeFile || !diffEditorRef.current) return;
+    if (!activeFile || activeState.isLargeFile || !editorRef.current) return;
     setIsSaving(true);
     try {
-      const value = diffEditorRef.current.getModifiedEditor().getValue();
-      await fetch('http://localhost:3001/api/files/write', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-chat-id': currentChatId || '' },
-        body: JSON.stringify({ path: activeFile.path, content: value })
-      });
-      updateFileState(activeFile.path, {
+      const value = editorRef.current.getValue?.() ?? activeState.content ?? '';
+      const isPending = !!activeState.isPendingPreview;
+
+      if (isPending) {
+        window.dispatchEvent(new CustomEvent('sync-pending-file-content', {
+          detail: { path: activeFile.path, content: value },
+        }));
+        updateFileState(activeFile.path, {
+          content: value,
+          originalContent: value,
+          isDiffMode: true,
+          isPendingPreview: true,
           isModified: false,
-          originalContent: value
-      });
+        });
+      } else {
+        await fetch('http://localhost:3001/api/files/write', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-chat-id': currentChatId || '' },
+          body: JSON.stringify({ path: activeFile.path, content: value })
+        });
+        updateFileState(activeFile.path, {
+            isModified: false,
+            originalContent: value,
+            content: value,
+            isDiffMode: false,
+        });
+      }
     } catch(e) {
       console.error(e);
     }
@@ -582,46 +763,17 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
   };
   saveFileRef.current = saveFile;
 
-  const getLanguage = (filename) => {
-    if (!filename) return 'javascript';
-    if (filename.endsWith('.js') || filename.endsWith('.jsx')) return 'javascript';
-    if (filename.endsWith('.ts') || filename.endsWith('.tsx')) return 'typescript';
-    if (filename.endsWith('.css')) return 'css';
-    if (filename.endsWith('.html')) return 'html';
-    if (filename.endsWith('.json')) return 'json';
-    if (filename.endsWith('.md')) return 'markdown';
-    return 'plaintext';
-  };
-
   const exitDiffMode = (updates) => {
     if (!activeFile) return;
-    suppressModelChangeRef.current = true;
     updateFileState(activeFile.path, updates);
-    releaseModelChangeSuppression();
   };
-
-  const editorOptions = useMemo(() => ({
-    renderSideBySide: false,
-    renderIndicators: activeState.isDiffMode,
-    renderOverviewRuler: activeState.isDiffMode,
-    diffWordWrap: 'on',
-    ignoreTrimWhitespace: false,
-    readOnly: false,
-    originalEditable: false,
-    minimap: { enabled: true },
-    fontSize: 14,
-    fontFamily: 'JetBrains Mono, monospace',
-    wordWrap: 'on',
-    padding: { top: 16 },
-    scrollBeyondLastLine: false,
-  }), [activeState.isDiffMode]);
 
   if (!activeFile) {
     return <MatrixPlaceholder />;
   }
 
-  const diffOriginal = activeState.isDiffMode ? activeState.originalContent : activeState.content;
-  const modelBasePath = activeFile.path;
+  const isNewFile = !!activeState.isNewFile;
+  const isEditPending = !!activeState.isPendingPreview && !isNewFile;
 
   return (
     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
@@ -645,8 +797,17 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
                 color: activeFile.path === file.path ? 'var(--text-primary)' : 'var(--text-secondary)'
               }}
             >
-              <span style={{ fontSize: '14px', whiteSpace: 'nowrap' }}>
-                {file.name} {isFileModified ? '•' : ''}
+              <span style={{
+                fontSize: '14px',
+                whiteSpace: 'nowrap',
+                color: fileState.isNewFile || (file.pending && file.pendingKind === 'create')
+                  ? '#4ade80'
+                  : (fileState.isPendingPreview || file.pending)
+                    ? '#f87171'
+                    : undefined,
+                fontWeight: (file.pending || fileState.isPendingPreview) ? 650 : undefined,
+              }}>
+                {file.name}{(file.pending || fileState.isPendingPreview) ? ' •' : (isFileModified ? ' •' : '')}
               </span>
               <button 
                 onClick={(e) => { e.stopPropagation(); onCloseFile(file.path); }}
@@ -664,7 +825,7 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 12px', borderBottom: '1px solid var(--border-color)', minHeight: '36px' }}>
         <span style={{ fontSize: '12px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {activeFile.path} {activeState.isModified ? '• (modified)' : ''}
-          {activeState.isPendingPreview ? ' • preview' : ''}
+          {activeState.isPendingPreview ? ' • pending — preview only (not on disk until Approve)' : ''}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {activeState.isDiffMode && (
@@ -758,20 +919,36 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         </div>
       )}
       {!activeState.isLargeFile && (
-        <div style={{ flex: 1, position: 'relative' }}>
-          <DiffEditor
-            key="workspace-diff-editor"
+        <div
+          className={isNewFile ? 'deus-diff-new-file' : (isEditPending ? 'deus-diff-edit-file' : undefined)}
+          style={{
+            flex: 1,
+            position: 'relative',
+            background: isNewFile
+              ? 'rgba(34, 197, 94, 0.08)'
+              : (isEditPending ? 'rgba(248, 113, 113, 0.06)' : undefined),
+          }}
+        >
+          <style>{`
+            .deus-diff-new-file .deus-new-file-line {
+              background: rgba(34, 197, 94, 0.28) !important;
+            }
+            .deus-diff-new-file .deus-new-file-margin {
+              background: rgba(34, 197, 94, 0.45) !important;
+              border-left: 3px solid #22c55e;
+            }
+            .deus-diff-edit-file .monaco-editor .margin {
+              border-left: 3px solid #f87171;
+            }
+          `}</style>
+          <Editor
             height="100%"
-            language={getLanguage(activeFile.name)}
-            theme="vs-dark"
-            original={diffOriginal}
-            modified={activeState.content}
-            originalModelPath={`${modelBasePath}#original`}
-            modifiedModelPath={`${modelBasePath}#modified`}
-            keepCurrentOriginalModel
-            keepCurrentModifiedModel
+            language={getLanguageFromName(activeFile.name)}
+            theme="deus-diff-dark"
+            value={activeState.content ?? ''}
             onMount={handleEditorDidMount}
-            options={editorOptions}
+            onChange={(value) => handleEditorChange(value ?? '')}
+            options={STABLE_EDITOR_OPTIONS}
           />
         </div>
       )}

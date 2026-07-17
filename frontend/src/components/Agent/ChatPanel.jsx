@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
-import ChatProcessManager from './ChatProcessManager';
+import RunningTasks from './RunningTasks';
 import PendingFileWriteCard from './PendingFileWriteCard';
+import PendingCommandCard from './PendingCommandCard';
 
 const TERMINAL_SHELL_STORAGE_KEY = 'deus_terminal_shell';
 
@@ -21,13 +22,16 @@ const getTerminalShellLabel = (shellId) =>
 
 const MAX_PREVIEW_STREAM_BYTES = 256 * 1024; // 256 KB
 
-const FILE_WRITE_TOOLS = ['write_file', 'write_to_file', 'multi_replace_file_content', 'replace_file_content', 'write'];
+const FILE_WRITE_TOOLS = [
+    'write_file', 'write_to_file', 'multi_replace_file_content', 'replace_file_content',
+    'write', 'edit', 'delete', 'strreplace', 'apply_patch', 'applypatch',
+];
 
 /** System actions that always require user approval before running */
 const SYSTEM_RUN_TOOLS = [
     'run_terminal_command', 'run_command', 'shell',
     'create_folder', 'delete_file', 'move_file',
-    'manage_background_tasks', 'manage_task',
+    'manage_running_tasks', 'manage_background_tasks', 'manage_task',
 ];
 
 const getFileToolPath = (tool) => {
@@ -36,10 +40,149 @@ const getFileToolPath = (tool) => {
         const args = typeof tool.function.arguments === 'string'
             ? JSON.parse(tool.function.arguments || '{}')
             : (tool.function.arguments || {});
-        return args.path || args.TargetFile || null;
+        return args.path || args.TargetFile || args.file || null;
     } catch (e) {
         return null;
     }
+};
+
+const getMsgToolCalls = (msg) => msg?.toolCalls || msg?.tool_calls || [];
+
+const nowIso = () => new Date().toISOString();
+
+const formatMsgTime = (iso) => {
+    if (!iso) return '';
+    try {
+        return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+        return '';
+    }
+};
+
+const formatDurationMs = (ms) => {
+    if (ms == null || Number.isNaN(ms) || ms < 0) return '';
+    const s = ms / 1000;
+    if (s < 60) return `${s.toFixed(1)}s`;
+    const m = Math.floor(s / 60);
+    const rem = Math.round(s % 60);
+    return `${m}m ${rem}s`;
+};
+
+const getToolDurationLabel = (tool, timings = {}, now = Date.now()) => {
+    if (tool?.durationMs != null) return formatDurationMs(tool.durationMs);
+    const t = timings[tool?.id] || timings[tool?.pendingWriteId];
+    if (!t?.startedAt) return '';
+    // Prefer frozen end; never keep counting while waiting for user Approve
+    const end = t.endedAt != null ? t.endedAt : now;
+    return formatDurationMs(end - t.startedAt);
+};
+
+/** Freeze AI-work timer when a tool is proposed and waiting for Approve (not while executing). */
+const freezeToolTimingIfAwaitingApproval = (toolCalls, markToolTiming, toolTimingsRef) => {
+    (toolCalls || []).forEach((t) => {
+        const tid = t?.id || t?.pendingWriteId;
+        if (!tid) return;
+        if (t.userAction || t.result !== undefined) return;
+        const st = String(t.status || '').toLowerCase();
+        if (st === 'running') return;
+        const timing = toolTimingsRef?.current?.[String(tid)];
+        const startedAt = timing?.startedAt || Date.now();
+        const endedAt = timing?.endedAt || Date.now();
+        if (t.durationMs == null) t.durationMs = Math.max(0, endedAt - startedAt);
+        markToolTiming(tid, 'end');
+    });
+};
+
+/** Short action label for chat/terminal chrome (never the raw command). */
+const getToolActionTitle = (funcName, args = {}, { pending = false, rejected = false, isBackground = false } = {}) => {
+    const name = funcName || 'tool';
+    if (rejected) {
+        if (['run_terminal_command', 'run_command', 'shell', 'Bash', 'Shell', 'bash'].includes(name)) return 'Command rejected';
+        if (name === 'create_folder') return 'Folder create rejected';
+        if (name === 'delete_file' || name === 'delete') return 'Delete rejected';
+        if (name === 'move_file') return 'Move rejected';
+        if (name === 'list_files') return 'List rejected';
+        return 'Action rejected';
+    }
+    if (['run_terminal_command', 'run_command', 'shell', 'Bash', 'Shell', 'bash'].includes(name)) {
+        if (isBackground) return pending ? 'Start running task' : 'Running task';
+        return pending ? 'Approve command' : 'Ran command';
+    }
+    if (name === 'create_folder') return pending ? 'Create folder' : 'Created folder';
+    if (name === 'delete_file' || name === 'delete') return pending ? 'Delete file' : 'Deleted file';
+    if (name === 'move_file') return pending ? 'Move file' : 'Moved file';
+    if (name === 'list_files') return pending ? 'List files' : 'Listed files';
+    if (name === 'manage_running_tasks' || name === 'manage_background_tasks' || name === 'manage_task') {
+        return pending ? 'Manage running tasks' : 'Managed running tasks';
+    }
+    if (FILE_WRITE_TOOLS.includes(name)) {
+        const path = args.path || args.TargetFile || '';
+        const base = String(path).split(/[/\\]/).pop() || 'file';
+        if (name === 'delete') return pending ? `Will delete file: ${base}` : `Deleted file: ${base}`;
+        return pending ? (args && (args.content != null || args.fileText != null) ? `Will edit file: ${base}` : `Will edit file: ${base}`) : `Saved file: ${base}`;
+    }
+    return pending ? `Approve: ${name}` : `Used: ${name}`;
+};
+
+/** Merge a streamed/WS tool into the list while preserving AI order. */
+const upsertToolCall = (toolCalls, incoming) => {
+    const list = Array.isArray(toolCalls) ? [...toolCalls] : [];
+    if (!incoming) return list;
+
+    const id = String(incoming.id || incoming.call_id || incoming.callId || '');
+    const name = incoming.function?.name || incoming.name || 'tool';
+    let args = incoming.function?.arguments ?? incoming.args ?? incoming.arguments ?? '{}';
+    if (typeof args === 'object' && args !== null) {
+        try { args = JSON.stringify(args); } catch (_) { args = '{}'; }
+    }
+    if (typeof args !== 'string') args = '{}';
+
+    const status = String(incoming.status || '').toLowerCase();
+    const isFileWrite = FILE_WRITE_TOOLS.includes(name);
+    // Cursor shell/read already ran — don't show as awaiting approval.
+    // File writes stay pending until the user approves the staged change.
+    let result = incoming.result;
+    if (result === undefined && !isFileWrite) {
+        if (status === 'completed' || status === 'success') result = 'Completed';
+        else if (status === 'error' || status === 'failed') result = 'Error';
+    }
+
+    const entry = {
+        id: id || `tool-${Date.now()}-${list.length}`,
+        type: 'function',
+        function: { name, arguments: args },
+        status: incoming.status,
+        result,
+        userAction: incoming.userAction,
+        pendingWriteId: incoming.pendingWriteId,
+        originalContent: incoming.originalContent,
+        diff: incoming.diff,
+        isManual: incoming.isManual,
+        durationMs: incoming.durationMs,
+    };
+
+    const idx = id
+        ? list.findIndex(t => t.id && String(t.id) === id)
+        : -1;
+    if (idx >= 0) {
+        const prev = list[idx];
+        list[idx] = {
+            ...prev,
+            ...entry,
+            function: {
+                name: entry.function.name || prev.function?.name || 'tool',
+                arguments: (args && args !== '{}') ? args : (prev.function?.arguments || '{}'),
+            },
+            result: entry.result !== undefined ? entry.result : prev.result,
+            userAction: entry.userAction || prev.userAction,
+            pendingWriteId: entry.pendingWriteId || prev.pendingWriteId,
+            originalContent: entry.originalContent != null ? entry.originalContent : prev.originalContent,
+            durationMs: entry.durationMs != null ? entry.durationMs : prev.durationMs,
+        };
+        return list;
+    }
+    list.push(entry);
+    return list;
 };
 
 const discardPreviewFile = (tool) => {
@@ -117,11 +260,15 @@ const openFilePreviewFromTool = (tool, onOpenFile) => {
     if (!tool?.function || !FILE_WRITE_TOOLS.includes(tool.function.name)) return;
     const args = parseToolArgs(tool.function.arguments);
     const targetPath = args.path || args.TargetFile;
-    const content = args.content || args.CodeContent || args.ReplacementContent || '';
+    const content = args.content || args.fileText || args.CodeContent || args.ReplacementContent || '';
     if (!targetPath) return;
 
     ensurePreviewFileOpen(targetPath, onOpenFile);
     dispatchPreviewStreaming(targetPath, content);
+    // Mark in-editor tab as a temporary pending document (Cursor-style)
+    window.dispatchEvent(new CustomEvent('pending-file-preview', {
+        detail: { path: targetPath, content, pending: true },
+    }));
 };
 
 const parseStreamingToolPreview = (tool) => {
@@ -161,6 +308,8 @@ const prepareMessagesForChatApi = (msgs) => {
                         arguments: args
                     },
                     ...(t.result !== undefined ? { result: t.result } : {}),
+                    ...(t.userAction ? { userAction: t.userAction } : {}),
+                    ...(t.pendingWriteId ? { pendingWriteId: t.pendingWriteId } : {}),
                     ...(t.isManual ? { isManual: true } : {})
                 };
             });
@@ -334,13 +483,31 @@ const ErrorCard = ({ info, fallbackText, onRetry }) => {
     );
 };
 
-const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdit, onRewind, onToolAction, onApproveAll, onOpenFile, onRetry, chatId }) => {
+const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId }) => {
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(msg.content);
     const [showRunMenuId, setShowRunMenuId] = useState(null);
+    const [tick, setTick] = useState(Date.now());
 
     const isUser = msg.role === 'user';
     const isSystem = msg.role === 'system';
+    const toolCalls = getMsgToolCalls(msg);
+    const msgTime = formatMsgTime(msg.timestamp || msg.createdAt);
+
+    // Live tick only while a tool is actively executing (not while waiting for Approve)
+    useEffect(() => {
+        const running = toolCalls.some((t) => {
+            const st = String(toolStatuses?.[t.id] || t.status || '').toLowerCase();
+            if (st === 'running') return true;
+            // Awaiting user approval — timer is frozen (durationMs / endedAt already stamped)
+            if (msg.pendingApproval && !t.userAction && t.result === undefined) return false;
+            const timing = toolTimings?.[t.id] || toolTimings?.[t.pendingWriteId];
+            return !!(timing?.startedAt && !timing?.endedAt && t.result === undefined && st === 'running');
+        });
+        if (!running) return undefined;
+        const id = setInterval(() => setTick(Date.now()), 200);
+        return () => clearInterval(id);
+    }, [toolCalls, toolStatuses, toolTimings, msg.pendingApproval]);
 
     const handleSaveEdit = () => {
         onEdit(idx, editText);
@@ -351,7 +518,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
 
     return (
         <div
-            style={{ display: 'flex', gap: '12px', flexDirection: isUser ? 'row-reverse' : 'row', position: 'relative' }}
+            style={{ display: 'flex', gap: '12px', flexDirection: isUser ? 'row-reverse' : 'row', position: 'relative', marginBottom: 18 }}
             className="msg-row"
         >
             <div style={{
@@ -380,90 +547,112 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                     onRewind={() => onRewind(idx)}
                 />
 
-                {/* Response time badge */}
-                {msg.responseTime && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', color: 'var(--text-muted)' }}>
-                        <Clock size={10} /> {msg.responseTime}s
+                {/* Sent time + total response time */}
+                {(msgTime || msg.responseTime) && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        {msgTime && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }} title="Message time">
+                                <Clock size={10} /> {msgTime}
+                            </span>
+                        )}
+                        {msg.responseTime && (
+                            <span title="Total AI response time">· {msg.responseTime}s total</span>
+                        )}
                     </div>
                 )}
 
-                {/* Tool calls expandable */}
-                {msg.toolCalls && msg.toolCalls.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px' }}>
-                        {msg.toolCalls.map((t, i) => {
+                {/* Tool calls expandable — in AI emission order */}
+                {toolCalls.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '8px' }}>
+                        {toolCalls.map((t, i) => {
                             const func = t?.function || {};
                             let args = {};
                             try { 
-                                const parsed = typeof func.arguments === 'string' ? JSON.parse(func.arguments) : func.arguments; 
-                                if (parsed) args = parsed;
+                                const parsedArgs = typeof func.arguments === 'string' ? JSON.parse(func.arguments) : func.arguments; 
+                                if (parsedArgs) args = parsedArgs;
                             } catch(e) {}
                             
                             let title = func.name || 'unknown_tool';
                             let details = '';
                             let isTerminal = false;
                             let isBackground = false;
+                            const pendingTool = !!(msg.pendingApproval && !t.userAction && t.result === undefined);
+                            const rejectedTool = t.userAction === 'rejected';
 
                             const isFileWriteTool = FILE_WRITE_TOOLS.includes(func.name || title);
+                            const isReadTool = ['read_file', 'read', 'readFile', 'cat', 'grep', 'search_replace', 'list_dir', 'list_files', 'glob', 'Glob', 'Read', 'Grep'].includes(func.name);
                             if (isFileWriteTool) {
-                                const path = args.TargetFile || args.path;
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `📝 Pending file: ${path || 'unknown'}` : `📝 Saved file: ${path || 'unknown'}`;
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool || (msg.pendingApproval && t.userAction !== 'approved'), rejected: rejectedTool });
                                 
                                 if (t.diff && Array.isArray(t.diff)) {
                                     details = t.diff;
-                                } else {
-                                    if (title === 'replace_file_content' || title === 'multi_replace_file_content') {
-                                        details = [];
-                                        let target = args.TargetContent;
-                                        let replacement = args.ReplacementContent;
-                                        if (args.ReplacementChunks && Array.isArray(args.ReplacementChunks) && args.ReplacementChunks.length > 0) {
-                                            target = args.ReplacementChunks[0].TargetContent || target;
-                                            replacement = args.ReplacementChunks[0].ReplacementContent || replacement;
-                                        }
-                                        if (target) details.push({ value: target, removed: true });
-                                        if (replacement) details.push({ value: replacement, added: true });
-                                        if (details.length === 0) details = 'Preparing edit...';
-                                    } else {
-                                        details = [{ value: args.CodeContent || args.content || '', added: true }];
+                                } else if (func.name === 'replace_file_content' || func.name === 'multi_replace_file_content') {
+                                    details = [];
+                                    let target = args.TargetContent;
+                                    let replacement = args.ReplacementContent;
+                                    if (args.ReplacementChunks && Array.isArray(args.ReplacementChunks) && args.ReplacementChunks.length > 0) {
+                                        target = args.ReplacementChunks[0].TargetContent || target;
+                                        replacement = args.ReplacementChunks[0].ReplacementContent || replacement;
                                     }
+                                    if (target) details.push({ value: target, removed: true });
+                                    if (replacement) details.push({ value: replacement, added: true });
+                                    if (details.length === 0) details = 'Preparing edit...';
+                                } else {
+                                    details = [{ value: args.CodeContent || args.content || '', added: true }];
                                 }
                                 
                             } else if (title === 'run_terminal_command' || title === 'run_command') {
                                 isBackground = !!args.is_background;
-                                if (isBackground) {
-                                    title = (msg.pendingApproval && t.userAction !== 'approved') ? `⚙️ Will start background task: ${args.command || args.CommandLine || 'unknown'}` : `⚙️ Started background task: ${args.command || args.CommandLine || 'unknown'}`;
-                                } else {
-                                    title = (msg.pendingApproval && !t.userAction) ? `⚙️ Approve command: ${args.command || args.CommandLine || 'unknown'}` : `⚙️ Ran command: ${args.command || args.CommandLine || 'unknown'}`;
-                                }
                                 args.command = args.command || args.CommandLine;
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool, isBackground });
                                 const liveOut = liveToolOutput?.[t.id];
-                                details = (msg.pendingApproval && !t.userAction) ? `Awaiting approval to run:\n$ ${args.command}` : (liveOut || t.result || 'No output.');
+                                // Output only — command is rendered once in the terminal body
+                                details = pendingTool ? '' : (liveOut || t.result || '');
                                 isTerminal = true;
-                            } else if (title === 'manage_background_tasks' || title === 'manage_task') {
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `🔧 Will manage tasks: ${args.action || args.Action}` : `🔧 Managed tasks: ${args.action || args.Action}`;
-                                details = (msg.pendingApproval && !t.userAction) ? 'Waiting for approval...' : (t.result || 'No output.');
+                            } else if (title === 'manage_running_tasks' || title === 'manage_background_tasks' || title === 'manage_task') {
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = pendingTool ? '' : (t.result || 'No output.');
                             } else if (title === 'create_folder') {
                                 args.command = `mkdir "${args.path}"`;
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `⚙️ Will run: ${args.command}` : `⚙️ Ran command: ${args.command}`;
-                                details = (msg.pendingApproval && !t.userAction) ? 'Waiting for approval...' : (t.result || 'Folder created.');
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = pendingTool ? '' : (t.result || 'Folder created.');
                                 isTerminal = true;
                             } else if (title === 'delete_file') {
                                 args.command = `rm -rf "${args.path}"`;
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `⚙️ Will run: ${args.command}` : `⚙️ Ran command: ${args.command}`;
-                                details = (msg.pendingApproval && !t.userAction) ? 'Waiting for approval...' : (t.result || 'File deleted.');
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = pendingTool ? '' : (t.result || 'File deleted.');
                                 isTerminal = true;
                             } else if (title === 'list_files') {
                                 args.command = `ls -la "${args.path || '.'}"`;
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `⚙️ Will run: ${args.command}` : `⚙️ Ran command: ${args.command}`;
-                                details = (msg.pendingApproval && !t.userAction) ? 'Waiting for approval...' : (t.result || 'No output.');
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = pendingTool ? '' : (t.result || 'No output.');
                                 isTerminal = true;
                             } else if (title === 'move_file') {
                                 args.command = `mv "${args.source}" "${args.destination}"`;
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `⚙️ Will run: ${args.command}` : `⚙️ Ran command: ${args.command}`;
-                                details = (msg.pendingApproval && !t.userAction) ? 'Waiting for approval...' : (t.result || 'File moved.');
+                                title = getToolActionTitle(func.name, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = pendingTool ? '' : (t.result || 'File moved.');
                                 isTerminal = true;
+                            } else if (isReadTool || ['shell', 'Bash', 'Shell', 'bash'].includes(func.name)) {
+                                const pathHint = args.path || args.TargetFile || args.file || args.pattern || '';
+                                const isShellLike = ['shell', 'Bash', 'Shell', 'bash'].includes(func.name) || !!(args.command || args.cmd);
+                                if (isShellLike) {
+                                    args.command = args.command || args.cmd;
+                                    title = getToolActionTitle(func.name || 'shell', args, { pending: pendingTool, rejected: rejectedTool });
+                                    details = pendingTool ? '' : (t.result != null
+                                        ? (typeof t.result === 'string' ? t.result : JSON.stringify(t.result, null, 2))
+                                        : '');
+                                    isTerminal = true;
+                                } else {
+                                    title = `Read${pathHint ? `: ${String(pathHint).split(/[/\\]/).pop()}` : ''}`;
+                                    details = t.result != null
+                                        ? (typeof t.result === 'string' ? t.result : JSON.stringify(t.result, null, 2))
+                                        : JSON.stringify(args, null, 2);
+                                }
                             } else {
-                                title = (msg.pendingApproval && t.userAction !== 'approved') ? `🔧 Will use tool: ${title}` : `🔧 Used tool: ${title}`;
-                                details = JSON.stringify(args, null, 2);
+                                title = getToolActionTitle(func.name || title, args, { pending: pendingTool, rejected: rejectedTool });
+                                details = t.result != null
+                                    ? (typeof t.result === 'string' ? t.result : JSON.stringify(t.result, null, 2))
+                                    : JSON.stringify(args, null, 2);
                             }
                             
                             // Safety check for details rendering
@@ -475,57 +664,145 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                             const isRunning = toolStatus === 'running' || (liveToolOutput?.[t.id] && toolStatus !== 'completed');
                             const isCompleted = toolStatus === 'completed';
 
+                            // Design-matched approval cards (one at a time)
+                            if (msg.pendingApproval && !t.userAction && t.result === undefined) {
+                                const pendingIndexes = toolCalls
+                                    .map((tc, ti) => (!tc.userAction && tc.result === undefined ? ti : -1))
+                                    .filter(ti => ti >= 0);
+                                const queuePos = pendingIndexes.indexOf(i);
+                                const queueLabel = pendingIndexes.length > 1
+                                    ? `${queuePos + 1}/${pendingIndexes.length}`
+                                    : '';
+                                if (queuePos > 0) {
+                                    return (
+                                        <div key={i} style={{
+                                            padding: '8px 12px', fontSize: 11, color: '#71717a',
+                                            border: '1px dashed rgba(255,255,255,0.1)', borderRadius: 8,
+                                        }}>
+                                            Queued ({queuePos + 1}/{pendingIndexes.length}): {title}
+                                        </div>
+                                    );
+                                }
+                                if (isFileWriteTool) {
+                                    const dur = getToolDurationLabel(t, toolTimings, tick);
+                                    return (
+                                        <PendingFileWriteCard
+                                            key={i}
+                                            pendingId={t.pendingWriteId || t.id}
+                                            filePath={args.TargetFile || args.path || 'file'}
+                                            initialContent={args.content ?? args.fileText ?? args.CodeContent ?? ''}
+                                            originalContent={t.originalContent || ''}
+                                            diffParts={Array.isArray(t.diff) ? t.diff : null}
+                                            chatId={chatId}
+                                            queueLabel={queueLabel}
+                                            durationLabel={dur ? `⏱ ${dur}` : ''}
+                                            onApproved={(finalContent) => onToolAction(idx, i, 'approved', { finalContent, alreadyCommitted: true })}
+                                            onRejected={() => onToolAction(idx, i, 'rejected', { alreadyCommitted: true })}
+                                        />
+                                    );
+                                }
+                                if (isTerminal || SYSTEM_RUN_TOOLS.includes(func.name)) {
+                                    const cmd = args.command || args.CommandLine || args.cmd || '';
+                                    const dur = getToolDurationLabel(t, toolTimings, tick);
+                                    return (
+                                        <PendingCommandCard
+                                            key={i}
+                                            command={cmd}
+                                            title={title}
+                                            queueLabel={queueLabel}
+                                            liveOutput={liveToolOutput?.[t.id] || ''}
+                                            durationLabel={dur ? (isRunning || !t.result ? `⏱ ${dur}` : dur) : ''}
+                                            onApproved={() => onToolAction(idx, i, 'approved')}
+                                            onRejected={() => onToolAction(idx, i, 'rejected')}
+                                            onRunManually={(command, shell) => {
+                                                if (shell) {
+                                                    window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell } }));
+                                                    setTimeout(() => window.dispatchEvent(new CustomEvent('send-terminal-command', { detail: { command } })), 150);
+                                                } else {
+                                                    window.dispatchEvent(new CustomEvent('open-terminal'));
+                                                    setTimeout(() => window.dispatchEvent(new CustomEvent('send-terminal-command', { detail: { command } })), 100);
+                                                }
+                                            }}
+                                            onExpandTerminal={() => openTerminalForTool(t.id)}
+                                        />
+                                    );
+                                }
+                            }
+
+                            const termCmd = args.command || args.CommandLine || args.cmd || '';
+                            const termMono = 'var(--font-mono, "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace)';
+
+                            const durationLabel = getToolDurationLabel(t, toolTimings, tick);
                             return (
-                                <details open={msg.pendingApproval || isRunning || !!liveToolOutput?.[t.id]} key={i} style={{ borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)' }}>
-                                    <summary style={{ padding: '6px 10px', fontSize: '11px', color: (t.userAction === 'rejected' ? 'var(--danger)' : 'var(--warning)'), fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', outline: 'none' }}>
-                                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                            {isRunning && <Loader size={10} style={{ animation: 'spin 1.5s linear infinite' }} />}
-                                            {title}
+                                <details open={msg.pendingApproval || isRunning || !!liveToolOutput?.[t.id]} key={i} style={{ borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', background: 'linear-gradient(180deg, #16161a 0%, #0e0e11 100%)', overflow: 'hidden', boxShadow: '0 8px 22px rgba(0,0,0,0.28)', marginBottom: 2 }}>
+                                    <summary style={{ padding: '8px 12px', fontSize: 11.5, color: (t.userAction === 'rejected' ? '#f87171' : '#fbbf24'), fontWeight: 650, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', outline: 'none', letterSpacing: 0.1, background: 'rgba(251, 191, 36, 0.05)' }}>
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                                            {isRunning && <Loader size={11} style={{ animation: 'spin 1.5s linear infinite', flexShrink: 0 }} />}
+                                            <Terminal size={12} strokeWidth={2.5} style={{ flexShrink: 0 }} />
+                                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
                                         </span>
-                                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                            {isCompleted && <span style={{ color: 'var(--success)', fontSize: '10px' }}><Check size={10} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Done</span>}
-                                            {t.userAction === 'approved' && !isCompleted && <span style={{ color: 'var(--success)', fontSize: '10px' }}><Check size={10} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Approved</span>}
-                                            {t.userAction === 'rejected' && <span style={{ color: 'var(--danger)', fontSize: '10px' }}><X size={10} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Rejected</span>}
+                                        <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 10, flexShrink: 0 }}>
+                                            {durationLabel && (
+                                                <span style={{ color: '#a1a1aa', fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}>
+                                                    {isRunning ? '⏱ ' : ''}{durationLabel}
+                                                </span>
+                                            )}
+                                            {isCompleted && <span style={{ color: '#4ade80' }}><Check size={11} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Done</span>}
+                                            {t.userAction === 'approved' && !isCompleted && <span style={{ color: '#4ade80' }}><Check size={11} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Approved</span>}
+                                            {t.userAction === 'rejected' && <span style={{ color: '#f87171' }}><X size={11} style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> Rejected</span>}
                                         </span>
                                     </summary>
                                     {isTerminal ? (
                                         isBackground ? (
-                                            <div style={{ padding: '12px', background: 'var(--bg-tertiary)', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--success)' }}>
-                                                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--success)' }} />
-                                                    <span style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase' }}>Background Task</span>
-                                                </div>
-                                                <div style={{ fontSize: '12px', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>$ {args.command}</div>
-                                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', whiteSpace: 'pre-wrap', tabSize: 4, MozTabSize: 4 }}>
+                                            <div style={{ padding: '14px 16px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 10, fontFamily: termMono }}>
+                                                {termCmd && (
+                                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#fafafa', wordBreak: 'break-word' }}>
+                                                        <span style={{ color: '#4ade80', fontWeight: 800 }}>$ </span>{termCmd}
+                                                    </div>
+                                                )}
+                                                <div style={{ fontSize: 12.5, fontWeight: 500, color: '#d4d4d8', whiteSpace: 'pre-wrap' }}>
                                                     {typeof details === 'string' ? formatTerminalToolDetails(details) : details}
                                                 </div>
                                             </div>
                                         ) : (
-                                            <div style={{ padding: '0', background: 'var(--bg-tertiary)' }}>
-                                                <div style={{ padding: '8px 12px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                                    <div style={{ display: 'flex', gap: '6px' }}>
-                                                        <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--danger)' }} />
-                                                        <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--warning)' }} />
-                                                        <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--success)' }} />
+                                            <div style={{ padding: 0, background: '#0a0a0c' }}>
+                                                <div style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.035)', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                                    <div style={{ display: 'flex', gap: 5 }}>
+                                                        <div style={{ width: 9, height: 9, borderRadius: '50%', background: '#ef4444' }} />
+                                                        <div style={{ width: 9, height: 9, borderRadius: '50%', background: '#eab308' }} />
+                                                        <div style={{ width: 9, height: 9, borderRadius: '50%', background: '#22c55e' }} />
                                                     </div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                                         {!isCompleted && !msg.pendingApproval && (
                                                             <button 
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
+                                                                    const agentId = String(t.id || '').startsWith('agent-') ? t.id : `agent-${t.id}`;
                                                                     fetch(`http://localhost:3001/api/chat/stop-tool`, {
                                                                         method: 'POST',
                                                                         headers: { 'Content-Type': 'application/json' },
                                                                         body: JSON.stringify({ toolCallId: t.id })
                                                                     }).catch(() => {});
+                                                                    fetch(`http://localhost:3001/api/tasks/${encodeURIComponent(agentId)}/kill`, {
+                                                                        method: 'POST',
+                                                                        headers: { 'Content-Type': 'application/json' },
+                                                                        body: JSON.stringify({
+                                                                            command: args.command || args.CommandLine || '',
+                                                                        }),
+                                                                    }).catch(() => {});
+                                                                    fetch('http://localhost:3001/api/chat/stop', {
+                                                                        method: 'POST',
+                                                                        headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                                                                        body: JSON.stringify({ chatId }),
+                                                                    }).catch(() => {});
                                                                 }}
-                                                                style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid var(--danger)', color: 'var(--danger)', padding: '2px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                                                style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #ef4444', color: '#f87171', padding: '2px 8px', borderRadius: 4, cursor: 'pointer', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}
                                                             >
                                                                 <Square size={10} fill="currentColor" />
                                                                 Stop
                                                             </button>
                                                         )}
-                                                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginRight: '4px' }}>
+                                                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                                                             <button 
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
@@ -535,7 +812,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                                                                     }, 100);
                                                                 }}
                                                                 title="Run manually in terminal"
-                                                                style={{ background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', padding: '2px 8px', borderRadius: '4px 0 0 4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px' }}
+                                                                style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.15)', color: '#d4d4d8', padding: '2px 8px', borderRadius: '4px 0 0 4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 650 }}
                                                             >
                                                                 Run Manually
                                                             </button>
@@ -544,14 +821,14 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                                                                     e.stopPropagation();
                                                                     setShowRunMenuId(showRunMenuId === i ? null : i);
                                                                 }}
-                                                                style={{ background: 'transparent', border: '1px solid var(--border-color)', borderLeft: 'none', color: 'var(--text-secondary)', padding: '2px 4px', borderRadius: '0 4px 4px 0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                                                                style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.15)', borderLeft: 'none', color: '#d4d4d8', padding: '2px 4px', borderRadius: '0 4px 4px 0', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                                                             >
                                                                 <ChevronDown size={10} />
                                                             </button>
                                                             {showRunMenuId === i && (
-                                                                <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', zIndex: 1000, display: 'flex', flexDirection: 'column', minWidth: '100px', boxShadow: '0 4px 12px rgba(0,0,0,0.5)' }}>
+                                                                <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4, background: '#18181b', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, zIndex: 1000, display: 'flex', flexDirection: 'column', minWidth: 100, boxShadow: '0 4px 12px rgba(0,0,0,0.5)' }}>
                                                                     {['powershell', 'cmd', 'wsl', 'bash'].map(s => (
-                                                                        <button key={s} onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell: s } })); setTimeout(() => window.dispatchEvent(new CustomEvent('send-terminal-command', { detail: { command: args.command }})), 150); setShowRunMenuId(null); }} style={{ padding: '6px 10px', textAlign: 'left', fontSize: '10px', color: 'var(--text-secondary)', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', textTransform: 'capitalize' }}>
+                                                                        <button key={s} onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell: s } })); setTimeout(() => window.dispatchEvent(new CustomEvent('send-terminal-command', { detail: { command: args.command }})), 150); setShowRunMenuId(null); }} style={{ padding: '6px 10px', textAlign: 'left', fontSize: 10, fontWeight: 600, color: '#d4d4d8', background: 'transparent', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.06)', cursor: 'pointer', textTransform: 'capitalize' }}>
                                                                             {s}
                                                                         </button>
                                                                     ))}
@@ -560,30 +837,35 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                                                         </div>
                                                         <span 
                                                             onClick={(e) => { e.stopPropagation(); openTerminalForTool(t.id); }}
-                                                            style={{ fontSize: '11px', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.5px', cursor: 'pointer', textDecoration: 'underline' }}
+                                                            style={{ fontSize: 10, fontWeight: 700, color: '#a1a1aa', fontFamily: termMono, textTransform: 'uppercase', letterSpacing: 0.5, cursor: 'pointer' }}
                                                             title="Open live terminal output"
                                                         >
-                                                            {isRunning ? 'Live Terminal ↗' : 'Terminal Output ↗'}
+                                                            {isRunning ? 'Live ↗' : 'Terminal ↗'}
                                                         </span>
                                                     </div>
                                                 </div>
                                                 <div 
                                                     onClick={() => openTerminalForTool(t.id)}
-                                                    style={{ padding: '12px', maxHeight: '300px', overflowY: 'auto', overflowX: 'auto', fontSize: '12px', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', tabSize: 4, MozTabSize: 4, cursor: 'pointer' }}
+                                                    style={{ padding: '14px 16px', maxHeight: 300, overflowY: 'auto', overflowX: 'auto', fontSize: 13, color: '#f4f4f5', fontFamily: termMono, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', cursor: 'pointer' }}
                                                     title="Click to open live terminal"
                                                 >
-                                                    <div style={{ color: 'var(--text-muted)', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                                        <span>$ {args.command}</span>
-                                                        {isRunning && <span style={{ fontSize: '10px', color: 'var(--accent-primary)' }}>● live</span>}
+                                                    {termCmd && (
+                                                        <div style={{ marginBottom: 12, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                                                            <div style={{ fontWeight: 700, color: '#fafafa', wordBreak: 'break-word' }}>
+                                                                <span style={{ color: '#4ade80', fontWeight: 800 }}>$ </span>
+                                                                {termCmd}
+                                                            </div>
+                                                            {isRunning && <span style={{ fontSize: 10, fontWeight: 700, color: '#4ade80', flexShrink: 0 }}>● live</span>}
+                                                        </div>
+                                                    )}
+                                                    <div style={{ fontWeight: 500, color: '#d4d4d8', fontSize: 12.5 }}>
+                                                        {(() => {
+                                                            const liveText = (liveToolOutput && typeof liveToolOutput[t.id] === 'string') ? liveToolOutput[t.id] : details;
+                                                            return formatTerminalToolDetails(liveText) || (isRunning ? '' : 'No output.');
+                                                        })()}
                                                     </div>
-                                                <div style={{ marginTop: '4px' }}>
-                                                    {(() => {
-                                                        const liveText = (liveToolOutput && typeof liveToolOutput[t.id] === 'string') ? liveToolOutput[t.id] : details;
-                                                        return formatTerminalToolDetails(liveText);
-                                                    })()}
                                                 </div>
                                             </div>
-                                        </div>
                                         )
                                     ) : (
                                         <div style={{ padding: '8px 10px', background: 'var(--bg-primary)', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '300px', overflowY: 'auto' }}>
@@ -608,49 +890,6 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                                                 </div>
                                             ) : details}
                                         </div>
-                                    )}
-                                    {msg.pendingApproval && !t.userAction && (
-                                        isFileWriteTool ? (
-                                            <PendingFileWriteCard
-                                                pendingId={t.pendingWriteId || t.id}
-                                                filePath={args.TargetFile || args.path || 'file'}
-                                                initialContent={args.content ?? args.fileText ?? args.CodeContent ?? ''}
-                                                chatId={chatId}
-                                                onApproved={(finalContent) => onToolAction(idx, i, 'approved', { finalContent, alreadyCommitted: true })}
-                                                onRejected={() => onToolAction(idx, i, 'rejected', { alreadyCommitted: true })}
-                                            />
-                                        ) : (
-                                        <div style={{ padding: '8px 10px', background: 'rgba(250, 204, 21, 0.08)', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '6px' }} dir="rtl">
-                                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                                                {isTerminal
-                                                    ? 'ממתין לאישור להרצה במערכת. לא ירוץ בלי שתאשר.'
-                                                    : 'ממתין לאישור לפעולה במערכת. לא יבוצע בלי שתאשר.'}
-                                            </div>
-                                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', width: '100%' }}>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onToolAction(idx, i, 'approved', { scope: 'once' })}
-                                                    style={{ flex: '1 1 120px', minWidth: 0, padding: '7px 8px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', border: '1px solid rgba(39, 201, 63, 0.35)', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                                >
-                                                    <Check size={12} /> אישור חד פעמי
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onApproveAll?.(idx)}
-                                                    style={{ flex: '1 1 120px', minWidth: 0, padding: '7px 8px', background: 'rgba(59, 130, 246, 0.15)', color: '#93c5fd', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', border: '1px solid rgba(59, 130, 246, 0.35)', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                                >
-                                                    <Check size={12} /> אישור על הכל
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onToolAction(idx, i, 'rejected')}
-                                                    style={{ flex: '1 1 90px', minWidth: 0, padding: '7px 8px', background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                                                >
-                                                    <X size={12} /> סירוב
-                                                </button>
-                                            </div>
-                                        </div>
-                                        )
                                     )}
                                 </details>
                             );
@@ -749,6 +988,9 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     const [model, setModel] = useState('llama3');
     const [enableTools, setEnableTools] = useState(true);
     const [autoApprove, setAutoApprove] = useState(false);
+    const [autoApproveFiles, setAutoApproveFiles] = useState(() => {
+        try { return safeStorage.getItem('deus_auto_approve_files') === '1'; } catch (_) { return false; }
+    });
     const [showToolConfig, setShowToolConfig] = useState(false);
     const [allowedTools, setAllowedTools] = useState(['read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file']);
     const [systemAccess, setSystemAccess] = useState(true);
@@ -763,15 +1005,68 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     const [liveToolOutput, setLiveToolOutput] = useState({});
     const [toolStatuses, setToolStatuses] = useState({});
     const [cursorPendingWrites, setCursorPendingWrites] = useState([]);
+    const [toolTimings, setToolTimings] = useState({});
     const messagesEndRef = useRef(null);
+    const messagesRef = useRef([]);
     const timerRef = useRef(null);
+    const toolTimingsRef = useRef({});
     const abortControllerRef = useRef(null);
     const generationChatIdRef = useRef(null);
     const isTimeoutAbortRef = useRef(false);
+    const userStoppedRef = useRef(false);
     const chatIdRef = useRef(chatId);
+    const autoApproveFilesRef = useRef(autoApproveFiles);
+    const cursorPendingWritesRef = useRef(cursorPendingWrites);
     const STREAM_TIMEOUT_MS = 5 * 60 * 1000;
 
     useEffect(() => { chatIdRef.current = chatId; }, [chatId]);
+    useEffect(() => { autoApproveFilesRef.current = autoApproveFiles; }, [autoApproveFiles]);
+    useEffect(() => { cursorPendingWritesRef.current = cursorPendingWrites; }, [cursorPendingWrites]);
+    useEffect(() => { messagesRef.current = messages; }, [messages]);
+    useEffect(() => { toolTimingsRef.current = toolTimings; }, [toolTimings]);
+
+    const markToolTiming = (toolId, phase) => {
+        if (!toolId) return;
+        const id = String(toolId);
+        setToolTimings((prev) => {
+            const cur = prev[id] || {};
+            if (phase === 'start') {
+                if (cur.startedAt && !cur.endedAt) return prev;
+                return { ...prev, [id]: { startedAt: Date.now(), endedAt: undefined } };
+            }
+            if (phase === 'end') {
+                if (cur.endedAt) return prev; // already frozen (e.g. awaiting Approve)
+                const startedAt = cur.startedAt || Date.now();
+                return { ...prev, [id]: { startedAt, endedAt: Date.now() } };
+            }
+            return prev;
+        });
+    };
+
+    // Center-editor Save while pending → update staged content (not final disk)
+    useEffect(() => {
+        const onSyncPending = (e) => {
+            const path = e.detail?.path;
+            const content = e.detail?.content;
+            if (!path || content == null) return;
+            const norm = String(path).replace(/\\/g, '/');
+            const match = cursorPendingWritesRef.current.find((pw) => {
+                const p = String(pw.path || pw.targetPath || '').replace(/\\/g, '/');
+                return p === norm || p.endsWith('/' + norm) || norm.endsWith('/' + p) || p.split('/').pop() === norm.split('/').pop();
+            });
+            if (!match?.id) return;
+            fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(match.id)}/content`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-chat-id': chatIdRef.current || '' },
+                body: JSON.stringify({ content }),
+            }).catch(() => {});
+            setCursorPendingWrites(prev => prev.map(pw => (
+                pw.id === match.id ? { ...pw, content } : pw
+            )));
+        };
+        window.addEventListener('sync-pending-file-content', onSyncPending);
+        return () => window.removeEventListener('sync-pending-file-content', onSyncPending);
+    }, []);
 
     useEffect(() => {
         const ws = new WebSocket('ws://localhost:3001/api/task-events');
@@ -779,24 +1074,62 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             try {
                 const data = JSON.parse(e.data);
                 if (data.type === 'tool-output' && data.payload.toolCallId) {
+                    markToolTiming(data.payload.toolCallId, 'start');
                     setLiveToolOutput(prev => ({
                         ...prev,
                         [data.payload.toolCallId]: (prev[data.payload.toolCallId] || '') + data.payload.output
                     }));
                     setToolStatuses(prev => ({ ...prev, [data.payload.toolCallId]: 'running' }));
                 } else if (data.type === 'tool-started' && data.payload.toolCallId) {
+                    markToolTiming(data.payload.toolCallId, 'start');
                     setLiveToolOutput(prev => ({
                         ...prev,
                         [data.payload.toolCallId]: ''
                     }));
                     setToolStatuses(prev => ({ ...prev, [data.payload.toolCallId]: 'running' }));
-                    window.dispatchEvent(new CustomEvent('open-terminal', { detail: { expand: false, toolCallId: data.payload.toolCallId } }));
+                    // Do not auto-open the bottom terminal — user opens it via the Terminal button
                 } else if (data.type === 'tool-stopped' && data.payload.toolCallId) {
+                    markToolTiming(data.payload.toolCallId, 'end');
                     setToolStatuses(prev => ({ ...prev, [data.payload.toolCallId]: 'completed' }));
                 } else if (data.type === 'pending-write' && data.payload) {
                     const pw = data.payload;
                     const activeChat = chatIdRef.current;
                     if (pw.chatId && activeChat && String(pw.chatId) !== String(activeChat)) return;
+                    // User already chose "מאשר תמיד" — commit without showing the card
+                    if (autoApproveFilesRef.current && pw.id) {
+                        fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pw.id)}/approve`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'x-chat-id': activeChat || '' },
+                            body: JSON.stringify({ content: pw.content ?? '' }),
+                        }).then(() => {
+                            window.dispatchEvent(new CustomEvent('workspace-changed'));
+                        }).catch(() => {});
+                        return;
+                    }
+                    if (pw.path && !pw.deleteRequested) {
+                        // Only focus the first pending file — others open as background tabs (prevents Monaco crash under load)
+                        const focusEditor = cursorPendingWritesRef.current.length === 0;
+                        const content = pw.content || '';
+                        // Cap preview payload size to avoid UI freezes on huge files
+                        const MAX_UI = 400 * 1024;
+                        const previewContent = content.length > MAX_UI
+                            ? content.slice(0, MAX_UI) + `\n\n/* …preview truncated for UI (${content.length} bytes)… */`
+                            : content;
+                        window.dispatchEvent(new CustomEvent('preview-streaming-file', {
+                            detail: {
+                                path: pw.path,
+                                content: previewContent,
+                                // New file → empty baseline (all green in DiffEditor)
+                                originalContent: pw.existed ? (pw.originalContent ?? '') : '',
+                                pending: true,
+                                pendingId: pw.id,
+                                focus: focusEditor,
+                                existed: !!pw.existed,
+                                isNewFile: !pw.existed,
+                            },
+                        }));
+                    }
+                    markToolTiming(pw.id, 'start');
                     setCursorPendingWrites(prev => {
                         const idx = prev.findIndex(x => x.id === pw.id);
                         if (idx >= 0) {
@@ -804,10 +1137,124 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             next[idx] = { ...next[idx], ...pw };
                             return next;
                         }
-                        return [...prev, pw];
+                        // Cap queued pending cards to avoid state explosion
+                        const next = [...prev, pw];
+                        return next.length > 20 ? next.slice(-20) : next;
+                    });
+                    // Debounced explorer refresh (many files at once)
+                    clearTimeout(window.__deusPendingTreeTimer);
+                    window.__deusPendingTreeTimer = setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('pending-files-changed', {
+                            detail: { id: pw.id, path: pw.path, pending: true },
+                        }));
+                    }, 120);
+                    // Attach into the latest assistant message so the card appears in chat order
+                    setMessages((prev) => {
+                        const next = [...prev];
+                        let targetIdx = -1;
+                        for (let i = next.length - 1; i >= 0; i--) {
+                            if (next[i]?.role === 'assistant') { targetIdx = i; break; }
+                        }
+                        if (targetIdx < 0) {
+                            next.push({
+                                role: 'assistant',
+                                content: '',
+                                toolCalls: [],
+                                pendingApproval: true,
+                            });
+                            targetIdx = next.length - 1;
+                        }
+                        const msg = { ...next[targetIdx] };
+                        const toolName = pw.deleteRequested ? 'delete' : (pw.existed ? 'edit' : 'write');
+                        let calls = [...getMsgToolCalls(msg)];
+                        // Prefer merging into an existing write/edit for the same path (streamed tool id ≠ pending id)
+                        const pathKey = String(pw.path || '').replace(/\\/g, '/').toLowerCase();
+                        let ci = calls.findIndex(t => String(t.pendingWriteId || t.id) === String(pw.id));
+                        if (ci < 0 && pathKey) {
+                            ci = calls.findIndex((t) => {
+                                if (!FILE_WRITE_TOOLS.includes(t.function?.name)) return false;
+                                const p = String(getFileToolPath(t) || '').replace(/\\/g, '/').toLowerCase();
+                                return p && p === pathKey && t.result === undefined && !t.userAction;
+                            });
+                        }
+                        const argsJson = JSON.stringify({
+                            path: pw.path,
+                            content: pw.content ?? '',
+                            fileText: pw.content ?? '',
+                        });
+                        if (ci >= 0) {
+                            calls[ci] = {
+                                ...calls[ci],
+                                id: calls[ci].id || pw.id,
+                                pendingWriteId: pw.id,
+                                function: {
+                                    name: calls[ci].function?.name || toolName,
+                                    arguments: argsJson,
+                                },
+                                originalContent: pw.originalContent ?? calls[ci].originalContent ?? '',
+                                result: undefined,
+                                userAction: undefined,
+                                status: 'pending',
+                            };
+                        } else {
+                            calls = upsertToolCall(calls, {
+                                id: pw.id,
+                                pendingWriteId: pw.id,
+                                function: { name: toolName, arguments: argsJson },
+                                originalContent: pw.originalContent ?? '',
+                                status: 'pending',
+                            });
+                            const last = calls[calls.length - 1];
+                            if (last) {
+                                last.pendingWriteId = pw.id;
+                                last.result = undefined;
+                                last.userAction = undefined;
+                            }
+                        }
+                        msg.toolCalls = calls;
+                        msg.tool_calls = calls;
+                        msg.pendingApproval = true;
+                        next[targetIdx] = msg;
+                        return next;
                     });
                 } else if (data.type === 'pending-write-resolved' && data.payload?.id) {
-                    setCursorPendingWrites(prev => prev.filter(x => x.id !== data.payload.id));
+                    const resolvedId = data.payload.id;
+                    const resolvedStatus = data.payload.status === 'rejected' ? 'rejected' : 'approved';
+                    markToolTiming(resolvedId, 'end');
+                    setCursorPendingWrites(prev => prev.filter(x => x.id !== resolvedId));
+                    window.dispatchEvent(new CustomEvent('pending-files-changed', {
+                        detail: {
+                            id: resolvedId,
+                            path: data.payload.path || data.payload.targetPath,
+                            pending: false,
+                            status: resolvedStatus,
+                        },
+                    }));
+                    window.dispatchEvent(new CustomEvent('workspace-changed', {
+                        detail: { event: resolvedStatus === 'approved' ? 'add' : 'unlink', path: data.payload.path || data.payload.targetPath },
+                    }));
+                    setMessages((prev) => prev.map((m) => {
+                        const calls = getMsgToolCalls(m);
+                        if (!calls.length) return m;
+                        let changed = false;
+                        const nextCalls = calls.map((t) => {
+                            if (String(t.pendingWriteId || t.id) !== String(resolvedId)) return t;
+                            if (t.result !== undefined && t.userAction) return t;
+                            changed = true;
+                            return {
+                                ...t,
+                                userAction: t.userAction || resolvedStatus,
+                                result: t.result !== undefined
+                                    ? t.result
+                                    : (resolvedStatus === 'rejected'
+                                        ? 'Error: User rejected the tool call.'
+                                        : `File successfully written: ${data.payload.path || t.function?.name || 'file'}`),
+                            };
+                        });
+                        if (!changed) return m;
+                        const stillPending = nextCalls.some(t => !t.userAction && t.result === undefined);
+                        return { ...m, toolCalls: nextCalls, tool_calls: nextCalls, pendingApproval: stillPending };
+                    }));
                 }
             } catch(e) {}
         };
@@ -917,17 +1364,46 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     };
 
     const handleStop = () => {
+        userStoppedRef.current = true;
+        const activeChatId = generationChatIdRef.current || chatId;
+
+        // 1) Abort the HTTP stream so the UI stops waiting
         if (abortControllerRef.current) {
             abortControllerRef.current.abort();
         }
+
+        // 2) Cancel Cursor run + kill OS processes (this is what actually stops loops)
+        const headers = {
+            'Content-Type': 'application/json',
+            'x-chat-id': activeChatId || '',
+        };
+        fetch('http://localhost:3001/api/chat/stop', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ chatId: activeChatId }),
+        }).catch(() => {});
+        // forceAll=1 — kill every tracked agent process (fixes chatId-mismatch skips)
+        const killAllUrl = activeChatId
+            ? `http://localhost:3001/api/tasks/kill-all?chatId=${encodeURIComponent(activeChatId)}&forceAll=1`
+            : 'http://localhost:3001/api/tasks/kill-all?forceAll=1';
+        fetch(killAllUrl, { method: 'POST' }).catch(() => {});
+
+        // 3) Don't auto-send queued follow-ups after an intentional Stop
+        setMessageQueue([]);
+        setLoading(false);
+        window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
+        clearInterval(timerRef.current);
     };
 
     const triggerGeneration = async (msgsArray, targetChatId, executingTools = false) => {
+        // Local controller — never read abortControllerRef.current.signal after another run nulls it
         if (abortControllerRef.current) {
-            abortControllerRef.current.abort();
+            try { abortControllerRef.current.abort(); } catch (_) { /* ignore */ }
         }
-        abortControllerRef.current = new AbortController();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
         isTimeoutAbortRef.current = false;
+        userStoppedRef.current = false;
 
         resetPreviewStreamingSession();
         setLoading(true);
@@ -940,13 +1416,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ messages: msgsArray }),
-                signal: abortControllerRef.current.signal
+                signal: controller.signal
             });
             window.dispatchEvent(new CustomEvent('chat-history-changed'));
         } catch(e) { 
             if (e.name === 'AbortError') {
                 setLoading(false);
                 window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
+                if (abortControllerRef.current === controller) abortControllerRef.current = null;
                 return;
             }
             console.error(e); 
@@ -958,9 +1435,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         }, 100);
         const streamTimeoutId = setTimeout(() => {
             isTimeoutAbortRef.current = true;
-            if (abortControllerRef.current) {
-                abortControllerRef.current.abort();
-            }
+            try { controller.abort(); } catch (_) { /* ignore */ }
         }, STREAM_TIMEOUT_MS);
 
         try {
@@ -987,13 +1462,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     allowedTools,
                     permissions: systemAccess ? 'system' : 'workspace',
                     autoApprove,
+                    autoApproveFiles,
                     executingTools,
                     stream: true,
                     terminalShell,
                     activeFile: activeFile?.path || null,
                     openFiles: (openFiles || []).map(f => f.path),
                 }),
-                signal: abortControllerRef.current.signal
+                signal: controller.signal
             });
 
             if (response.status === 429) {
@@ -1030,7 +1506,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 let currentText = '';
                 let streamFinished = false;
                 
-                let tempMsg = { role: 'assistant', content: '' };
+                let tempMsg = { role: 'assistant', content: '', timestamp: nowIso() };
                 let finalMsgs = executingTools
                     ? [...msgsArray]
                     : [...msgsArray, tempMsg];
@@ -1070,6 +1546,53 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     setMessages([...msgsArray, { ...tempMsg }]);
                                 }
                             } else if (parsed.type === 'tool_chunk' || parsed.type === 'tool_preview') {
+                                if (parsed.tool) {
+                                    const tid = parsed.tool.id || parsed.tool.call_id || parsed.tool.callId;
+                                    const st = String(parsed.tool.status || '').toLowerCase();
+                                    if (tid) {
+                                        if (st === 'completed' || st === 'error' || st === 'failed') markToolTiming(tid, 'end');
+                                        else markToolTiming(tid, 'start');
+                                    }
+                                    tempMsg.toolCalls = upsertToolCall(tempMsg.toolCalls, parsed.tool);
+                                    // Stamp duration onto completed tools for persistence
+                                    if (tid && (st === 'completed' || st === 'error' || st === 'failed')) {
+                                        const timing = toolTimingsRef.current[String(tid)];
+                                        if (timing?.startedAt) {
+                                            const ms = (timing.endedAt || Date.now()) - timing.startedAt;
+                                            tempMsg.toolCalls = tempMsg.toolCalls.map((tc) => (
+                                                String(tc.id) === String(tid) ? { ...tc, durationMs: ms } : tc
+                                            ));
+                                        }
+                                    }
+                                    tempMsg.tool_calls = tempMsg.toolCalls;
+                                    const needsFileApproval = !autoApproveFiles && (tempMsg.toolCalls || []).some(
+                                        t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined && !t.userAction
+                                    );
+                                    const needsSysApproval = (tempMsg.toolCalls || []).some(
+                                        t => SYSTEM_RUN_TOOLS.includes(t.function?.name) && t.result === undefined && !t.userAction
+                                    );
+                                    if (needsFileApproval || needsSysApproval) {
+                                        tempMsg.pendingApproval = true;
+                                        // Stop per-tool timers at proposal time (AI work done; Approve wait doesn't count)
+                                        freezeToolTimingIfAwaitingApproval(tempMsg.toolCalls, markToolTiming, toolTimingsRef);
+                                    }
+
+                                    if (executingTools && msgsArray.length > 0 && msgsArray[msgsArray.length - 1].role === 'assistant') {
+                                        const updated = [...msgsArray];
+                                        const last = { ...updated[updated.length - 1] };
+                                        last.toolCalls = upsertToolCall(getMsgToolCalls(last), parsed.tool);
+                                        last.tool_calls = last.toolCalls;
+                                        if (needsFileApproval || needsSysApproval) {
+                                            last.pendingApproval = true;
+                                            freezeToolTimingIfAwaitingApproval(last.toolCalls, markToolTiming, toolTimingsRef);
+                                        }
+                                        updated[updated.length - 1] = last;
+                                        setMessages(updated);
+                                    } else {
+                                        tempMsg.content = cleanAssistantDisplayContent(currentText) || tempMsg.content || '';
+                                        setMessages([...msgsArray, { ...tempMsg }]);
+                                    }
+                                }
                                 const preview = parseStreamingToolPreview(parsed.tool);
                                 if (preview) {
                                     ensurePreviewFileOpen(preview.path, onOpenFile);
@@ -1109,27 +1632,50 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     continue;
                                 }
                                 
-                                const assistantMsg = { ...parsed.message, responseTime: totalTime };
+                                const assistantMsg = {
+                                    ...parsed.message,
+                                    responseTime: totalTime,
+                                    timestamp: parsed.message.timestamp || tempMsg.timestamp || nowIso(),
+                                };
                                 
                                 if (assistantMsg.content && typeof assistantMsg.content === 'string') {
                                     assistantMsg.content = cleanAssistantDisplayContent(assistantMsg.content);
                                 }
-                                
-                                if (parsed.message.tool_calls && parsed.message.tool_calls.length > 0) {
-                                    assistantMsg.toolCalls = parsed.message.tool_calls;
-                                    const needsApproval = parsed.message.tool_calls.some(t => t.result === undefined);
-                                    const hasWebSearch = parsed.message.tool_calls.some(t => t.function?.name === 'search_web' && t.result === undefined);
-                                    const hasFileWrite = parsed.message.tool_calls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined);
-                                    const hasSystemRun = parsed.message.tool_calls.some(t => SYSTEM_RUN_TOOLS.includes(t.function?.name) && t.result === undefined);
+
+                                // Prefer backend tool_calls; otherwise keep tools streamed via tool_chunk (Cursor)
+                                let finishCalls = parsed.message.tool_calls?.length
+                                    ? [...parsed.message.tool_calls]
+                                    : [];
+                                if (tempMsg.toolCalls?.length) {
+                                    for (const streamed of tempMsg.toolCalls) {
+                                        finishCalls = upsertToolCall(finishCalls, streamed);
+                                    }
+                                }
+                                // Persist per-tool durations
+                                finishCalls = finishCalls.map((tc) => {
+                                    if (tc.durationMs != null) return tc;
+                                    const timing = toolTimingsRef.current[String(tc.id)];
+                                    if (timing?.startedAt) {
+                                        const end = timing.endedAt || Date.now();
+                                        return { ...tc, durationMs: end - timing.startedAt };
+                                    }
+                                    return tc;
+                                });
+                                if (finishCalls.length > 0) {
+                                    assistantMsg.toolCalls = finishCalls;
+                                    assistantMsg.tool_calls = finishCalls;
+                                    const needsApproval = finishCalls.some(t => t.result === undefined && !t.userAction);
+                                    const hasWebSearch = finishCalls.some(t => t.function?.name === 'search_web' && t.result === undefined && !t.userAction);
+                                    const hasFileWrite = !autoApproveFiles && finishCalls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined && !t.userAction);
+                                    const hasSystemRun = finishCalls.some(t => SYSTEM_RUN_TOOLS.includes(t.function?.name) && t.result === undefined && !t.userAction);
                                     if ((!autoApprove || hasWebSearch || hasFileWrite || hasSystemRun) && needsApproval) {
                                         assistantMsg.pendingApproval = true;
+                                        freezeToolTimingIfAwaitingApproval(finishCalls, markToolTiming, toolTimingsRef);
                                     }
-                                    parsed.message.tool_calls.forEach(t => {
+                                    finishCalls.forEach(t => {
                                         if (t.pendingWriteId || (FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined)) {
                                             t.pendingWriteId = t.pendingWriteId || t.id;
                                         }
-                                    });
-                                    parsed.message.tool_calls.forEach(t => {
                                         closeDeletedFile(t);
                                         openFilePreviewFromTool(t, onOpenFile);
                                         if (FILE_WRITE_TOOLS.includes(t.function?.name) && isFileWriteSuccess(t.result)) {
@@ -1143,8 +1689,17 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     const updated = [...msgsArray];
                                     const existing = { ...updated[updated.length - 1] };
                                     if (assistantMsg.toolCalls?.length) {
-                                        existing.toolCalls = assistantMsg.toolCalls;
-                                        existing.tool_calls = assistantMsg.toolCalls;
+                                        // Merge: keep prior userAction flags if backend omitted them
+                                        const prevCalls = existing.toolCalls || existing.tool_calls || [];
+                                        existing.toolCalls = assistantMsg.toolCalls.map((t) => {
+                                            const prev = prevCalls.find(p => p.id && t.id && p.id === t.id);
+                                            return {
+                                                ...t,
+                                                userAction: t.userAction || prev?.userAction,
+                                                pendingWriteId: t.pendingWriteId || prev?.pendingWriteId,
+                                            };
+                                        });
+                                        existing.tool_calls = existing.toolCalls;
                                     }
                                     if (assistantMsg.content) {
                                         const prior = cleanAssistantDisplayContent(existing.content || '');
@@ -1152,7 +1707,9 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                             ? prior + (assistantMsg.content ? '\n' + assistantMsg.content : '')
                                             : (assistantMsg.content || prior);
                                     }
-                                    existing.pendingApproval = false;
+                                    // Keep pausing when more tools still await approval
+                                    existing.pendingApproval = !!assistantMsg.pendingApproval
+                                        || !!(existing.toolCalls || []).some(t => !t.userAction && t.result === undefined);
                                     existing.responseTime = totalTime;
                                     updated[updated.length - 1] = existing;
                                     finalMsgs = updated;
@@ -1180,7 +1737,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             if (parsed.message?.tool_calls?.length) {
                                 assistantMsg.toolCalls = parsed.message.tool_calls;
                                 const hasWebSearch = parsed.message.tool_calls.some(t => t.function?.name === 'search_web' && t.result === undefined);
-                                const hasFileWrite = parsed.message.tool_calls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined);
+                                const hasFileWrite = !autoApproveFiles && parsed.message.tool_calls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined);
                                 const hasSystemRun = parsed.message.tool_calls.some(t => SYSTEM_RUN_TOOLS.includes(t.function?.name) && t.result === undefined);
                                 if ((!autoApprove || hasWebSearch || hasFileWrite || hasSystemRun) && parsed.message.tool_calls.some(t => t.result === undefined)) {
                                     assistantMsg.pendingApproval = true;
@@ -1225,7 +1782,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     if (data.tool_calls && data.tool_calls.length > 0) {
                         assistantMsg.toolCalls = data.tool_calls;
                         const needsApproval = data.tool_calls.some(t => t.result === undefined);
-                        const hasFileWrite = data.tool_calls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined);
+                        const hasFileWrite = !autoApproveFiles && data.tool_calls.some(t => FILE_WRITE_TOOLS.includes(t.function?.name) && t.result === undefined);
                         const hasSystemRun = data.tool_calls.some(t => SYSTEM_RUN_TOOLS.includes(t.function?.name) && t.result === undefined);
                         if ((!autoApprove || hasFileWrite || hasSystemRun) && needsApproval) {
                             assistantMsg.pendingApproval = true;
@@ -1258,14 +1815,19 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         } catch (e) {
             clearInterval(timerRef.current);
             clearTimeout(streamTimeoutId);
+            const msg = String(e?.message || '');
+            const isAbort = e?.name === 'AbortError' || /aborted|signal is aborted/i.test(msg);
+            // Stale null controller race used to surface as "Cannot read properties of null (reading 'signal')"
+            const isStaleSignal = /reading ['"]signal['"]/i.test(msg);
             setMessages(prev => {
                 const updated = [...prev];
-                if (e.name === 'AbortError') {
+                if (isAbort || isStaleSignal) {
                     if (isTimeoutAbortRef.current) {
                         updated.push({ role: 'system', content: 'Request timed out after 5 minutes. Please try again with a shorter prompt.' });
-                    } else {
+                    } else if (!isStaleSignal || userStoppedRef.current) {
                         updated.push({ role: 'system', content: 'Generation stopped by user.' });
                     }
+                    // isStaleSignal without stop → silent (a newer generation already owns the stream)
                 } else {
                     updated.push({ role: 'assistant', content: `Network error: ${e.message || 'Connection failed'}.`, isError: true, errorInfo: { kind: 'network', title: 'Connection problem', detail: `Could not reach the backend (${e.message || 'connection failed'}).`, hint: 'Make sure the Deus backend server is running on port 3001.' } });
                 }
@@ -1276,12 +1838,20 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             clearTimeout(streamTimeoutId);
             setLoading(false);
             window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
-            abortControllerRef.current = null;
+            if (abortControllerRef.current === controller) {
+                abortControllerRef.current = null;
+            }
+
+            // After user Stop — do not drain the message queue (would restart the loop)
+            if (userStoppedRef.current) {
+                setMessageQueue([]);
+                return;
+            }
 
             setMessageQueue(queue => {
                 if (queue.length === 0) return queue;
                 const [next, ...rest] = queue;
-                const userMsg = { role: 'user', content: next };
+                const userMsg = { role: 'user', content: next, timestamp: nowIso() };
                 const chatIdForQueue = generationChatIdRef.current || targetChatId;
                 setMessages(msgs => {
                     const newMsgs = [...msgs, userMsg];
@@ -1293,177 +1863,351 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         }
     };
 
-    const handleToolAction = (msgIdx, toolIdx, action, options = {}) => {
-        const updated = [...messages];
-        const tool = updated[msgIdx].toolCalls[toolIdx];
-        const isTerminalTool = tool?.function && SYSTEM_RUN_TOOLS.includes(tool.function.name);
-        const isFileWrite = tool?.function && FILE_WRITE_TOOLS.includes(tool.function.name);
-        // once = approve/reject only this tool and skip the rest (then run)
-        // all  = handled separately via handleGlobalApproveAll
-        const scope = options.scope || 'once';
+    const commitPendingFileWrite = async (tool) => {
+        const args = parseToolArgs(tool.function?.arguments);
+        // Cursor Write args often omit fileText — do NOT default to '' (that clobbered staged content)
+        let content = args.content ?? args.fileText ?? args.CodeContent ?? args.contents ?? null;
+        const filePath = args.path || args.TargetFile || '';
+        const candidate = tool.pendingWriteId || tool.id;
+        const looksLikeToolId = /^tool[_-]/i.test(String(candidate || ''));
 
-        updated[msgIdx].toolCalls.forEach((t, i) => {
-            if (i === toolIdx) {
-                t.userAction = action;
-                if (action === 'rejected') {
-                    t.result = "Error: User rejected the tool call.";
-                    if (FILE_WRITE_TOOLS.includes(t.function?.name)) discardPreviewFile(t);
-                } else {
-                    // File writes are committed via PendingFileWriteCard before this callback
-                    if (isFileWrite && options.alreadyCommitted) {
-                        if (options.finalContent != null) {
-                            const args = parseToolArgs(t.function.arguments);
-                            args.content = options.finalContent;
-                            if (args.fileText != null) args.fileText = options.finalContent;
-                            if (args.CodeContent != null) args.CodeContent = options.finalContent;
-                            t.function.arguments = typeof t.function.arguments === 'string'
-                                ? JSON.stringify(args)
-                                : args;
-                        }
-                        const args = parseToolArgs(t.function.arguments);
-                        const targetPath = args.path || args.TargetFile;
-                        t.result = `File successfully written: ${targetPath || 'file'}`;
-                        acceptPreviewFile(t);
-                        window.dispatchEvent(new CustomEvent('workspace-changed'));
-                        if (targetPath && onOpenFile) {
-                            const name = targetPath.split(/[/\\]/).pop();
-                            onOpenFile({ path: targetPath, name, isFile: true });
-                        }
-                    } else {
-                        t.result = undefined;
-                        if (action === 'approved' && isTerminalTool) {
-                            openTerminalForTool(t.id);
-                        }
-                        if (t.function && FILE_WRITE_TOOLS.includes(t.function.name)) {
-                            const args = parseToolArgs(t.function.arguments);
-                            const targetPath = args.path || args.TargetFile;
-                            if (targetPath && onOpenFile) {
-                                const name = targetPath.split(/[/\\]/).pop();
-                                onOpenFile({ path: targetPath, name, isFile: true });
-                            }
-                        }
+        const norm = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
+        const want = norm(filePath);
+
+        // Always resolve real pending id by path first (Cursor tool_* ≠ staged fs-/pw- ids)
+        let pid = null;
+        if (filePath) {
+            try {
+                const listRes = await fetch(`http://localhost:3001/api/pending-writes?chatId=${encodeURIComponent(chatId || '')}`);
+                const list = await listRes.json().catch(() => []);
+                const match = (Array.isArray(list) ? list : []).find((p) => {
+                    const a = norm(p.path);
+                    const b = norm(p.targetPath);
+                    return a === want || b === want || a.endsWith('/' + want) || want.endsWith('/' + a)
+                        || a.split('/').pop() === want.split('/').pop();
+                });
+                if (match?.id) {
+                    pid = match.id;
+                    // Prefer staged pending content when tool args have no body
+                    if ((content == null || content === '') && match.content) {
+                        content = match.content;
                     }
                 }
-            } else if (scope === 'once' && !t.userAction && t.result === undefined) {
-                // One-time approval: skip sibling tools so they don't run without consent
-                t.userAction = 'rejected';
-                t.result = "Error: User skipped the tool call.";
-                if (FILE_WRITE_TOOLS.includes(t.function?.name)) {
-                    const pid = t.pendingWriteId || t.id;
-                    if (pid) {
-                        fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/reject`, {
+            } catch (_) { /* ignore */ }
+        }
+        if (!pid && candidate && !looksLikeToolId) pid = candidate;
+        // Last resort: send tool id with path so backend can stage-then-approve
+        if (!pid) pid = candidate || `pw-${Date.now().toString(36)}`;
+
+        // Omit empty content so approve keeps already-staged non-empty bytes
+        const body = { path: filePath, chatId };
+        if (content != null && String(content).length > 0) body.content = content;
+
+        const res = await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+            body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Approve failed — pending write not found');
+        if (data.id) tool.pendingWriteId = data.id;
+        else tool.pendingWriteId = pid;
+        return true;
+    };
+
+    /** Ordered queue of items awaiting approval (message tools first, then orphan pending writes). */
+    const collectPendingApprovalQueue = () => {
+        const current = messagesRef.current || messages;
+        const queue = [];
+        const seen = new Set();
+        for (let mi = 0; mi < current.length; mi++) {
+            const calls = getMsgToolCalls(current[mi]);
+            for (let ti = 0; ti < calls.length; ti++) {
+                const t = calls[ti];
+                if (t.userAction || t.result !== undefined) continue;
+                const key = String(t.pendingWriteId || t.id || `${mi}:${ti}`);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                queue.push({ kind: 'tool', msgIdx: mi, toolIdx: ti, tool: t, key });
+            }
+        }
+        for (const pw of (cursorPendingWritesRef.current || [])) {
+            const key = String(pw.id);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            queue.push({ kind: 'orphan', pending: pw, key });
+        }
+        return queue;
+    };
+
+    /** Approve only the next item in creation order (Approve 1/N). */
+    const handleApproveNext = async () => {
+        const queue = collectPendingApprovalQueue();
+        if (!queue.length || loading) return;
+        const next = queue[0];
+        if (next.kind === 'tool') {
+            await handleToolAction(next.msgIdx, next.toolIdx, 'approved');
+            return;
+        }
+        // Orphan pending write — approve via API then sync message state
+        const pw = next.pending;
+        try {
+            await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pw.id)}/approve`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                body: JSON.stringify({ content: pw.content || '', path: pw.path, chatId }),
+            });
+        } catch (e) {
+            console.error('Approve next — orphan failed:', e);
+            return;
+        }
+        setCursorPendingWrites((prev) => prev.filter((x) => String(x.id) !== String(pw.id)));
+        const current = messagesRef.current || messages;
+        let msgIdx = -1;
+        for (let i = current.length - 1; i >= 0; i--) {
+            if (current[i]?.role === 'assistant') { msgIdx = i; break; }
+        }
+        let nextMessages = current;
+        if (msgIdx >= 0) {
+            const calls = [...getMsgToolCalls(current[msgIdx])];
+            const ci = calls.findIndex((t) => String(t.pendingWriteId || t.id) === String(pw.id));
+            if (ci >= 0) {
+                calls[ci] = {
+                    ...calls[ci],
+                    userAction: 'approved',
+                    result: `File successfully written: ${pw.path || 'file'}`,
+                };
+            }
+            const hasMore = calls.some((t) => !t.userAction && t.result === undefined)
+                || (cursorPendingWritesRef.current || []).some((x) => String(x.id) !== String(pw.id));
+            nextMessages = current.map((m, i) => (
+                i === msgIdx
+                    ? { ...m, toolCalls: calls, tool_calls: calls, pendingApproval: hasMore }
+                    : m
+            ));
+            setMessages(nextMessages);
+            saveMessages(nextMessages, chatId);
+        }
+        setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('accept-preview-file', { detail: { path: pw.path } }));
+            setTimeout(() => window.dispatchEvent(new CustomEvent('workspace-changed')), 200);
+        }, 50);
+        const still = collectPendingApprovalQueue().filter((q) => q.key !== String(pw.id));
+        if (!still.length) {
+            setTimeout(() => {
+                try { triggerGeneration(nextMessages, chatId, true); } catch (e) {
+                    console.error('continue after approve-next failed:', e);
+                }
+            }, 100);
+        }
+    };
+
+    /** Approve every pending file-write / command, then continue once. */
+    const handleApproveAll = async () => {
+        try {
+            const current = messagesRef.current || messages;
+            let msgIdx = -1;
+            for (let i = current.length - 1; i >= 0; i--) {
+                const calls = getMsgToolCalls(current[i]);
+                if (calls.some((t) => !t.userAction && t.result === undefined)) {
+                    msgIdx = i;
+                    break;
+                }
+            }
+            if (msgIdx < 0 && !cursorPendingWritesRef.current.length) return;
+
+            const msg = msgIdx >= 0 ? current[msgIdx] : null;
+            const calls = msg ? [...getMsgToolCalls(msg)] : [];
+            const pendingIdxs = calls
+                .map((t, ti) => (!t.userAction && t.result === undefined ? ti : -1))
+                .filter((ti) => ti >= 0);
+
+            for (const toolIdx of pendingIdxs) {
+                const prevTool = calls[toolIdx] || {};
+                const tool = {
+                    ...prevTool,
+                    function: { name: 'tool', arguments: '{}', ...(prevTool.function || {}) },
+                };
+                if (tool.function.arguments == null) tool.function.arguments = '{}';
+                const isFileWrite = FILE_WRITE_TOOLS.includes(tool.function.name);
+                const isTerminalTool = SYSTEM_RUN_TOOLS.includes(tool.function.name);
+                tool.userAction = 'approved';
+
+                if (isFileWrite) {
+                    try {
+                        await commitPendingFileWrite(tool);
+                    } catch (e) {
+                        console.error('Approve all — file commit failed:', e);
+                        continue;
+                    }
+                    const args = parseToolArgs(tool.function.arguments);
+                    const path = args.path || args.TargetFile || 'file';
+                    tool.result = `File successfully written: ${path}`;
+                    setCursorPendingWrites((prev) => prev.filter((x) => String(x.id) !== String(tool.pendingWriteId || tool.id)));
+                    setTimeout(() => {
+                        acceptPreviewFile(tool);
+                        setTimeout(() => window.dispatchEvent(new CustomEvent('workspace-changed')), 200);
+                    }, 50);
+                } else {
+                    tool.result = undefined;
+                }
+                calls[toolIdx] = tool;
+            }
+
+            // Orphan Cursor pending writes not linked to a tool card
+            const known = new Set(calls.map((t) => String(t.pendingWriteId || t.id)));
+            const orphans = (cursorPendingWritesRef.current || []).filter((pw) => !known.has(String(pw.id)));
+            for (const pw of orphans) {
+                try {
+                    await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pw.id)}/approve`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                        body: JSON.stringify({ content: pw.content || '', path: pw.path, chatId }),
+                    });
+                    setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('accept-preview-file', { detail: { path: pw.path } }));
+                        setTimeout(() => window.dispatchEvent(new CustomEvent('workspace-changed')), 200);
+                    }, 50);
+                } catch (e) {
+                    console.error('Approve all — orphan commit failed:', e);
+                }
+            }
+            if (orphans.length) {
+                setCursorPendingWrites((prev) => prev.filter((x) => !orphans.some((o) => String(o.id) === String(x.id))));
+            }
+
+            const nextMessages = msgIdx >= 0
+                ? current.map((m, i) => (
+                    i === msgIdx
+                        ? { ...m, toolCalls: calls, tool_calls: calls, pendingApproval: false }
+                        : m
+                ))
+                : current;
+            setMessages(nextMessages);
+            saveMessages(nextMessages, chatId);
+            setTimeout(() => {
+                try {
+                    triggerGeneration(nextMessages, chatId, true);
+                } catch (e) {
+                    console.error('continue after approve-all failed:', e);
+                }
+            }, 100);
+        } catch (err) {
+            console.error('handleApproveAll failed:', err);
+        }
+    };
+
+    /** Approve/reject exactly one tool; keep the rest queued for the next step. */
+    const handleToolAction = async (msgIdx, toolIdx, action, options = {}) => {
+        try {
+            const current = messagesRef.current || messages;
+            const msg = current[msgIdx];
+            if (!msg) return;
+
+            const calls = [...getMsgToolCalls(msg)];
+            if (!calls[toolIdx]) return;
+            const prevTool = calls[toolIdx] || {};
+            if (prevTool.userAction && !options.alreadyCommitted) return;
+            if (prevTool.result !== undefined && !options.alreadyCommitted) return;
+
+            const tool = {
+                ...prevTool,
+                function: { name: 'tool', arguments: '{}', ...(prevTool.function || {}) },
+            };
+            if (tool.function.arguments == null) tool.function.arguments = '{}';
+
+            const isTerminalTool = SYSTEM_RUN_TOOLS.includes(tool.function.name);
+            const isFileWrite = FILE_WRITE_TOOLS.includes(tool.function.name);
+            let targetPathForOpen = null;
+
+            tool.userAction = action;
+            if (action === 'rejected') {
+                tool.result = 'Error: User rejected the tool call.';
+                if (isFileWrite) {
+                    const pid = tool.pendingWriteId || tool.id;
+                    if (pid && !options.alreadyCommitted) {
+                        await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/reject`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
                         }).catch(() => {});
                     }
-                    discardPreviewFile(t);
+                    // Defer Monaco discard so DiffEditor can detach cleanly
+                    setTimeout(() => discardPreviewFile(tool), 0);
+                    setCursorPendingWrites(prev => prev.filter(x => String(x.id) !== String(pid)));
                 }
-            }
-        });
-        updated[msgIdx].pendingApproval = false;
-        setMessages(updated);
-        saveMessages(updated, chatId);
-        triggerGeneration(updated, chatId, true);
-    };
-
-    const commitPendingFileWrite = async (tool) => {
-        const pid = tool.pendingWriteId || tool.id;
-        if (!pid) return false;
-        const args = parseToolArgs(tool.function?.arguments);
-        const content = args.content ?? args.fileText ?? args.CodeContent ?? '';
-        const res = await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/approve`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
-            body: JSON.stringify({ content }),
-        });
-        if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            throw new Error(data.error || 'Approve failed');
-        }
-        return true;
-    };
-
-    const handleGlobalToolAction = async (msgIdx, toolIdx, action) => {
-        const updated = [...messages];
-        const tool = updated[msgIdx].toolCalls[toolIdx];
-        const isFileWrite = tool?.function && FILE_WRITE_TOOLS.includes(tool.function.name);
-        tool.userAction = action;
-        if (action === 'rejected') {
-            tool.result = "Error: User rejected the tool call.";
-            if (isFileWrite) {
-                const pid = tool.pendingWriteId || tool.id;
-                if (pid) {
-                    await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/reject`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
-                    }).catch(() => {});
+            } else if (isFileWrite && options.alreadyCommitted) {
+                if (options.finalContent != null) {
+                    const args = parseToolArgs(tool.function.arguments);
+                    args.content = options.finalContent;
+                    if (args.fileText != null) args.fileText = options.finalContent;
+                    if (args.CodeContent != null) args.CodeContent = options.finalContent;
+                    tool.function.arguments = JSON.stringify(args);
                 }
-                discardPreviewFile(tool);
-            }
-        } else if (isFileWrite) {
-            try {
-                await commitPendingFileWrite(tool);
-            } catch (e) {
-                tool.userAction = undefined;
-                console.error(e);
-                return;
-            }
-            const args = parseToolArgs(tool.function.arguments);
-            const targetPath = args.path || args.TargetFile;
-            tool.result = `File successfully written: ${targetPath || 'file'}`;
-            acceptPreviewFile(tool);
-            window.dispatchEvent(new CustomEvent('workspace-changed'));
-            if (targetPath && onOpenFile) {
-                const name = targetPath.split(/[/\\]/).pop();
-                onOpenFile({ path: targetPath, name, isFile: true });
-            }
-        } else {
-            tool.result = undefined;
-        }
-        
-        const hasMore = updated[msgIdx].toolCalls.some(t => !t.userAction && t.result === undefined);
-        if (!hasMore) {
-            updated[msgIdx].pendingApproval = false;
-        }
-        setMessages(updated);
-        saveMessages(updated, chatId);
-        if (!hasMore) {
-            triggerGeneration(updated, chatId, true);
-        }
-    };
-
-    const handleGlobalApproveAll = async (msgIdx) => {
-        const updated = [...messages];
-        for (const t of updated[msgIdx].toolCalls) {
-            if (t.userAction || t.result !== undefined) continue;
-            const isFileWrite = t.function && FILE_WRITE_TOOLS.includes(t.function.name);
-            t.userAction = 'approved';
-            if (isFileWrite) {
+                const args = parseToolArgs(tool.function.arguments);
+                targetPathForOpen = args.path || args.TargetFile || 'file';
+                tool.result = `File successfully written: ${targetPathForOpen}`;
+                setCursorPendingWrites(prev => prev.filter(x => String(x.id) !== String(tool.pendingWriteId || tool.id)));
+            } else if (isFileWrite) {
                 try {
-                    await commitPendingFileWrite(t);
+                    await commitPendingFileWrite(tool);
                 } catch (e) {
-                    t.userAction = undefined;
                     console.error(e);
-                    setMessages([...updated]);
                     return;
                 }
-                const args = parseToolArgs(t.function.arguments);
-                const targetPath = args.path || args.TargetFile;
-                t.result = `File successfully written: ${targetPath || 'file'}`;
-                acceptPreviewFile(t);
-                if (targetPath && onOpenFile) {
-                    const name = targetPath.split(/[/\\]/).pop();
-                    onOpenFile({ path: targetPath, name, isFile: true });
-                }
+                const args = parseToolArgs(tool.function.arguments);
+                targetPathForOpen = args.path || args.TargetFile || 'file';
+                tool.result = `File successfully written: ${targetPathForOpen}`;
+                setCursorPendingWrites(prev => prev.filter(x => String(x.id) !== String(tool.pendingWriteId || tool.id)));
             } else {
-                t.result = undefined;
+                // Approved system/command — leave result undefined so backend executes it
+                // (do not auto-open the bottom terminal)
+                tool.result = undefined;
             }
+
+            calls[toolIdx] = tool;
+            const approvedKey = String(tool.pendingWriteId || tool.id || '');
+            const orphanLeft = (cursorPendingWritesRef.current || []).some(
+                (pw) => String(pw.id) !== approvedKey
+            );
+            const hasMore = calls.some(t => !t.userAction && t.result === undefined) || orphanLeft;
+            const nextMessages = current.map((m, i) => (
+                i === msgIdx
+                    ? { ...m, toolCalls: calls, tool_calls: calls, pendingApproval: hasMore }
+                    : m
+            ));
+            setMessages(nextMessages);
+            saveMessages(nextMessages, chatId);
+
+            // Accept only — delay workspace refresh; do not re-open the same file (Monaco thrash)
+            if (isFileWrite && action === 'approved') {
+                setTimeout(() => {
+                    try {
+                        acceptPreviewFile(tool);
+                        setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('workspace-changed'));
+                        }, 200);
+                    } catch (e) {
+                        console.error('accept preview after approve failed:', e);
+                    }
+                }, 50);
+            }
+
+            // Continue only when: (1) a command needs backend execution, or (2) the queue is empty.
+            // Approving file 1/5 must NOT continue / run installs early.
+            const needsBackendExec = action === 'approved' && !isFileWrite && tool.result === undefined;
+            const shouldContinue = needsBackendExec || (action === 'approved' && !hasMore) || (action === 'rejected' && !hasMore);
+            if (shouldContinue) {
+                setTimeout(() => {
+                    try {
+                        triggerGeneration(nextMessages, chatId, true);
+                    } catch (e) {
+                        console.error('continue after tool action failed:', e);
+                    }
+                }, isFileWrite ? 80 : 0);
+            }
+        } catch (err) {
+            console.error('handleToolAction failed:', err);
         }
-        updated[msgIdx].pendingApproval = false;
-        window.dispatchEvent(new CustomEvent('workspace-changed'));
-        setMessages(updated);
-        saveMessages(updated, chatId);
-        triggerGeneration(updated, chatId, true);
     };
 
     const handleSend = async () => {
@@ -1496,7 +2240,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             }
         }
 
-        const userMsg = { role: 'user', content: input };
+        const userMsg = { role: 'user', content: input, timestamp: nowIso() };
         const newMessages = [...messages, userMsg];
         setMessages(newMessages);
         setInput('');
@@ -1596,58 +2340,16 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         idx={idx}
                         liveToolOutput={liveToolOutput}
                         toolStatuses={toolStatuses}
+                        toolTimings={toolTimings}
                         onDelete={handleDeleteMsg}
                         onEdit={handleEditMsg}
                         onRewind={handleRewind}
                         onToolAction={handleToolAction}
-                        onApproveAll={handleGlobalApproveAll}
                         onOpenFile={onOpenFile}
                         onRetry={handleRetry}
                         chatId={chatId}
                     />
                 ))}
-                {(() => {
-                    const knownIds = new Set();
-                    messages.forEach(m => (m.toolCalls || []).forEach(t => {
-                        if (t.pendingWriteId) knownIds.add(String(t.pendingWriteId));
-                        if (t.id && FILE_WRITE_TOOLS.includes(t.function?.name)) knownIds.add(String(t.id));
-                    }));
-                    const orphanPending = cursorPendingWrites.filter(pw => !knownIds.has(String(pw.id)));
-                    if (!orphanPending.length) return null;
-                    return (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {orphanPending.map(pw => (
-                            <div key={pw.id} style={{
-                                border: '1px solid var(--border-color)',
-                                borderRadius: 'var(--radius-md)',
-                                background: 'var(--bg-tertiary)',
-                                overflow: 'hidden',
-                            }}>
-                                <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--warning)', fontWeight: 600 }}>
-                                    📝 Pending file (from agent): {pw.path}
-                                </div>
-                                <PendingFileWriteCard
-                                    pendingId={pw.id}
-                                    filePath={pw.path}
-                                    initialContent={pw.content || ''}
-                                    chatId={chatId}
-                                    onApproved={() => {
-                                        setCursorPendingWrites(prev => prev.filter(x => x.id !== pw.id));
-                                        window.dispatchEvent(new CustomEvent('workspace-changed'));
-                                        if (pw.path && onOpenFile) {
-                                            const name = String(pw.path).split(/[/\\]/).pop();
-                                            onOpenFile({ path: pw.path, name, isFile: true });
-                                        }
-                                    }}
-                                    onRejected={() => {
-                                        setCursorPendingWrites(prev => prev.filter(x => x.id !== pw.id));
-                                    }}
-                                />
-                            </div>
-                        ))}
-                    </div>
-                    );
-                })()}
                 {loading && <ThinkingIndicator elapsed={elapsed} />}
                 {messageQueue.length > 0 && (
                     <div style={{
@@ -1669,139 +2371,198 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             </div>
 
             <div style={{ padding: '16px', position: 'relative', overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {/* Top Row: Approve buttons only (model selector moved to header) */}
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', zIndex: 300 }}>
-                    
-                    {/* Dynamic Global Approve Buttons */}
-                    {(() => {
-                        let pendingMsgIdx = -1;
-                        let pendingToolIdx = -1;
-                        for (let i = messages.length - 1; i >= 0; i--) {
-                            if (messages[i].pendingApproval) {
-                                pendingMsgIdx = i;
-                                const firstPending = messages[i].toolCalls.findIndex(t => !t.userAction && t.result === undefined);
-                                if (firstPending !== -1) {
-                                    pendingToolIdx = firstPending;
+                {/* Sticky fallback only for pending files not already shown in a message */}
+                {!autoApproveFiles && cursorPendingWrites.length > 0 && (() => {
+                    const known = new Set();
+                    for (const m of messages) {
+                        for (const t of getMsgToolCalls(m)) {
+                            if (t.pendingWriteId) known.add(String(t.pendingWriteId));
+                            if (t.id) known.add(String(t.id));
+                        }
+                    }
+                    const orphans = cursorPendingWrites.filter(pw => !known.has(String(pw.id)));
+                    if (!orphans.length) return null;
+                    const pw = orphans[0];
+                    const queueLabel = orphans.length > 1 ? `1/${orphans.length}` : '';
+                    return (
+                        <PendingFileWriteCard
+                            pendingId={pw.id}
+                            filePath={pw.path}
+                            initialContent={pw.content || ''}
+                            originalContent={pw.originalContent || ''}
+                            chatId={chatId}
+                            deleteRequested={!!pw.deleteRequested}
+                            queueLabel={queueLabel}
+                            onApproved={(finalContent) => {
+                                // Card already committed via API — sync state only; continue only when queue empty
+                                setCursorPendingWrites(prev => prev.filter(x => x.id !== pw.id));
+                                const current = messagesRef.current || messages;
+                                let nextMessages = current.map((m) => {
+                                    const calls = getMsgToolCalls(m);
+                                    if (!calls.length) return m;
+                                    const nextCalls = calls.map((t) => {
+                                        if (String(t.pendingWriteId || t.id) !== String(pw.id)
+                                            && !String(getFileToolPath(t) || '').endsWith(String(pw.path || '').split(/[/\\]/).pop() || '___')) {
+                                            return t;
+                                        }
+                                        return {
+                                            ...t,
+                                            userAction: 'approved',
+                                            result: `File successfully written: ${pw.path || 'file'}`,
+                                            function: {
+                                                ...t.function,
+                                                arguments: JSON.stringify({
+                                                    ...parseToolArgs(t.function?.arguments),
+                                                    path: pw.path,
+                                                    content: finalContent ?? pw.content ?? '',
+                                                }),
+                                            },
+                                        };
+                                    });
+                                    const stillPending = nextCalls.some(x => !x.userAction && x.result === undefined)
+                                        || (cursorPendingWritesRef.current || []).some((x) => String(x.id) !== String(pw.id));
+                                    return { ...m, toolCalls: nextCalls, tool_calls: nextCalls, pendingApproval: stillPending };
+                                });
+                                setMessages(nextMessages);
+                                saveMessages(nextMessages, chatId);
+                                setTimeout(() => {
+                                    window.dispatchEvent(new CustomEvent('accept-preview-file', { detail: { path: pw.path } }));
+                                    setTimeout(() => window.dispatchEvent(new CustomEvent('workspace-changed')), 200);
+                                }, 50);
+                                const still = (cursorPendingWritesRef.current || []).filter((x) => String(x.id) !== String(pw.id));
+                                const toolsLeft = nextMessages.some((m) => getMsgToolCalls(m).some((t) => !t.userAction && t.result === undefined));
+                                if (!still.length && !toolsLeft) {
+                                    setTimeout(() => {
+                                        try { triggerGeneration(nextMessages, chatId, true); } catch (e) {
+                                            console.error('continue after orphan approve failed:', e);
+                                        }
+                                    }, 100);
                                 }
-                                break;
-                            }
-                        }
-                        
-                        if (pendingMsgIdx !== -1 && pendingToolIdx !== -1) {
-                            const currentTool = messages[pendingMsgIdx].toolCalls[pendingToolIdx];
-                            // File writes have their own Approve/Edit card — don't duplicate here
-                            if (FILE_WRITE_TOOLS.includes(currentTool?.function?.name)) {
-                                return null;
-                            }
-                            let toolName = currentTool.function ? currentTool.function.name : 'Unknown';
-                            try {
-                                const args = typeof currentTool.function.arguments === 'string' ? JSON.parse(currentTool.function.arguments) : currentTool.function.arguments;
-                                if (args.command || args.CommandLine) toolName = args.command || args.CommandLine;
-                                else if (args.path || args.TargetFile) toolName = args.path || args.TargetFile;
-                            } catch(e) {}
-                            
-                            if (toolName.length > 22) toolName = toolName.substring(0, 22) + '...';
-                            
-                            return (
-                                <div dir="rtl" style={{ display: 'flex', gap: '6px', height: 'fit-content', flexWrap: 'wrap', width: '100%', alignItems: 'center' }}>
-                                    <button title={`אישור חד פעמי: ${toolName}`} onClick={() => handleToolAction(pendingMsgIdx, pendingToolIdx, 'approved', { scope: 'once' })} style={{ flex: '1 1 130px', minWidth: 0, padding: '7px 10px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', border: '1px solid rgba(39, 201, 63, 0.35)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', overflow: 'hidden', whiteSpace: 'nowrap' }}><Check size={12} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>אישור חד פעמי</span></button>
-                                    <button title="אישור על כל הפעולות הממתינות" onClick={() => handleGlobalApproveAll(pendingMsgIdx)} style={{ flex: '1 1 120px', minWidth: 0, padding: '7px 10px', background: 'rgba(59, 130, 246, 0.15)', color: '#93c5fd', border: '1px solid rgba(59, 130, 246, 0.35)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', whiteSpace: 'nowrap' }}><Check size={12} style={{ flexShrink: 0 }} /><span>אישור על הכל</span></button>
-                                    <button title={`סירוב: ${toolName}`} onClick={() => handleToolAction(pendingMsgIdx, pendingToolIdx, 'rejected')} style={{ flex: '0 1 90px', minWidth: 0, padding: '7px 10px', background: 'var(--bg-secondary)', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', overflow: 'hidden', whiteSpace: 'nowrap' }}><X size={12} style={{ flexShrink: 0 }} /><span>סירוב</span></button>
-                                </div>
-                            );
-                        }
-                        return null;
+                            }}
+                            onRejected={() => {
+                                setCursorPendingWrites(prev => prev.filter(x => x.id !== pw.id));
+                                setMessages((prev) => prev.map((m) => {
+                                    const calls = getMsgToolCalls(m);
+                                    if (!calls.length) return m;
+                                    const nextCalls = calls.map((t) => {
+                                        if (String(t.pendingWriteId || t.id) !== String(pw.id)) return t;
+                                        return {
+                                            ...t,
+                                            userAction: 'rejected',
+                                            result: 'Error: User rejected the tool call.',
+                                        };
+                                    });
+                                    const stillPending = nextCalls.some(x => !x.userAction && x.result === undefined);
+                                    return { ...m, toolCalls: nextCalls, tool_calls: nextCalls, pendingApproval: stillPending };
+                                }));
+                                setTimeout(() => {
+                                    window.dispatchEvent(new CustomEvent('discard-preview-file', { detail: { path: pw.path } }));
+                                }, 50);
+                            }}
+                        />
+                    );
+                })()}
+                {autoApproveFiles && (
+                    <div dir="rtl" style={{ fontSize: 11, color: '#fbbf24', padding: '6px 8px', background: 'rgba(251,191,36,0.08)', borderRadius: 6, border: '1px solid rgba(251,191,36,0.25)' }}>
+                        מצב &quot;מאשר תמיד&quot; פעיל — קבצים נשמרים בלי בקשת אישור. כבה בהגדרות הכלים אם תרצה לאשר ידנית.
+                    </div>
+                )}
+                {/* Approve next (1/N) + Approve all — sequential queue */}
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', zIndex: 300 }}>
+                    {(() => {
+                        const queue = collectPendingApprovalQueue();
+                        const pendingCount = queue.length;
+                        if (pendingCount < 1 || loading) return null;
+                        const nextLabel = queue[0]?.kind === 'orphan'
+                            ? String(queue[0].pending?.path || 'file').split(/[/\\]/).pop()
+                            : (() => {
+                                const t = queue[0].tool;
+                                const name = t?.function?.name || '';
+                                if (FILE_WRITE_TOOLS.includes(name)) {
+                                    return String(getFileToolPath(t) || 'file').split(/[/\\]/).pop();
+                                }
+                                return 'command';
+                            })();
+                        return (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleApproveNext}
+                                    title={`Approve next: ${nextLabel}`}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        padding: '7px 12px',
+                                        fontSize: 12,
+                                        fontWeight: 650,
+                                        borderRadius: 8,
+                                        border: '1px solid rgba(251, 191, 36, 0.5)',
+                                        background: 'rgba(251, 191, 36, 0.12)',
+                                        color: '#fbbf24',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <Check size={14} />
+                                    Approve 1/{pendingCount}
+                                </button>
+                                {pendingCount > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleApproveAll}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: 6,
+                                            padding: '7px 12px',
+                                            fontSize: 12,
+                                            fontWeight: 650,
+                                            borderRadius: 8,
+                                            border: '1px solid rgba(34, 197, 94, 0.45)',
+                                            background: 'rgba(34, 197, 94, 0.14)',
+                                            color: '#4ade80',
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        <Check size={14} />
+                                        Approve all ({pendingCount})
+                                    </button>
+                                )}
+                            </>
+                        );
                     })()}
                 </div>
 
-                {loading && (() => {
+                {(() => {
                     const lastMsg = messages[messages.length - 1];
-                    const commandTools = (lastMsg && lastMsg.toolCalls) ? lastMsg.toolCalls.filter(t => t.function && ['run_terminal_command', 'run_command', 'manage_background_tasks', 'manage_task'].includes(t.function.name)) : [];
-                    const hasCommands = commandTools.length > 0;
-                    
-                    const fileTools = (lastMsg && lastMsg.toolCalls) ? lastMsg.toolCalls.filter(t => t.function && FILE_WRITE_TOOLS.includes(t.function.name)) : [];
-                    const hasFileEdits = fileTools.length > 0;
-                    
-                    let statusText = 'AI is processing...';
-                    if (hasCommands) statusText = 'Executing command tasks... (Click to view terminal)';
-                    else if (hasFileEdits) statusText = 'Editing files...';
-                    
-                    const content = (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)', fontSize: '11px', fontFamily: 'var(--font-mono)' }}>
-                            <Loader size={12} style={{ animation: 'spin 1.5s linear infinite' }} />
-                            <span>{statusText}</span>
-                            {hasFileEdits && (
-                                <div style={{ display: 'flex', gap: '4px', marginLeft: '8px', overflowX: 'auto', maxWidth: '200px' }}>
-                                    {fileTools.map((t, i) => {
-                                        let fileName = 'Unknown';
-                                        try {
-                                            const args = typeof t.function.arguments === 'string' ? JSON.parse(t.function.arguments) : t.function.arguments;
-                                            const pathStr = args.TargetFile || args.path || '';
-                                            fileName = pathStr.split(/[/\\]/).pop();
-                                        } catch(e) {}
-                                        return <span key={i} style={{ background: 'rgba(0, 255, 100, 0.1)', color: 'var(--success)', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', whiteSpace: 'nowrap' }}>{fileName}</span>;
-                                    })}
-                                </div>
-                            )}
+                    const lastCalls = getMsgToolCalls(lastMsg);
+                    const commandTools = lastCalls.filter(t => t.function && ['run_terminal_command', 'run_command', 'shell', 'manage_running_tasks', 'manage_background_tasks', 'manage_task'].includes(t.function.name));
+                    const fileTools = lastCalls.filter(t => t.function && FILE_WRITE_TOOLS.includes(t.function.name));
+                    const pendingNames = [
+                        ...fileTools.map((t) => {
+                            try {
+                                const args = typeof t.function.arguments === 'string' ? JSON.parse(t.function.arguments) : t.function.arguments;
+                                return String(args?.TargetFile || args?.path || '').split(/[/\\]/).pop();
+                            } catch (_) { return ''; }
+                        }).filter(Boolean),
+                        ...cursorPendingWrites.map((pw) => String(pw.path || '').split(/[/\\]/).pop()).filter(Boolean),
+                    ];
+                    const uniqueFiles = [...new Set(pendingNames.filter(Boolean))];
+                    let aiStatusText = 'AI is processing…';
+                    if (commandTools.length > 0) aiStatusText = 'Executing commands…';
+                    else if (uniqueFiles.length > 0) aiStatusText = 'Editing files…';
+                    return (
+                        <div style={{ marginBottom: 8 }}>
+                            <RunningTasks
+                                chatId={chatId}
+                                aiLoading={loading}
+                                aiStatusText={aiStatusText}
+                                aiFileNames={uniqueFiles}
+                                onStopAi={handleStop}
+                            />
                         </div>
                     );
-                    
-                    const stopBtn = (
-                        <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleStop(); }} style={{ background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
-                            <Square size={10} fill="currentColor" /> Stop Task
-                        </button>
-                    );
-
-                    if (hasCommands) {
-                        return (
-                            <details 
-                                style={{ background: 'rgba(40, 200, 220, 0.05)', border: '1px solid rgba(40, 200, 220, 0.2)', borderRadius: 'var(--radius-md)', zIndex: 250, overflow: 'hidden' }}
-                                onToggle={(e) => {
-                                    if (e.target.open) openTerminalForTool(commandTools[0]?.id);
-                                }}
-                            >
-                                <summary 
-                                    style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', outline: 'none', listStyle: 'none' }}
-                                    onClick={() => openTerminalForTool(commandTools[0]?.id)}
-                                >
-                                    {content}
-                                    {stopBtn}
-                                </summary>
-                                <div style={{ padding: '12px', borderTop: '1px solid rgba(40, 200, 220, 0.2)', maxHeight: '200px', overflowY: 'auto', fontSize: '11px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', whiteSpace: 'pre-wrap', background: 'rgba(0,0,0,0.2)' }}>
-                                    {commandTools.map((t, i) => {
-                                        let args = {};
-                                        if (t.function && t.function.arguments) {
-                                            try { args = typeof t.function.arguments === 'string' ? JSON.parse(t.function.arguments) : t.function.arguments; } catch(e) {}
-                                        }
-                                        const title = t.function ? t.function.name : 'Unknown Tool';
-                                        const name = args.command || args.CommandLine || args.TargetFile || args.path || title;
-                                        const output = liveToolOutput[t.id] || (toolStatuses[t.id] === 'completed' ? (t.result ? formatTerminalToolDetails(t.result) : 'Finished.') : (t.userAction === 'rejected' ? 'Skipped.' : 'Running...'));
-                                        return (
-                                            <div 
-                                                key={i} 
-                                                onClick={() => openTerminalForTool(t.id)}
-                                                style={{ marginBottom: i < commandTools.length - 1 ? '8px' : '0', borderBottom: i < commandTools.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none', paddingBottom: i < commandTools.length - 1 ? '8px' : '0', cursor: 'pointer' }}
-                                                title="Click to view live terminal"
-                                            >
-                                                <div style={{ color: 'var(--accent-primary)', fontWeight: 600, marginBottom: '4px' }}>[{title}] {name}</div>
-                                                <div style={{ opacity: 0.7, wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}>{typeof output === 'string' ? formatTerminalToolDetails(output) : output}</div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </details>
-                        );
-                    } else {
-                        return (
-                            <div style={{ padding: '8px 12px', background: 'rgba(40, 200, 220, 0.05)', border: '1px solid rgba(40, 200, 220, 0.2)', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 250 }}>
-                                {content}
-                                {stopBtn}
-                            </div>
-                        );
-                    }
                 })()}
-
-                <ChatProcessManager chatId={chatId} />
 
                 <div style={{
                     display: 'flex', flexDirection: 'column', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
@@ -1957,7 +2718,20 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                             onChange={() => setAutoApprove(!autoApprove)}
                                             style={{ accentColor: 'var(--success)' }}
                                         />
-                                        Auto approve (לא כולל הרצות מערכת / כתיבת קבצים)
+                                        Auto approve כלים (לא כולל הרצות מערכת)
+                                    </label>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: autoApproveFiles ? 'var(--success)' : 'var(--text-secondary)', cursor: 'pointer' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={autoApproveFiles}
+                                            onChange={() => {
+                                                const next = !autoApproveFiles;
+                                                setAutoApproveFiles(next);
+                                                try { safeStorage.setItem('deus_auto_approve_files', next ? '1' : '0'); } catch (_) {}
+                                            }}
+                                            style={{ accentColor: 'var(--success)' }}
+                                        />
+                                        מאשר תמיד — שמירת קבצים אוטומטית (בלי שאלת אישור)
                                     </label>
                                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: systemAccess ? 'var(--danger)' : 'var(--text-secondary)', cursor: 'pointer' }}>
                                         <input 

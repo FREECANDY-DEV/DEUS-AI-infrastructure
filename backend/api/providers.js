@@ -5,6 +5,29 @@ const { GoogleGenAI } = require('@google/genai');
 
 // Durable Cursor SDK agents for Pro IDE multi-turn chats (keyed by chatId).
 const cursorAgents = new Map();
+/** Active Cursor runs that can be cancelled via Stop (keyed by chatId). */
+const cursorActiveRuns = new Map();
+
+function isChatCancelled(chatKey) {
+    return !!(global.deusCancelledChats && global.deusCancelledChats.has(String(chatKey || '')));
+}
+
+function clearChatCancelled(chatKey) {
+    if (global.deusCancelledChats) global.deusCancelledChats.delete(String(chatKey || ''));
+}
+
+async function cancelCursorRun(chatKey) {
+    const key = String(chatKey || 'default');
+    const run = cursorActiveRuns.get(key);
+    if (!run) return { ok: false, reason: 'no_active_run' };
+    try {
+        if (typeof run.cancel === 'function') {
+            await run.cancel();
+        }
+    } catch (_) { /* ignore */ }
+    cursorActiveRuns.delete(key);
+    return { ok: true };
+}
 
 const loadCursorSdk = async () => import('@cursor/sdk');
 
@@ -94,83 +117,283 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
 
     if (!agent) agent = await createAgent();
 
+    // Stop flags are cleared when a new /api/chat request starts (not here),
+    // so a Stop pressed while the request is starting still wins.
+    if (isChatCancelled(chatKey)) {
+        return {
+            role: 'assistant',
+            content: 'Stopped by user.',
+            cursorAgentId: agent.agentId || agent.id || null,
+            stoppedByUser: true,
+        };
+    }
+
     let run;
+    // Placeholder so Stop during agent.send() can still mark cancel
+    cursorActiveRuns.set(chatKey, {
+        cancel: async () => {},
+        status: 'starting',
+    });
     try {
         run = await agent.send(prompt);
     } catch (sendErr) {
-        if (!isMissing(sendErr)) throw sendErr;
+        if (!isMissing(sendErr)) {
+            cursorActiveRuns.delete(chatKey);
+            throw sendErr;
+        }
         cursorAgents.delete(chatKey);
         agent = await createAgent();
         run = await agent.send(prompt);
     }
 
-    const { handleCursorStreamEvent } = require('../utils/cursor-shell-tracker');
-    const { handleCursorWriteEvent, isWriteToolName } = require('../utils/pending-writes');
+    if (isChatCancelled(chatKey)) {
+        try { if (run && typeof run.cancel === 'function') await run.cancel(); } catch (_) {}
+        cursorActiveRuns.delete(chatKey);
+        return {
+            role: 'assistant',
+            content: 'Stopped by user.',
+            cursorAgentId: agent.agentId || agent.id || null,
+            stoppedByUser: true,
+        };
+    }
+
+    cursorActiveRuns.set(chatKey, run);
+
+    const { handleCursorStreamEvent, stopTrackedTool, isShellToolName, extractCommand } = require('../utils/cursor-shell-tracker');
+    const {
+        handleCursorWriteEvent,
+        isWriteToolName,
+        getEventToolName,
+        approvePendingWrite,
+    } = require('../utils/pending-writes');
+    const {
+        createWorkspaceSnapshot,
+        stageWorkspaceDiffs,
+    } = require('../utils/workspace-file-gate');
+
+    const allowShellAuto = !!context.autoApprove;
+    /** Shell/install tools blocked until the user approves in DEUS (Cursor otherwise runs them immediately). */
+    const pendingShellTools = [];
+    let pausedForApproval = false;
 
     let content = '';
-    // Always consume the stream when available so shell/write tool_calls are tracked.
-    if (typeof run.stream === 'function') {
-        try {
-            for await (const event of run.stream()) {
-                try {
-                    handleCursorStreamEvent(event, { chatId: chatKey, cwd });
-                } catch (_) { /* ignore tracker errors */ }
+    let cancelled = false;
+    let workspaceSnapshot = null;
+    try {
+        workspaceSnapshot = await createWorkspaceSnapshot(cwd);
+    } catch (e) {
+        console.warn('[cursor] workspace snapshot failed:', e?.message || e);
+    }
 
+    const scanWorkspace = async (reason) => {
+        if (!workspaceSnapshot || context.autoApproveFiles) {
+            if (workspaceSnapshot && context.autoApproveFiles) {
                 try {
-                    if (event?.type === 'tool_call' && isWriteToolName(event.name)) {
-                        // Capture Cursor writes into pending approval (revert disk until user approves)
-                        // eslint-disable-next-line no-await-in-loop
-                        await handleCursorWriteEvent(event, { chatId: chatKey, cwd });
-                    }
-                } catch (_) { /* ignore write staging errors */ }
-
-                if (event?.type === 'assistant' && event.message?.content) {
-                    for (const block of event.message.content) {
-                        if (block?.type === 'text' && block.text) {
-                            content += block.text;
-                            if (onChunk) onChunk(block.text);
-                        }
-                    }
-                } else if (event?.type === 'text' && event.text) {
-                    content += event.text;
-                    if (onChunk) onChunk(event.text);
-                } else if (event?.type === 'tool_call' && onChunk) {
-                    try {
-                        onChunk(null, {
-                            id: event.call_id || event.callId,
-                            function: {
-                                name: event.name || 'shell',
-                                arguments: typeof event.args === 'string'
-                                    ? event.args
-                                    : JSON.stringify(event.args || {}),
-                            },
-                            status: event.status,
-                        });
-                    } catch (_) {}
+                    await stageWorkspaceDiffs(workspaceSnapshot, {
+                        chatId: chatKey,
+                        autoApproveFiles: true,
+                    });
+                } catch (e) {
+                    console.warn('[cursor] workspace auto-approve scan failed:', reason, e?.message || e);
                 }
             }
-        } catch (_) {
-            // Fall through to wait() if streaming shape differs.
+            return;
+        }
+        try {
+            const staged = await stageWorkspaceDiffs(workspaceSnapshot, {
+                chatId: chatKey,
+                autoApproveFiles: false,
+            });
+            if (staged?.length) {
+                console.log(`[cursor] staged ${staged.length} file change(s) for approval (${reason})`);
+            }
+        } catch (e) {
+            console.warn('[cursor] workspace scan failed:', reason, e?.message || e);
+        }
+    };
+
+    // Always consume the stream when available so shell/write tool_calls are tracked.
+    try {
+        if (typeof run.stream === 'function') {
+            try {
+                for await (const event of run.stream()) {
+                    if (isChatCancelled(chatKey)) {
+                        cancelled = true;
+                        try { await run.cancel(); } catch (_) {}
+                        break;
+                    }
+                    try {
+                        handleCursorStreamEvent(event, { chatId: chatKey, cwd });
+                    } catch (_) { /* ignore tracker errors */ }
+
+                    try {
+                        const toolName = getEventToolName(event) || event?.name;
+                        const st = String(event?.status || '').toLowerCase();
+                        const callId = event?.call_id || event?.callId || event?.id;
+
+                        // Gate shell: Cursor runs commands immediately — stop & queue for DEUS approval
+                        if (!allowShellAuto && event?.type === 'tool_call' && isShellToolName(toolName)) {
+                            const args = event.args || getEventArgsSafe(event) || {};
+                            const cmd = extractCommand(args) || '';
+                            const shellTool = {
+                                id: callId || `shell-${Date.now().toString(36)}`,
+                                function: {
+                                    name: 'run_terminal_command',
+                                    arguments: typeof args === 'string'
+                                        ? args
+                                        : JSON.stringify({
+                                            ...(typeof args === 'object' ? args : {}),
+                                            command: cmd || (typeof args === 'object' ? args.command : '') || '',
+                                        }),
+                                },
+                                status: 'pending',
+                            };
+                            if (!pendingShellTools.some((t) => String(t.id) === String(shellTool.id))) {
+                                pendingShellTools.push(shellTool);
+                            }
+                            try { stopTrackedTool(shellTool.id); } catch (_) {}
+                            if (onChunk) onChunk(null, shellTool);
+                            if (st === 'running' || st === 'in_progress' || st === '' || st === 'completed') {
+                                pausedForApproval = true;
+                                cancelled = true;
+                                try { await run.cancel(); } catch (_) {}
+                                console.log('[cursor] paused shell for user approval:', (cmd || '').slice(0, 120));
+                                break;
+                            }
+                        }
+
+                        if (event?.type === 'tool_call' && isWriteToolName(toolName)) {
+                            // Capture Cursor writes into pending approval (revert disk until user approves)
+                            // eslint-disable-next-line no-await-in-loop
+                            const staged = await handleCursorWriteEvent(event, { chatId: chatKey, cwd });
+                            if (context.autoApproveFiles && staged?.phase === 'staged' && staged.pending?.id) {
+                                // eslint-disable-next-line no-await-in-loop
+                                await approvePendingWrite(staged.pending.id);
+                            }
+                        }
+                        // After any completed tool, scan disk — catches write/edit/shell redirects
+                        if (event?.type === 'tool_call' && (st === 'completed' || st === 'error')) {
+                            // eslint-disable-next-line no-await-in-loop
+                            await scanWorkspace(`tool:${toolName || 'unknown'}`);
+                        }
+                    } catch (writeErr) {
+                        console.warn('[cursor] write staging error:', writeErr?.message || writeErr);
+                    }
+
+                    if (event?.type === 'assistant' && event.message?.content) {
+                        for (const block of event.message.content) {
+                            if (block?.type === 'text' && block.text) {
+                                content += block.text;
+                                if (onChunk) onChunk(block.text);
+                            }
+                        }
+                    } else if (event?.type === 'text' && event.text) {
+                        content += event.text;
+                        if (onChunk) onChunk(event.text);
+                    } else if (event?.type === 'tool_call' && onChunk) {
+                        try {
+                            const toolName = getEventToolName(event) || event.name || 'shell';
+                            if (!allowShellAuto && isShellToolName(toolName)) {
+                                // already emitted as pending run_terminal_command above
+                            } else {
+                                onChunk(null, {
+                                    id: event.call_id || event.callId,
+                                    function: {
+                                        name: toolName,
+                                        arguments: typeof event.args === 'string'
+                                            ? event.args
+                                            : JSON.stringify(event.args || getEventArgsSafe(event) || {}),
+                                    },
+                                    status: event.status,
+                                });
+                            }
+                        } catch (_) {}
+                    }
+                }
+            } catch (streamErr) {
+                console.warn('[cursor] stream error:', streamErr?.message || streamErr);
+                // Fall through to wait() if streaming shape differs.
+            }
+        }
+
+        // Final sweep — any leftover writes after stream ends
+        await scanWorkspace('end');
+
+        if (pausedForApproval) {
+            try { await run.cancel(); } catch (_) {}
+            await scanWorkspace('paused');
+            return {
+                role: 'assistant',
+                content: content || 'Waiting for your approval before running commands.',
+                cursorAgentId: agent.agentId || agent.id || null,
+                tool_calls: pendingShellTools,
+                pausedForApproval: true,
+            };
+        }
+
+        if (cancelled || isChatCancelled(chatKey)) {
+            try { await run.cancel(); } catch (_) {}
+            return {
+                role: 'assistant',
+                content: content || 'Stopped by user.',
+                cursorAgentId: agent.agentId || agent.id || null,
+                stoppedByUser: true,
+                tool_calls: pendingShellTools.length ? pendingShellTools : undefined,
+            };
+        }
+
+        const result = await run.wait();
+        await scanWorkspace('wait');
+        if (isChatCancelled(chatKey) || result?.status === 'cancelled') {
+            return {
+                role: 'assistant',
+                content: content || 'Stopped by user.',
+                cursorAgentId: agent.agentId || agent.id || null,
+                stoppedByUser: true,
+                tool_calls: pendingShellTools.length ? pendingShellTools : undefined,
+            };
+        }
+
+        const finalText = extractCursorText(result) || content || '';
+        if (onChunk && finalText && !content) {
+            // No streamed tokens — emit the full answer once so the UI still updates.
+            onChunk(finalText);
+        }
+
+        if (result?.status === 'error' || result?.status === 'ERROR') {
+            throw new Error(result?.error?.message || finalText || 'Cursor run failed');
+        }
+
+        return {
+            role: 'assistant',
+            content: finalText || 'The Cursor agent finished but returned no text.',
+            cursorAgentId: agent.agentId || agent.id || null,
+            tool_calls: pendingShellTools.length ? pendingShellTools : undefined,
+        };
+    } finally {
+        if (cursorActiveRuns.get(chatKey) === run) cursorActiveRuns.delete(chatKey);
+        // Close leftover agent shells after the turn (not while paused waiting for Approve)
+        if (!pausedForApproval) {
+            try {
+                const { cleanupFinishedAgentProcesses } = require('../utils/cursor-shell-tracker');
+                cleanupFinishedAgentProcesses(chatKey);
+            } catch (_) {}
         }
     }
-
-    const result = await run.wait();
-    const finalText = extractCursorText(result) || content || '';
-    if (onChunk && finalText && !content) {
-        // No streamed tokens — emit the full answer once so the UI still updates.
-        onChunk(finalText);
-    }
-
-    if (result?.status === 'error' || result?.status === 'ERROR') {
-        throw new Error(result?.error?.message || finalText || 'Cursor run failed');
-    }
-
-    return {
-        role: 'assistant',
-        content: finalText || 'The Cursor agent finished but returned no text.',
-        cursorAgentId: agent.agentId || agent.id || null
-    };
 };
+
+function getEventArgsSafe(event) {
+    try {
+        const { getEventToolName: _n } = require('../utils/pending-writes');
+        if (event?.args != null) return event.args;
+        if (event?.tool_call && typeof event.tool_call === 'object') {
+            const keys = Object.keys(event.tool_call);
+            const first = keys[0] ? event.tool_call[keys[0]] : null;
+            return first?.args || first || {};
+        }
+    } catch (_) {}
+    return {};
+}
 
 const openaiAdapter = async (model, apiKey, baseURL, systemPrompt, messages, tools) => {
     const client = new OpenAI({ apiKey, baseURL });
@@ -407,4 +630,4 @@ const callAI = async (provider, model, apiKeys, systemPrompt, messages, tools, o
     }
 };
 
-module.exports = { callAI };
+module.exports = { callAI, cancelCursorRun, clearChatCancelled, isChatCancelled };

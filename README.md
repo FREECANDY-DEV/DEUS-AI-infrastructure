@@ -176,7 +176,7 @@ every chat → own folder under `backend/data/projects/`
 <td valign="top">
 
 - 🧢 **PRO** → Monaco IDE synced from chat  
-- 🖥 **WebSocket terminal** + background tasks  
+- 🖥 **WebSocket terminal** + running tasks  
 - 📓 **Notebook** — Obsidian-style local notes  
 - 📄 **Docs** — person blueprints & dossiers  
 - 🎯 **Bounty** — kill-chain checklist · nmap · xterm panes  

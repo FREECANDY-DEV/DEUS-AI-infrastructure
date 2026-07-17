@@ -34,7 +34,7 @@ const normalizeToolCall = (tool) => {
             args = JSON.stringify({ raw: args });
         }
     }
-    return {
+    const out = {
         id: tool.id || ('call_' + Math.random().toString(36).substring(2, 10)),
         type: 'function',
         function: {
@@ -42,6 +42,15 @@ const normalizeToolCall = (tool) => {
             arguments: args
         }
     };
+    // Preserve approval / execution state across sequential approve→execute rounds
+    if (tool.result !== undefined) out.result = tool.result;
+    if (tool.userAction) out.userAction = tool.userAction;
+    if (tool.pendingWriteId) out.pendingWriteId = tool.pendingWriteId;
+    if (tool.pendingTempPath) out.pendingTempPath = tool.pendingTempPath;
+    if (tool.originalContent != null) out.originalContent = tool.originalContent;
+    if (tool.diff) out.diff = tool.diff;
+    if (tool.isManual) out.isManual = true;
+    return out;
 };
 
 const sendStreamFinish = (res, payload) => {
@@ -273,7 +282,7 @@ const tools = [
           },
           is_background: {
             type: 'boolean',
-            description: 'If true, the command will be spawned as a background task and return immediately. Use this for long-running processes.'
+            description: 'If true, the command will be spawned as a running task and return immediately. Use this for long-running processes.'
           }
         },
         required: ['command']
@@ -283,8 +292,23 @@ const tools = [
   {
     type: 'function',
     function: {
+      name: 'manage_running_tasks',
+      description: 'List all active running tasks or kill a specific task by its ID. (Alias: manage_background_tasks)',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'kill'], description: 'Action to perform.' },
+          taskId: { type: 'string', description: 'The ID of the task to kill (required if action is "kill").' }
+        },
+        required: ['action']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'manage_background_tasks',
-      description: 'List all active background tasks or kill a specific task by its ID.',
+      description: 'Deprecated alias of manage_running_tasks — list or kill running tasks by ID.',
       parameters: {
         type: 'object',
         properties: {
@@ -493,7 +517,7 @@ const availableFunctions = {
 
       if (args.is_background) {
           const taskId = spawnBackgroundTask(args.command, cwd, null, shellType, 'agent', chatId);
-          return `Background task started with ID: ${taskId}\nUse the manage_background_tasks tool to list or kill it.`;
+          return `Running task started with ID: ${taskId}\nUse the manage_running_tasks tool to list or kill it.`;
       }
 
       return new Promise((resolve) => {
@@ -566,6 +590,14 @@ const availableFunctions = {
                        if (ws.readyState === 1) ws.send(closeStr);
                   }
               }
+
+              // Sweep accidental orphans (not explicit Start-Process / background)
+              try {
+                  const { killCommandThoroughly, isExplicitBackground } = require('../utils/cursor-shell-tracker');
+                  if (!isExplicitBackground(args.command, args)) {
+                      killCommandThoroughly(args.command, null);
+                  }
+              } catch (_) {}
               
               if (toolId) {
                   global.activeToolProcesses.delete(toolId);
@@ -590,20 +622,20 @@ const availableFunctions = {
           });
       });
   },
-  manage_background_tasks: async (args, req) => {
+  manage_running_tasks: async (args, req) => {
       try {
           const chatId = getChatIdFromReq(req);
           if (args.action === 'list') {
               const { listRunningProcesses } = require('./tasks');
               const procs = listRunningProcesses(chatId);
-              if (!procs.length) return "No active background tasks for this chat.";
-              let result = "Active Background Tasks (this chat):\n";
+              if (!procs.length) return 'No active running tasks for this chat.';
+              let result = 'Running tasks (this chat):\n';
               for (const t of procs) {
                   result += `- ${t.id} | Status: ${t.status} | Command: ${t.command}\n`;
               }
               return result;
           } else if (args.action === 'kill') {
-              if (!args.taskId) return "Error: taskId is required to kill a task.";
+              if (!args.taskId) return 'Error: taskId is required to kill a task.';
               const { killProcessById, listRunningProcesses } = require('./tasks');
               const owned = listRunningProcesses(chatId).some(p => p.id === args.taskId);
               if (!owned && !(global.activeTasks && global.activeTasks.has(args.taskId) && global.activeTasks.get(args.taskId).chatId === chatId)) {
@@ -613,17 +645,32 @@ const availableFunctions = {
               if (!result.ok) return `Error: ${result.error || 'Failed to kill task'}`;
               return `Successfully killed task ${args.taskId}`;
           }
-          return "Error: Invalid action.";
+          return 'Error: Invalid action.';
       } catch (e) {
-          return `Error managing background tasks: ${e.message}`;
+          return `Error managing running tasks: ${e.message}`;
       }
-  }
+  },
 };
+
+// Backward-compatible aliases → running tasks
+availableFunctions.manage_background_tasks = (args, req) => availableFunctions.manage_running_tasks(args, req);
+availableFunctions.manage_task = (args, req) => availableFunctions.manage_running_tasks(args, req);
+// Cursor / alternate names → DEUS shell executor (used after user approves)
+availableFunctions.shell = (args, req, toolId) => availableFunctions.run_terminal_command(args, req, toolId);
+availableFunctions.run_command = (args, req, toolId) => availableFunctions.run_terminal_command(args, req, toolId);
+availableFunctions.Shell = (args, req, toolId) => availableFunctions.run_terminal_command(args, req, toolId);
 
 router.post('/', async (req, res) => {
     try {
         const { model, role, enableTools, permissions, allowedTools, activeFile, openFiles } = req.body;
         const messages = normalizeMessagesForApi(req.body.messages);
+        const requestChatId = getChatIdFromReq(req);
+        // Fresh user message: allow tools/runs again after a previous Stop
+        try {
+            const { clearChatCancelled } = require('./providers');
+            if (requestChatId) clearChatCancelled(requestChatId);
+            if (global.deusUserStoppedToolIds) global.deusUserStoppedToolIds.clear();
+        } catch (_) {}
 
         // Fetch config to get dynamic roles
         const dataDir = path.join(__dirname, '../data');
@@ -826,11 +873,21 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         onChunk,
                         {
                             cwd: root,
-                            chatId: getChatIdFromReq(req),
-                            agentId: req.body.cursorAgentId || null
+                            chatId: requestChatId,
+                            agentId: req.body.cursorAgentId || null,
+                            autoApproveFiles: !!req.body.autoApproveFiles,
+                            autoApprove: !!req.body.autoApprove,
                         }
                     );
                     currentResponse = { message: aiMsg };
+                    if (aiMsg?.stoppedByUser) {
+                        if (isStreaming) {
+                            sendStreamFinish(res, { message: aiMsg });
+                        } else {
+                            res.json({ message: aiMsg });
+                        }
+                        return;
+                    }
                 } catch (providerErr) {
                     const msg = providerErr.message || 'AI provider request failed';
                     if (isStreaming) {
@@ -1038,27 +1095,33 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                             let targetPath = path.resolve(root, args.path);
                             if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
                             const oldContent = await fs.readFile(targetPath, 'utf8');
+                            tool.originalContent = oldContent;
                             if (oldContent !== args.content) {
                                 tool.diff = diff.diffLines(oldContent, args.content);
                             }
                         } catch(e) {
-                            // File doesn't exist or diff error, ignore
+                            // File doesn't exist — treat as new file (all additions)
+                            tool.originalContent = '';
                         }
                     }
                 }
             }
 
-            const needsSearchApproval = currentResponse.message.tool_calls.some(t => t.function?.name === 'search_web');
             const FILE_WRITE_NAMES = ['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'write'];
             const SYSTEM_RUN_NAMES = [
                 'run_terminal_command', 'run_command', 'shell',
                 'create_folder', 'delete_file', 'move_file',
-                'manage_background_tasks', 'manage_task',
+                'manage_running_tasks', 'manage_background_tasks', 'manage_task',
             ];
-            const needsFileWriteApproval = currentResponse.message.tool_calls.some(t => FILE_WRITE_NAMES.includes(t.function?.name));
-            const needsSystemRunApproval = currentResponse.message.tool_calls.some(t => SYSTEM_RUN_NAMES.includes(t.function?.name));
-            // File writes + system runs ALWAYS require final user approval (even if autoApprove is on).
-            if ((!req.body.autoApprove || needsSearchApproval || needsFileWriteApproval || needsSystemRunApproval) && !req.body.executingTools) {
+            const autoApproveFiles = !!req.body.autoApproveFiles;
+            // Per-tool approval rules (file writes can be unlocked via "כן לכל הזמן")
+            const needsManualApproval = currentResponse.message.tool_calls.some((t) => {
+                const n = t.function?.name;
+                if (FILE_WRITE_NAMES.includes(n)) return !autoApproveFiles;
+                if (SYSTEM_RUN_NAMES.includes(n) || n === 'search_web') return true;
+                return !req.body.autoApprove;
+            });
+            if (needsManualApproval && !req.body.executingTools) {
                 if (isStreaming) {
                     for (const tool of currentResponse.message.tool_calls) {
                         if (FILE_WRITE_NAMES.includes(tool.function?.name)) {
@@ -1112,7 +1175,25 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             // Collect tool calls for the frontend
             allToolCalls.push(...currentResponse.message.tool_calls);
             
+            // Sequential approvals: run one approved tool at a time unless every remaining
+            // tool is already approved (Approve all) — then run them all in order.
+            const toolNeedsApproval = (t) => {
+                const n = t.function?.name;
+                const isFileWrite = FILE_WRITE_NAMES.includes(n);
+                const isSystemRun = SYSTEM_RUN_NAMES.includes(n) || n === 'search_web';
+                return isFileWrite ? !autoApproveFiles : (isSystemRun || !req.body.autoApprove);
+            };
+            const awaitingUser = currentResponse.message.tool_calls.filter(
+                (t) => t.result === undefined && toolNeedsApproval(t) && t.userAction !== 'approved'
+            );
+            const runAllApproved = req.body.executingTools && awaitingUser.length === 0;
+            let ranOneApprovedThisPass = false;
             for (const tool of currentResponse.message.tool_calls) {
+                // User hit Stop — do not start/continue more tools
+                if (requestChatId && global.deusCancelledChats?.has(String(requestChatId))) {
+                    tool.result = tool.result ?? 'Error: Stopped by user.';
+                    break;
+                }
                 const funcName = tool.function.name;
                 
                 if (tool.result !== undefined) {
@@ -1132,6 +1213,19 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     continue;
                 }
 
+                const requiresApproval = toolNeedsApproval(tool);
+
+                if (req.body.executingTools && requiresApproval) {
+                    if (tool.userAction !== 'approved') {
+                        // Still waiting for this tool — do not run yet
+                        continue;
+                    }
+                    if (ranOneApprovedThisPass && !runAllApproved) {
+                        // One command at a time — leave the rest for the next approval
+                        continue;
+                    }
+                }
+
                 const funcToCall = availableFunctions[funcName];
                 if (funcToCall) {
                     let args = tool.function.arguments;
@@ -1145,6 +1239,9 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         result = `Error executing ${funcName}: ${toolErr.message}`;
                     }
                     tool.result = result;
+                    if (req.body.executingTools && requiresApproval && tool.userAction === 'approved') {
+                        ranOneApprovedThisPass = true;
+                    }
                     if (tool.isManual) {
                         msgs.push({
                             role: 'user',
@@ -1159,6 +1256,20 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         });
                     }
                 }
+            }
+
+            // Pause: still waiting for user, OR more approved tools left to run next round
+            const stillAwaitingApproval = currentResponse.message.tool_calls.some((t) => {
+                if (t.result !== undefined) return false;
+                return toolNeedsApproval(t) && t.userAction !== 'approved';
+            });
+            const stillNeedExecution = currentResponse.message.tool_calls.some((t) => {
+                if (t.result !== undefined) return false;
+                return toolNeedsApproval(t) && t.userAction === 'approved';
+            });
+            if (stillAwaitingApproval || stillNeedExecution) {
+                finalResponse = currentResponse;
+                break;
             }
 
             const nextChatOptions = {
@@ -1251,7 +1362,9 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         {
                             cwd: root,
                             chatId: getChatIdFromReq(req),
-                            agentId: req.body.cursorAgentId || null
+                            agentId: req.body.cursorAgentId || null,
+                            autoApproveFiles: !!req.body.autoApproveFiles,
+                            autoApprove: !!req.body.autoApprove,
                         }
                     );
                     currentResponse = { message: aiMsg };
@@ -1303,6 +1416,12 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             }
         }
         
+        // After the AI turn: close leftover agent shells that weren't explicitly backgrounded
+        try {
+            const { cleanupFinishedAgentProcesses } = require('../utils/cursor-shell-tracker');
+            cleanupFinishedAgentProcesses(getChatIdFromReq(req));
+        } catch (_) {}
+
         if (isStreaming) {
             sendStreamFinish(res, { message: finalResponse.message || finalResponse, usage: finalResponse.usage });
         } else {
@@ -1326,21 +1445,60 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
 router.post('/stop-tool', (req, res) => {
     const { toolCallId } = req.body;
     if (!toolCallId) return res.status(400).json({ error: 'toolCallId required' });
-    
-    if (global.activeToolProcesses && global.activeToolProcesses.has(toolCallId)) {
-        const child = global.activeToolProcesses.get(toolCallId);
-        try {
-            process.kill(child.pid, 'SIGTERM');
-            // Give it 1 second to terminate gracefully, then force kill
-            setTimeout(() => {
-                try { process.kill(child.pid, 'SIGKILL'); } catch(e) {}
-            }, 1000);
-            return res.json({ success: true, message: 'Process termination signal sent' });
-        } catch (e) {
-            return res.status(500).json({ error: 'Failed to kill process: ' + e.message });
-        }
+
+    try {
+        const { killProcessById } = require('./tasks');
+        // Prefer agent- prefixed id used by the process manager
+        let result = killProcessById(`agent-${toolCallId}`);
+        if (!result.ok) result = killProcessById(toolCallId);
+        if (!result.ok) return res.status(result.status || 404).json({ error: result.error || 'Process not found' });
+        return res.json({ success: true, message: 'Process stopped' });
+    } catch (e) {
+        return res.status(500).json({ error: 'Failed to kill process: ' + e.message });
     }
-    res.status(404).json({ error: 'Process not found or already finished' });
+});
+
+/**
+ * Full Stop: cancel Cursor run + kill all shell/tool processes for this chat.
+ * Frontend AbortController alone does NOT stop OS processes or Cursor tools.
+ */
+router.post('/stop', async (req, res) => {
+    const chatId = req.body?.chatId || getChatIdFromReq(req) || null;
+    if (!global.deusCancelledChats) global.deusCancelledChats = new Set();
+    if (chatId) global.deusCancelledChats.add(String(chatId));
+
+    let cursorCancel = { ok: false };
+    try {
+        const { cancelCursorRun } = require('./providers');
+        cursorCancel = await cancelCursorRun(chatId || 'default');
+    } catch (e) {
+        cursorCancel = { ok: false, error: e.message };
+    }
+
+    let killResults = [];
+    try {
+        const { killAllForChat } = require('./tasks');
+        // forceAll: don't skip orphans / chatId mismatches (root cause of Stop doing nothing)
+        killResults = killAllForChat(chatId, { forceAll: true });
+    } catch (e) {
+        return res.status(500).json({ error: e.message, cursorCancel });
+    }
+
+    // Second sweep a moment later — Start-Process children can appear late
+    setTimeout(() => {
+        try {
+            const { killAllForChat } = require('./tasks');
+            killAllForChat(chatId, { forceAll: true });
+        } catch (_) {}
+    }, 800);
+
+    res.json({
+        success: true,
+        chatId,
+        cursorCancel,
+        killed: killResults.filter(r => r.ok).length,
+        results: killResults,
+    });
 });
 
 module.exports = router;

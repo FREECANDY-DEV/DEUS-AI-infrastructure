@@ -1,210 +1,336 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Check, X, Edit3, Save } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { FileCode2 } from 'lucide-react';
+import FileChangeReview from './FileChangeReview';
+import ApprovalActionBar from './ApprovalActionBar';
 
 const API = 'http://localhost:3001';
 
+const normPath = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
+
+const pathsMatch = (a, b) => {
+    const na = normPath(a);
+    const nb = normPath(b);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    return na.endsWith('/' + nb) || nb.endsWith('/' + na)
+        || na.split('/').pop() === nb.split('/').pop();
+};
+
+async function readContentFromCenterEditor(filePath) {
+    if (!filePath) return null;
+    return new Promise((resolve) => {
+        let done = false;
+        // MUST use let — editor may reply synchronously before setTimeout assigns
+        let timer = null;
+        const finish = (value) => {
+            if (done) return;
+            done = true;
+            window.removeEventListener('editor-content-response', onRes);
+            if (timer != null) clearTimeout(timer);
+            resolve(value);
+        };
+        const onRes = (e) => {
+            if (e.detail?.path && pathsMatch(e.detail.path, filePath)) {
+                finish(e.detail.content ?? null);
+            }
+        };
+        window.addEventListener('editor-content-response', onRes);
+        window.dispatchEvent(new CustomEvent('request-editor-content', { detail: { path: filePath } }));
+        timer = setTimeout(() => finish(null), 400);
+    });
+}
+
+/** Resolve real pending-write id (Cursor tool ids often differ from staged ids). */
+async function resolvePendingId(pendingId, filePath, chatId) {
+    const headers = { 'x-chat-id': chatId || '' };
+    const looksLikeToolId = pendingId && /^tool[_-]/i.test(String(pendingId));
+
+    // Prefer path lookup — Cursor call ids are not pending-write ids (avoids 404 spam/crash)
+    if (filePath) {
+        try {
+            const q = chatId ? `?chatId=${encodeURIComponent(chatId)}` : '';
+            const res = await fetch(`${API}/api/pending-writes${q}`, { headers });
+            const list = await res.json().catch(() => []);
+            if (Array.isArray(list)) {
+                const match = list.find((p) => pathsMatch(p.path, filePath) || pathsMatch(p.targetPath, filePath));
+                if (match?.id) return match.id;
+            }
+        } catch (_) { /* fall through */ }
+    }
+
+    if (pendingId && !looksLikeToolId) {
+        try {
+            const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(pendingId)}`, { headers });
+            if (res.ok) return pendingId;
+        } catch (_) { /* ignore */ }
+    }
+    return null;
+}
+
 /**
- * Approve / Reject / Edit+Save card for a pending file write.
+ * Approval card matching the DEUS design:
+ * orange "Will edit file: …" header · red/green diff · Reject / Approve
  */
 const PendingFileWriteCard = ({
     pendingId,
     filePath,
     initialContent = '',
+    originalContent: originalProp = '',
+    diffParts = null,
     chatId,
     onApproved,
     onRejected,
-    compact = false,
+    queueLabel = '',
+    durationLabel = '',
+    deleteRequested = false,
+    openInEditor = true,
 }) => {
-    const [editing, setEditing] = useState(false);
     const [content, setContent] = useState(initialContent);
-    const [savedContent, setSavedContent] = useState(initialContent);
+    const [original, setOriginal] = useState(originalProp || '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [dirty, setDirty] = useState(false);
+    const [resolvedId, setResolvedId] = useState(pendingId || null);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; };
+    }, []);
+
+    const fileName = String(filePath || 'file').split(/[/\\]/).pop() || 'file';
+    const headerVerb = deleteRequested ? 'Will delete file' : (original ? 'Will edit file' : 'Will create file');
+    const activeId = resolvedId || pendingId;
+
+    const openCenterEditor = useCallback((path, proposed, orig) => {
+        if (!path || deleteRequested) return;
+        const name = String(path).split(/[/\\]/).pop();
+        window.dispatchEvent(new CustomEvent('open-file', { detail: { path, name, isFile: true } }));
+        window.dispatchEvent(new CustomEvent('preview-streaming-file', {
+            detail: {
+                path,
+                content: proposed ?? '',
+                originalContent: orig != null ? orig : '',
+            },
+        }));
+    }, [deleteRequested]);
 
     useEffect(() => {
         setContent(initialContent);
-        setSavedContent(initialContent);
-        setDirty(false);
-        setEditing(false);
+        setError('');
+        setResolvedId(pendingId || null);
     }, [pendingId, initialContent]);
 
-    const saveEdit = async () => {
-        if (!pendingId) {
-            setSavedContent(content);
-            setDirty(false);
-            setEditing(false);
-            return content;
-        }
-        setBusy(true);
-        setError('');
-        try {
-            const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(pendingId)}/content`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
-                body: JSON.stringify({ content }),
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Save failed');
-            setSavedContent(content);
-            setDirty(false);
-            setEditing(false);
-            return content;
-        } catch (e) {
-            setError(e.message || 'Save failed');
-            return null;
-        } finally {
-            setBusy(false);
-        }
+    useEffect(() => {
+        setOriginal(originalProp || '');
+    }, [pendingId, originalProp]);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            const id = await resolvePendingId(pendingId, filePath, chatId);
+            if (cancelled || !mountedRef.current) return;
+            if (id) setResolvedId(id);
+
+            if (!id) return;
+            try {
+                const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(id)}`, {
+                    headers: { 'x-chat-id': chatId || '' },
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (cancelled || !mountedRef.current || !data) return;
+                const proposed = data.content != null ? String(data.content) : initialContent;
+                const orig = data.originalContent != null ? String(data.originalContent) : (originalProp || '');
+                setOriginal(orig);
+                setContent(proposed);
+                if (openInEditor && !deleteRequested) {
+                    openCenterEditor(data.path || filePath, proposed, orig);
+                }
+            } catch (_) { /* ignore */ }
+        })();
+        return () => { cancelled = true; };
+    }, [pendingId, chatId, filePath, initialContent, originalProp, openInEditor, deleteRequested, openCenterEditor]);
+
+    // Open editor once per pending card — avoid remount/setModel storms (Monaco Canceled spam)
+    const openedPathRef = useRef(null);
+    useEffect(() => {
+        if (!openInEditor || !filePath || deleteRequested) return;
+        if (openedPathRef.current === filePath) return;
+        openedPathRef.current = filePath;
+        openCenterEditor(filePath, initialContent, originalProp || '');
+    }, [pendingId, filePath, openInEditor, deleteRequested, initialContent, originalProp, openCenterEditor]);
+
+    const persistContent = async (id, text) => {
+        if (!id) return true;
+        const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(id)}/content`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+            body: JSON.stringify({ content: text }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Save failed');
+        return true;
     };
 
     const approve = async () => {
+        if (busy) return;
         setBusy(true);
         setError('');
         try {
-            let finalContent = savedContent;
-            if (editing || dirty) {
-                const saved = await saveEdit();
-                if (saved == null) { setBusy(false); return; }
-                finalContent = saved;
+            let finalContent = content == null ? '' : String(content);
+            if (!deleteRequested) {
+                const fromEditor = await readContentFromCenterEditor(filePath);
+                // Prefer editor only when it has real text — empty editor often means
+                // disk was reverted while staged pending still holds the proposal.
+                if (fromEditor != null && String(fromEditor).length > 0) {
+                    finalContent = String(fromEditor);
+                }
             }
-            if (pendingId) {
-                const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(pendingId)}/approve`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
-                    body: JSON.stringify({ content: finalContent }),
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Approve failed');
+
+            let id = await resolvePendingId(activeId, filePath, chatId);
+            if (id && mountedRef.current) setResolvedId(id);
+
+            // Always include path so backend can resolve tool_* → real pending (or stage-then-approve)
+            const approveId = id || activeId || pendingId || `pw-${Date.now().toString(36)}`;
+            if (!deleteRequested && id && finalContent.length > 0) {
+                await persistContent(id, finalContent);
             }
-            onApproved?.(finalContent);
+            const approveBody = {
+                path: filePath,
+                chatId,
+                deleteRequested: !!deleteRequested,
+            };
+            // Omit empty content so backend never clobbers good staged bytes
+            if (finalContent.length > 0 || deleteRequested) {
+                approveBody.content = finalContent;
+            }
+            const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(approveId)}/approve`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                body: JSON.stringify(approveBody),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Approve failed');
+            if (data.id && mountedRef.current) setResolvedId(data.id);
+
+            // Let Monaco settle before parent callback mutates editor state
+            await new Promise((r) => requestAnimationFrame(() => r()));
+            if (typeof onApproved === 'function') {
+                await Promise.resolve(onApproved(finalContent));
+            }
         } catch (e) {
-            setError(e.message || 'Approve failed');
+            if (mountedRef.current) setError(e.message || 'Approve failed');
         } finally {
-            setBusy(false);
+            if (mountedRef.current) setBusy(false);
         }
     };
 
     const reject = async () => {
+        if (busy) return;
         setBusy(true);
         setError('');
         try {
-            if (pendingId) {
-                const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(pendingId)}/reject`, {
+            let id = await resolvePendingId(activeId, filePath, chatId);
+            if (id && mountedRef.current) setResolvedId(id);
+
+            if (id || filePath) {
+                const rejectId = id || activeId || pendingId || 'unknown';
+                const res = await fetch(`${API}/api/pending-writes/${encodeURIComponent(rejectId)}/reject`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                    body: JSON.stringify({ path: filePath, chatId }),
                 });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok) throw new Error(data.error || 'Reject failed');
+                if (!res.ok && id) throw new Error(data.error || 'Reject failed');
             }
-            onRejected?.();
+
+            await new Promise((r) => requestAnimationFrame(() => r()));
+            if (typeof onRejected === 'function') {
+                await Promise.resolve(onRejected());
+            }
         } catch (e) {
-            setError(e.message || 'Reject failed');
+            if (mountedRef.current) setError(e.message || 'Reject failed');
         } finally {
-            setBusy(false);
+            if (mountedRef.current) setBusy(false);
         }
     };
 
     return (
-        <div style={{
-            padding: compact ? '8px 10px' : '10px 12px',
-            background: 'rgba(250, 204, 21, 0.08)',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-        }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }} dir="auto">
-                קובץ ממתין לאישור (זמני): <span style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{filePath}</span>
-                <div style={{ marginTop: 2 }}>אישור = שמירה לדיסק · סירוב = ביטול · עריכה = שינוי לפני אישור</div>
+        <div
+            style={{
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: 10,
+                overflow: 'hidden',
+                background: 'rgba(18, 18, 22, 0.98)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+            }}
+            dir="ltr"
+        >
+            <div
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                    if (!deleteRequested) openCenterEditor(filePath, content, original);
+                }}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !deleteRequested) openCenterEditor(filePath, content, original);
+                }}
+                title={deleteRequested ? undefined : 'Open in center editor'}
+                style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 12px',
+                    cursor: deleteRequested ? 'default' : 'pointer',
+                    borderBottom: '1px solid rgba(255,255,255,0.08)',
+                    background: 'rgba(255,255,255,0.02)',
+                }}
+            >
+                <FileCode2 size={15} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                <span
+                    style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 11.5,
+                        fontWeight: 650,
+                        letterSpacing: 0.15,
+                        color: '#fbbf24',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                    }}
+                >
+                    {headerVerb}: {fileName}
+                </span>
+                {durationLabel && (
+                    <span style={{ fontSize: 10, fontWeight: 700, color: '#a1a1aa', fontFamily: 'var(--font-mono, ui-monospace, monospace)', flexShrink: 0 }}>
+                        {durationLabel}
+                    </span>
+                )}
+                {queueLabel && (
+                    <span style={{ fontSize: 10, color: '#a1a1aa', flexShrink: 0 }}>{queueLabel}</span>
+                )}
             </div>
 
-            {editing && (
-                <textarea
-                    value={content}
-                    onChange={(e) => { setContent(e.target.value); setDirty(true); }}
-                    disabled={busy}
-                    spellCheck={false}
-                    style={{
-                        width: '100%',
-                        minHeight: 160,
-                        maxHeight: 320,
-                        resize: 'vertical',
-                        background: 'var(--bg-primary)',
-                        color: 'var(--text-primary)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 6,
-                        padding: 8,
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: 12,
-                        lineHeight: 1.45,
-                    }}
-                />
-            )}
+            <FileChangeReview
+                filePath={filePath}
+                originalContent={original}
+                modifiedContent={content}
+                diffParts={diffParts}
+                maxHeight={220}
+                hideHeader
+                bare
+            />
 
             {error && (
-                <div style={{ fontSize: 11, color: 'var(--danger)' }}>{error}</div>
+                <div style={{ padding: '6px 12px', fontSize: 11, color: '#f87171' }}>{error}</div>
             )}
 
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button
-                    type="button"
-                    disabled={busy}
-                    onClick={reject}
-                    style={{
-                        flex: 1, minWidth: 90, padding: '6px 8px', background: 'transparent',
-                        border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--danger)',
-                        borderRadius: 6, fontSize: 11, display: 'inline-flex', alignItems: 'center',
-                        justifyContent: 'center', gap: 4, cursor: 'pointer',
-                    }}
-                >
-                    <X size={12} /> סירוב
-                </button>
-
-                {!editing ? (
-                    <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setEditing(true)}
-                        style={{
-                            flex: 1, minWidth: 90, padding: '6px 8px', background: 'rgba(96,165,250,0.12)',
-                            border: '1px solid rgba(96,165,250,0.35)', color: '#93c5fd',
-                            borderRadius: 6, fontSize: 11, display: 'inline-flex', alignItems: 'center',
-                            justifyContent: 'center', gap: 4, cursor: 'pointer',
-                        }}
-                    >
-                        <Edit3 size={12} /> עריכה
-                    </button>
-                ) : (
-                    <button
-                        type="button"
-                        disabled={busy}
-                        onClick={saveEdit}
-                        style={{
-                            flex: 1, minWidth: 90, padding: '6px 8px', background: 'rgba(250,204,21,0.12)',
-                            border: '1px solid rgba(250,204,21,0.4)', color: '#fbbf24',
-                            borderRadius: 6, fontSize: 11, display: 'inline-flex', alignItems: 'center',
-                            justifyContent: 'center', gap: 4, cursor: 'pointer',
-                        }}
-                    >
-                        <Save size={12} /> שמור
-                    </button>
-                )}
-
-                <button
-                    type="button"
-                    disabled={busy}
-                    onClick={approve}
-                    style={{
-                        flex: 1, minWidth: 90, padding: '6px 8px', background: 'rgba(39, 201, 63, 0.15)',
-                        border: '1px solid rgba(39, 201, 63, 0.35)', color: 'var(--success)',
-                        borderRadius: 6, fontSize: 11, display: 'inline-flex', alignItems: 'center',
-                        justifyContent: 'center', gap: 4, cursor: 'pointer',
-                    }}
-                >
-                    <Check size={12} /> אישור
-                </button>
-            </div>
+            <ApprovalActionBar
+                busy={busy}
+                onReject={reject}
+                onApprove={approve}
+            />
         </div>
     );
 };

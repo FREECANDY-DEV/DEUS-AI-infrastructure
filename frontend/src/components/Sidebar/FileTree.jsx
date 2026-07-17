@@ -1,8 +1,28 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ChevronRight, ChevronDown, File, Folder, Trash2, Edit2, FileText, GripVertical } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { ChevronRight, ChevronDown, File, Folder, Trash2, FileText, GripVertical } from 'lucide-react';
 
 const openFolderPaths = new Set();
 const cachedRootFiles = {};
+
+const normPath = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/');
+
+/** Ancestor folder paths for a file/folder path (workspace-relative). */
+function ancestorFolderPaths(filePath) {
+  const parts = normPath(filePath).split('/').filter(Boolean);
+  if (parts.length <= 1) return [];
+  const dirs = [];
+  for (let i = 0; i < parts.length - 1; i++) {
+    dirs.push(parts.slice(0, i + 1).join('/'));
+  }
+  return dirs;
+}
+
+function isAncestorOf(folderPath, filePath) {
+  const folder = normPath(folderPath).toLowerCase();
+  const file = normPath(filePath).toLowerCase();
+  if (!folder || !file || folder === '.' ) return !!file;
+  return file === folder || file.startsWith(folder + '/');
+}
 
 const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
   const [isOpen, setIsOpen] = useState(openFolderPaths.has(item.path));
@@ -12,18 +32,27 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const dragCounterRef = useRef(0);
+  const itemPathRef = useRef(item.path);
+  itemPathRef.current = item.path;
 
-  const loadChildren = async () => {
+  const loadChildren = useCallback(async () => {
       setLoading(true);
       try {
         const res = await fetch(`http://localhost:3001/api/files/list?path=${encodeURIComponent(item.path)}`, {
             headers: { 'x-chat-id': currentChatId || '' }
         });
         const data = await res.json();
-        setChildren(data);
+        setChildren(Array.isArray(data) ? data : []);
       } catch(e) { console.error(e); }
       setLoading(false);
-  };
+  }, [item.path, currentChatId]);
+
+  const openFolder = useCallback((andLoad = true) => {
+    if (!item.isDirectory) return;
+    openFolderPaths.add(item.path);
+    setIsOpen(true);
+    if (andLoad) loadChildren();
+  }, [item.isDirectory, item.path, loadChildren]);
 
   const toggleOpen = () => {
     if (!item.isDirectory) {
@@ -32,24 +61,76 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
     }
     const nextState = !isOpen;
     if (nextState) {
-      openFolderPaths.add(item.path);
-      setIsOpen(true);
-      if (children.length === 0) {
-        setTimeout(() => loadChildren(), 150);
-      }
+      openFolder(true);
     } else {
       openFolderPaths.delete(item.path);
       setIsOpen(false);
     }
   };
 
+  // Auto-expand + refresh when AI creates/edits under this folder
   useEffect(() => {
-      const handleWorkspaceChanged = () => {
-          if (isOpen) loadChildren();
+      let refreshTimer = null;
+      const revealPath = (rawPath) => {
+          if (!item.isDirectory || !rawPath) return false;
+          if (!isAncestorOf(item.path, rawPath) && normPath(item.path) !== '.') return false;
+          // Don't treat self-file as folder expand
+          if (normPath(rawPath).toLowerCase() === normPath(item.path).toLowerCase() && !item.isDirectory) return false;
+          openFolderPaths.add(item.path);
+          setIsOpen(true);
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(() => loadChildren(), 80);
+          return true;
       };
-      window.addEventListener('workspace-changed', handleWorkspaceChanged);
-      return () => window.removeEventListener('workspace-changed', handleWorkspaceChanged);
-  }, [isOpen, item.path, currentChatId]);
+
+      const onPending = (e) => {
+          const p = e?.detail?.path;
+          if (p) {
+              revealPath(p);
+              return;
+          }
+          if (isOpen) {
+              clearTimeout(refreshTimer);
+              refreshTimer = setTimeout(() => loadChildren(), 150);
+          }
+      };
+
+      const onWorkspace = (e) => {
+          const p = e?.detail?.path;
+          if (p) revealPath(p);
+          else if (isOpen) {
+              clearTimeout(refreshTimer);
+              refreshTimer = setTimeout(() => loadChildren(), 150);
+          }
+      };
+
+      const onExpand = (e) => {
+          const paths = e?.detail?.paths || [];
+          const me = normPath(item.path).toLowerCase();
+          if (!item.isDirectory) return;
+          if (paths.some((p) => normPath(p).toLowerCase() === me)) {
+              openFolder(true);
+          }
+      };
+
+      window.addEventListener('workspace-changed', onWorkspace);
+      window.addEventListener('pending-files-changed', onPending);
+      window.addEventListener('file-tree-expand', onExpand);
+      return () => {
+          clearTimeout(refreshTimer);
+          window.removeEventListener('workspace-changed', onWorkspace);
+          window.removeEventListener('pending-files-changed', onPending);
+          window.removeEventListener('file-tree-expand', onExpand);
+      };
+  }, [isOpen, item.isDirectory, item.path, loadChildren, openFolder]);
+
+  // If this folder was marked open globally (e.g. before mount), open + load
+  useEffect(() => {
+      if (item.isDirectory && openFolderPaths.has(item.path) && !isOpen) {
+          setIsOpen(true);
+          loadChildren();
+      }
+  }, [item.path, item.isDirectory]); // eslint-disable-line react-hooks/exhaustive-deps
   
   const handleCreate = async (e, type) => {
       e.stopPropagation();
@@ -81,12 +162,15 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
   };
 
   const handleDragStart = (e) => {
+      if (item.pending && !item.isDirectory) {
+          e.preventDefault();
+          return;
+      }
       e.stopPropagation();
       setIsDragging(true);
       e.dataTransfer.setData('text/plain', item.path);
       e.dataTransfer.effectAllowed = 'move';
       
-      // Create custom drag ghost
       const ghost = document.createElement('div');
       ghost.textContent = item.name;
       ghost.style.cssText = `position: fixed; top: -1000px; left: -1000px; padding: 6px 12px; background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.4); border-radius: 6px; color: #10b981; font-size: 12px; font-weight: 600; backdrop-filter: blur(8px); box-shadow: 0 8px 24px rgba(0,0,0,0.4); pointer-events: none; white-space: nowrap; display: flex; align-items: center; gap: 6px; z-index: 99999;`;
@@ -113,13 +197,10 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
           e.stopPropagation();
           dragCounterRef.current++;
           setIsDragOver(true);
-          // Auto-open folder after hovering for a moment
           if (!isOpen) {
               setTimeout(() => {
                   if (dragCounterRef.current > 0) {
-                      openFolderPaths.add(item.path);
-                      setIsOpen(true);
-                      if (children.length === 0) loadChildren();
+                      openFolder(true);
                   }
               }, 600);
           }
@@ -144,14 +225,10 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
       
       const sourcePath = e.dataTransfer.getData('text/plain');
       if (!sourcePath || sourcePath === item.path) return;
-      
-      // Prevent dropping a parent into its child
       if (item.path.startsWith(sourcePath + '/')) return;
       
       const fileName = sourcePath.split('/').pop();
       const destPath = item.path === '.' ? fileName : `${item.path}/${fileName}`;
-      
-      // Don't move to same location
       if (sourcePath === destPath) return;
       
       try {
@@ -160,12 +237,15 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
               headers: {'Content-Type':'application/json', 'x-chat-id': currentChatId || ''}, 
               body: JSON.stringify({ sourcePath, destPath })
           });
-          // Refresh parent and current folder
           if (isOpen) loadChildren();
           fetchFiles();
           window.dispatchEvent(new CustomEvent('workspace-changed'));
       } catch(err) { console.error(err); }
   };
+
+  const isCreate = item.pending && (item.pendingKind === 'create' || item.existed === false);
+  const isEdit = item.pending && (item.pendingKind === 'edit' || (item.existed === true && item.pendingKind !== 'create'));
+  const accent = isCreate ? '#4ade80' : isEdit ? '#f87171' : undefined;
 
   return (
     <div style={{ position: 'relative' }}>
@@ -194,34 +274,59 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
-            {/* Drag handle for files/folders */}
             {item.name !== 'Root' && (
                 <GripVertical size={12} style={{ opacity: isHovered ? 0.5 : 0, transition: 'opacity 0.15s', flexShrink: 0, color: 'var(--text-muted)', cursor: 'grab' }} />
             )}
             {item.isDirectory && (
-  <button
-    onClick={(e) => { e.stopPropagation(); toggleOpen(); }}
-    title={isOpen ? 'Collapse' : 'Expand'}
-    style={{
-      background: 'transparent',
-      border: 'none',
-      padding: 0,
-      margin: 0,
-      cursor: 'pointer',
-      opacity: 1,
-      display: 'flex',
-      alignItems: 'center',
-    }}
-  >
-    {isOpen ? <ChevronDown size={14} style={{ transition: 'transform 0.15s' }} /> : <ChevronRight size={14} style={{ transition: 'transform 0.15s' }} />}
-  </button>
-)}
-{item.isDirectory ? <Folder size={14} color={isDragOver ? 'var(--accent-primary)' : 'var(--accent-primary)'} /> : <File size={14} color="var(--text-muted)" />}
-            <span style={{ fontSize: '13px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</span>
+              <button
+                onClick={(e) => { e.stopPropagation(); toggleOpen(); }}
+                title={isOpen ? 'Collapse' : 'Expand'}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  margin: 0,
+                  cursor: 'pointer',
+                  opacity: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                {isOpen ? <ChevronDown size={14} style={{ transition: 'transform 0.15s' }} /> : <ChevronRight size={14} style={{ transition: 'transform 0.15s' }} />}
+              </button>
+            )}
+            {item.isDirectory
+              ? <Folder size={14} color={accent || 'var(--accent-primary)'} />
+              : <File size={14} color={accent || 'var(--text-muted)'} />}
+            <span
+              style={{
+                fontSize: '13px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                color: accent,
+                fontWeight: accent ? 650 : undefined,
+              }}
+              title={
+                isCreate
+                  ? (item.isDirectory ? 'New folder — contains pending creates' : 'New file — pending approval')
+                  : isEdit
+                    ? (item.isDirectory ? 'Folder has pending edits' : 'Modified — pending approval')
+                    : item.name
+              }
+            >
+              {item.name}
+            </span>
+            {isCreate && (
+              <span style={{ fontSize: 9, fontWeight: 700, color: '#4ade80', flexShrink: 0 }}>new</span>
+            )}
+            {isEdit && (
+              <span style={{ fontSize: 9, fontWeight: 700, color: '#f87171', flexShrink: 0 }}>edit</span>
+            )}
             {isDragOver && <span style={{ fontSize: '10px', color: 'var(--accent-primary)', marginLeft: '4px', fontStyle: 'italic' }}>Drop here</span>}
         </div>
         
-        {isHovered && item.name !== 'Root' && !isDragging && (
+        {isHovered && item.name !== 'Root' && !isDragging && !(item.pending && !item.isDirectory) && (
             <div style={{ display: 'flex', gap: '4px' }}>
                 {item.isDirectory && <button onClick={(e) => handleCreate(e, 'file')} title="New File" style={{padding: '2px', color: 'var(--text-muted)'}}><FileText size={12}/></button>}
                 {item.isDirectory && <button onClick={(e) => handleCreate(e, 'folder')} title="New Folder" style={{padding: '2px', color: 'var(--text-muted)'}}><Folder size={12}/></button>}
@@ -262,6 +367,15 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
     } catch(err) { console.error(err); setItems([]); }
   };
 
+  const expandToPath = useCallback((filePath) => {
+      if (!filePath) return;
+      const dirs = ancestorFolderPaths(filePath);
+      dirs.forEach((d) => openFolderPaths.add(d));
+      window.dispatchEvent(new CustomEvent('file-tree-expand', {
+          detail: { paths: dirs, reveal: filePath },
+      }));
+  }, []);
+
   useEffect(() => {
     if (cachedRootFiles[currentChatId || '']) {
         setItems(cachedRootFiles[currentChatId || '']);
@@ -269,13 +383,22 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
         setItems([]);
     }
     fetchRootFiles();
-    
-    const handleWorkspaceChanged = () => {
-        fetchRootFiles();
+
+    let refreshTimer = null;
+    const scheduleRefresh = (e) => {
+      const p = e?.detail?.path;
+      if (p) expandToPath(p);
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => fetchRootFiles(), 120);
     };
-    window.addEventListener('workspace-changed', handleWorkspaceChanged);
-    return () => window.removeEventListener('workspace-changed', handleWorkspaceChanged);
-  }, [currentChatId]);
+    window.addEventListener('workspace-changed', scheduleRefresh);
+    window.addEventListener('pending-files-changed', scheduleRefresh);
+    return () => {
+        clearTimeout(refreshTimer);
+        window.removeEventListener('workspace-changed', scheduleRefresh);
+        window.removeEventListener('pending-files-changed', scheduleRefresh);
+    };
+  }, [currentChatId, expandToPath]);
   
   const handleCreateRoot = async (type) => {
       const name = prompt(`Enter ${type} name:`);
@@ -290,7 +413,6 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
       } catch(err) { console.error(err); }
   };
 
-  // Handle drops on root area
   const handleRootDragOver = (e) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
@@ -302,7 +424,6 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
       if (!sourcePath) return;
       
       const fileName = sourcePath.split('/').pop();
-      // Move to root
       if (sourcePath !== fileName) {
           try {
               await fetch('http://localhost:3001/api/files/move', {

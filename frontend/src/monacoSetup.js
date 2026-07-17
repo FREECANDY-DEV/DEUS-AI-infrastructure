@@ -18,4 +18,21 @@ self.MonacoEnvironment = {
 
 loader.config({ monaco });
 
+/** Monaco cancels in-flight language work on setModel/dispose — not an app bug. */
+const isMonacoCanceled = (reason) => {
+  if (!reason) return false;
+  if (reason.name === 'Canceled' || reason.name === 'CancellationError') return true;
+  const msg = String(reason.message || reason);
+  return msg === 'Canceled' || msg === 'Canceled: Canceled';
+};
+
+if (typeof window !== 'undefined' && !window.__deusMonacoCancelGuard) {
+  window.__deusMonacoCancelGuard = true;
+  window.addEventListener('unhandledrejection', (event) => {
+    if (isMonacoCanceled(event.reason)) {
+      event.preventDefault();
+    }
+  });
+}
+
 export { monaco };

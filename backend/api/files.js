@@ -30,15 +30,113 @@ const safePath = (req, res, next) => {
 
 router.get('/list', safePath, async (req, res) => {
     try {
-        const items = await fs.readdir(req.targetPath, { withFileTypes: true });
-        const result = items.map(item => ({
-            name: item.name,
-            isDirectory: item.isDirectory(),
-            path: path.join(req.reqPath, item.name).replace(/\\/g, '/')
-        }));
+        const chatId = req.headers['x-chat-id'] || null;
+        let items = [];
+        try {
+            items = await fs.readdir(req.targetPath, { withFileTypes: true });
+        } catch (e) {
+            if (e.code !== 'ENOENT') throw e;
+            items = [];
+        }
+
+        // Hide staging folder from the explorer
+        const result = items
+            .filter(item => item.name !== '.deus-pending')
+            .map(item => ({
+                name: item.name,
+                isDirectory: item.isDirectory(),
+                path: path.join(req.reqPath, item.name).replace(/\\/g, '/'),
+                pending: false,
+                pendingKind: null,
+                existed: true,
+            }));
+
+        try {
+            const { listPendingCreatesInDir, listPendingUnderDir, findPendingByPath } = require('../utils/pending-writes');
+
+            // Mark existing files that have a pending edit (red) or create (green)
+            for (const item of result) {
+                if (item.isDirectory) continue;
+                const abs = path.resolve(req.targetPath, item.name);
+                const hit = findPendingByPath(abs, chatId);
+                if (hit && !hit.deleteRequested) {
+                    item.pending = true;
+                    item.pendingId = hit.id;
+                    item.existed = !!hit.existed;
+                    item.pendingKind = hit.existed ? 'edit' : 'create';
+                }
+            }
+
+            const under = listPendingUnderDir(req.targetPath, chatId);
+            const existingNames = new Set(result.map(r => r.name.toLowerCase()));
+
+            // Virtual intermediate folders for nested pending creates (e.g. newdir/file.py)
+            for (const p of under) {
+                const rel = p._relFromDir || '';
+                const parts = rel.split('/').filter(Boolean);
+                if (parts.length < 2) continue;
+                const childName = parts[0];
+                const key = childName.toLowerCase();
+                if (existingNames.has(key)) continue;
+                const childRel = path.join(req.reqPath, childName).replace(/\\/g, '/');
+                const isCreateFolder = !p.existed;
+                result.push({
+                    name: childName,
+                    isDirectory: true,
+                    path: childRel,
+                    pending: true,
+                    pendingId: p.id,
+                    existed: !isCreateFolder,
+                    pendingKind: isCreateFolder ? 'create' : 'edit',
+                    virtual: true,
+                });
+                existingNames.add(key);
+            }
+
+            // Tint real folders that contain pending changes
+            for (const item of result) {
+                if (!item.isDirectory) continue;
+                const childAbs = path.resolve(req.targetPath, item.name);
+                const nested = under.filter((p) => {
+                    const rel = p._relFromDir || '';
+                    return rel === item.name || rel.startsWith(`${item.name}/`);
+                });
+                if (!nested.length) continue;
+                const hasCreate = nested.some((p) => !p.existed);
+                const hasEdit = nested.some((p) => p.existed);
+                item.pending = true;
+                item.pendingKind = hasCreate ? 'create' : (hasEdit ? 'edit' : item.pendingKind);
+                item.existed = !hasCreate;
+            }
+
+            // Virtual nodes for brand-new files (green) — direct children of this dir
+            const pendingCreates = listPendingCreatesInDir(req.targetPath, chatId);
+            for (const p of pendingCreates) {
+                const name = path.basename(p.targetPath || p.path || '');
+                if (!name || existingNames.has(name.toLowerCase())) continue;
+                const rel = String(p.path || p.relPath || name).replace(/\\/g, '/');
+                result.push({
+                    name,
+                    isDirectory: false,
+                    path: rel,
+                    pending: true,
+                    pendingId: p.id,
+                    existed: false,
+                    pendingKind: 'create',
+                });
+                existingNames.add(name.toLowerCase());
+            }
+        } catch (_) { /* pending utils optional */ }
+
+        // Folders first (so .venv stays above files), then pending creates, then other files
         result.sort((a, b) => {
             if (a.isDirectory && !b.isDirectory) return -1;
             if (!a.isDirectory && b.isDirectory) return 1;
+            if (!a.isDirectory && !b.isDirectory) {
+                const aCreate = a.pendingKind === 'create' || (a.pending && a.existed === false);
+                const bCreate = b.pendingKind === 'create' || (b.pending && b.existed === false);
+                if (aCreate !== bCreate) return aCreate ? 1 : -1; // new files after normal files / still under folders
+            }
             return a.name.localeCompare(b.name);
         });
         res.json(result);
@@ -75,10 +173,49 @@ router.post('/move', async (req, res) => {
 });
 
 router.get('/read', safePath, async (req, res) => {
+    const chatId = req.headers['x-chat-id'] || null;
+    const tryPending = () => {
+        try {
+            const { findPendingByPath } = require('../utils/pending-writes');
+            return findPendingByPath(req.targetPath, chatId);
+        } catch (_) {
+            return null;
+        }
+    };
+
     try {
         const stat = await fs.stat(req.targetPath);
         if (!stat.isFile()) {
             return res.status(400).json({ error: 'Path is not a file.' });
+        }
+
+        // Pending create that somehow still has a ghost file, or pending edit — serve staged proposal
+        const pendingHit = tryPending();
+        if (pendingHit && !pendingHit.deleteRequested && !pendingHit.existed) {
+            return res.json({
+                success: true,
+                pending: true,
+                pendingId: pendingHit.id,
+                existed: false,
+                truncated: false,
+                size: String(pendingHit.content || '').length,
+                content: pendingHit.content ?? '',
+                // Empty baseline → DiffEditor shows the whole file green
+                originalContent: '',
+            });
+        }
+        if (pendingHit && !pendingHit.deleteRequested && pendingHit.existed) {
+            // Edit awaiting approval: show proposed content vs original
+            return res.json({
+                success: true,
+                pending: true,
+                pendingId: pendingHit.id,
+                existed: true,
+                truncated: false,
+                size: String(pendingHit.content || '').length,
+                content: pendingHit.content ?? '',
+                originalContent: pendingHit.originalContent ?? '',
+            });
         }
 
         if (stat.size > MAX_FILE_OPEN_SIZE) {
@@ -98,6 +235,21 @@ router.get('/read', safePath, async (req, res) => {
         res.json({ success: true, truncated: false, size: stat.size, content });
     } catch (error) {
         if (error.code === 'ENOENT') {
+            // Brand-new file awaiting approval — serve staged content (not on disk yet)
+            const pendingHit = tryPending();
+            if (pendingHit && !pendingHit.deleteRequested) {
+                const isNew = !pendingHit.existed;
+                return res.json({
+                    success: true,
+                    pending: true,
+                    pendingId: pendingHit.id,
+                    existed: !!pendingHit.existed,
+                    truncated: false,
+                    size: String(pendingHit.content || '').length,
+                    content: pendingHit.content ?? '',
+                    originalContent: isNew ? '' : (pendingHit.originalContent ?? ''),
+                });
+            }
             return res.status(404).json({ error: error.message });
         }
         res.status(500).json({ error: error.message });

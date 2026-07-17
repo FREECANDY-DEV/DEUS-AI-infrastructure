@@ -2,7 +2,7 @@ const { execSync } = require('child_process');
 
 /**
  * Track Cursor SDK shell tool calls in the same process list used by
- * /api/tasks + ChatProcessManager. Cursor agents do not go through
+ * /api/tasks + RunningTasks UI. Cursor agents do not go through
  * DEUS run_terminal_command, so without this the UI stays empty.
  *
  * Important: agents often use `Start-Process python ...` which detaches the
@@ -79,13 +79,79 @@ function commandNeedles(command) {
         }
     }
 
-    if (!needles.size) {
-        // fallback: last meaningful token
-        const tok = trimmed.split(/\s+/).filter(Boolean).pop();
-        if (tok && tok.length > 3) needles.add(tok.replace(/["']/g, ''));
+    // python -c "while True: ..." — match a distinctive snippet of the inline script
+    const dashC = trimmed.match(/(?:python(?:3)?|py)\s+(?:-u\s+)?-c\s+(["'])([\s\S]+?)\1/i)
+        || trimmed.match(/(?:python(?:3)?|py)\s+(?:-u\s+)?-c\s+(\S+)/i);
+    if (dashC) {
+        const code = (dashC[2] || dashC[1] || '').replace(/\\n/g, ' ').trim();
+        if (code.length >= 8) needles.add(code.slice(0, Math.min(48, code.length)));
     }
 
-    return [...needles];
+    // Never fall back to short/ambiguous tokens like "dir" — they match random OS processes
+    return [...needles].filter((n) => String(n).length >= 4);
+}
+
+/** True if this looks like a server/watcher (used for "replace previous server" logic). */
+function looksLikeLongRunningCommand(command) {
+    const c = String(command || '');
+    const lower = c.toLowerCase();
+    if (!lower.trim()) return false;
+
+    if (/\b(set-content|add-content|out-file|new-item|mkdir|copy-item|move-item|remove-item|pip\s+install|npm\s+i(?:nstall)?\b)\b/i.test(c)) {
+        return false;
+    }
+    if (/^\s*(dir|ls|pwd|echo|type|cat|get-childitem|get-content)\b/i.test(c)) {
+        return false;
+    }
+
+    if (/\b(uvicorn|gunicorn|flask\s+run|npm\s+start|npm\s+run\s+dev|yarn\s+dev|pnpm\s+dev|nodemon|vite|next\s+dev)\b/i.test(lower)) {
+        return true;
+    }
+    if (/\bapp\.run\b|\.listen\s*\(|http\.server|while\s*true|time\.sleep\s*\(/i.test(lower)) {
+        return true;
+    }
+    if (/\b(?:python(?:3)?|py)(?:\s+-u)?\s+[\w./\\-]+\.py\b/i.test(c)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Only explicit background should survive after the AI finishes the tool.
+ * (is_background / Start-Process without -Wait / trailing & / nohup)
+ */
+function isExplicitBackground(command, args) {
+    if (args && typeof args === 'object') {
+        if (args.is_background === true || args.isBackground === true) return true;
+        if (args.block_until_ms === 0 || args.blockUntilMs === 0) return true;
+    }
+    const c = String(command || '');
+    if (/\bStart-Process\b/i.test(c) && !/-Wait\b/i.test(c)) return true;
+    if (/\bnohup\b/i.test(c)) return true;
+    if (/&\s*$/.test(c.trim())) return true;
+    return false;
+}
+
+/** Kill earlier server-like agent tools in the same chat/cwd before starting a new one. */
+function killPreviousSimilarServers({ chatId, cwd, command, exceptId }) {
+    ensureMaps();
+    if (!looksLikeLongRunningCommand(command)) return;
+    const needles = new Set(commandNeedles(command).map((n) => String(n).toLowerCase()));
+    for (const [toolId, child] of [...global.activeToolProcesses.entries()]) {
+        if (toolId === exceptId) continue;
+        if (child?.__deusKeepAlive) continue; // user-requested background tasks stay
+        if (chatId && child?.__deusChatId != null && String(child.__deusChatId) !== String(chatId)) continue;
+        if (cwd && child?.__deusCwd && String(child.__deusCwd) !== String(cwd)) continue;
+        const otherNeedles = commandNeedles(child?.__deusCommand || '').map((n) => String(n).toLowerCase());
+        const overlap = otherNeedles.some((n) => needles.has(n));
+        if (!overlap && !looksLikeLongRunningCommand(child?.__deusCommand || '')) continue;
+        try { stopTrackedTool(toolId); } catch (_) {
+            try {
+                killCommandThoroughly(child.__deusCommand || '', child.pid);
+                global.activeToolProcesses.delete(toolId);
+            } catch (__) {}
+        }
+    }
 }
 
 function findPidsForNeedle(needle) {
@@ -96,7 +162,7 @@ function findPidsForNeedle(needle) {
                 `$n='${escapePsLiteral(needle)}';` +
                 `Get-CimInstance Win32_Process | Where-Object { ` +
                 `$_.CommandLine -and ($_.CommandLine -like ('*'+$n+'*')) -and ` +
-                `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost)\\.exe$' ` +
+                `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost|msedge|msedgewebview2|chrome|firefox|code|cursor)\\.exe$' ` +
                 `} | Select-Object -ExpandProperty ProcessId`;
             const out = execSync(
                 'powershell -NoProfile -ExecutionPolicy Bypass -Command ' + JSON.stringify(script),
@@ -170,7 +236,7 @@ function killCommandThoroughly(command, primaryPid = null) {
     };
 }
 
-function makeSyntheticChild({ callId, command, cwd, chatId, pid }) {
+function makeSyntheticChild({ callId, command, cwd, chatId, pid, keepAlive }) {
     const child = {
         pid: pid || null,
         killed: false,
@@ -180,6 +246,7 @@ function makeSyntheticChild({ callId, command, cwd, chatId, pid }) {
         __deusStartTime: new Date().toISOString(),
         __deusSource: 'cursor-agent',
         __deusCursorCallId: callId,
+        __deusKeepAlive: !!keepAlive,
         kill() {
             this.killed = true;
             ensureMaps();
@@ -198,13 +265,17 @@ function registerCursorShellTool({ callId, name, args, chatId, cwd }) {
     const id = String(callId || `cursor-${Date.now()}`);
     const command = extractCommand(args) || `(${name})`;
     const workDir = extractWorkingDirectory(args, cwd);
+    const keepAlive = isExplicitBackground(command, args);
 
-    // New agent start after user stop — clear suppression for this id
-    global.deusUserStoppedToolIds.delete(id);
+    // Never revive a tool the user already stopped (Cursor can echo late "running")
+    if (global.deusUserStoppedToolIds.has(id)) {
+        return null;
+    }
 
     if (global.activeToolProcesses.has(id)) {
         const prev = global.activeToolProcesses.get(id);
         prev.__deusCommand = command;
+        prev.__deusKeepAlive = keepAlive;
         prev.killed = false;
         if (!prev.pid) {
             const found = findPidsMatchingCommand(command);
@@ -213,8 +284,12 @@ function registerCursorShellTool({ callId, name, args, chatId, cwd }) {
         return id;
     }
 
-    const found = findPidsMatchingCommand(command);
-    // Prefer python/node over incidental matches: pick first alive
+    // New server run replaces previous leftover servers from this chat (avoids 6× Flask)
+    if (!keepAlive && looksLikeLongRunningCommand(command)) {
+        killPreviousSimilarServers({ chatId, cwd: workDir, command, exceptId: id });
+    }
+
+    const found = keepAlive ? findPidsMatchingCommand(command) : [];
     const pid = found.find(isPidAlive) || found[0] || null;
     const child = makeSyntheticChild({
         callId: id,
@@ -222,6 +297,7 @@ function registerCursorShellTool({ callId, name, args, chatId, cwd }) {
         cwd: workDir,
         chatId,
         pid,
+        keepAlive,
     });
     global.activeToolProcesses.set(id, child);
 
@@ -270,8 +346,8 @@ function registerCursorShellTool({ callId, name, args, chatId, cwd }) {
 }
 
 /**
- * When a Cursor shell tool finishes: keep tracking if the OS process is still
- * alive (backgrounded infinite servers), unless the user already stopped it.
+ * When a Cursor shell tool finishes: kill the OS process and drop from the UI,
+ * unless it was explicitly started as background (is_background / Start-Process).
  */
 function completeCursorShellTool(callId, { forceRemove = false } = {}) {
     ensureMaps();
@@ -284,10 +360,14 @@ function completeCursorShellTool(callId, { forceRemove = false } = {}) {
         forceRemove = true;
     }
 
-    if (!forceRemove) {
-        let pids = findPidsMatchingCommand(child.__deusCommand).filter(isPidAlive);
-        if (child.pid && isPidAlive(child.pid) && !pids.includes(child.pid)) {
-            pids = [child.pid, ...pids];
+    const keepAlive = !!child.__deusKeepAlive && !forceRemove;
+
+    if (keepAlive) {
+        // Explicit background — keep tracking if still alive
+        let pids = [];
+        if (child.pid && isPidAlive(child.pid)) pids.push(child.pid);
+        for (const p of findPidsMatchingCommand(child.__deusCommand || '').filter(isPidAlive)) {
+            if (!pids.includes(p)) pids.push(p);
         }
         if (pids.length) {
             child.pid = pids[0];
@@ -307,11 +387,19 @@ function completeCursorShellTool(callId, { forceRemove = false } = {}) {
         }
     }
 
+    // Default: AI finished with this tool → close the process, don't leave it open
+    try {
+        killCommandThoroughly(child.__deusCommand || '', child.pid);
+    } catch (_) {}
+    if (typeof child.kill === 'function' && !child.killed) {
+        try { child.killed = true; } catch (_) {}
+    }
+
     global.activeToolProcesses.delete(id);
     broadcast('tool-stopped', {
         toolCallId: id,
         code: null,
-        signal: null,
+        signal: keepAlive ? null : 'SIGTERM',
         chatId: child.__deusChatId,
     });
     broadcast('task-stopped', {
@@ -319,6 +407,128 @@ function completeCursorShellTool(callId, { forceRemove = false } = {}) {
         status: child.killed ? 'killed' : 'exited',
         chatId: child.__deusChatId,
     });
+}
+
+/**
+ * After an AI turn ends: close every agent shell that wasn't explicitly backgrounded.
+ */
+function cleanupFinishedAgentProcesses(chatId = null) {
+    ensureMaps();
+    let n = 0;
+    for (const [toolId, child] of [...global.activeToolProcesses.entries()]) {
+        if (!child) {
+            global.activeToolProcesses.delete(toolId);
+            n++;
+            continue;
+        }
+        if (chatId != null && child.__deusChatId != null && String(child.__deusChatId) !== String(chatId)) {
+            continue;
+        }
+        if (child.__deusKeepAlive) continue;
+        try {
+            stopTrackedTool(toolId);
+        } catch (_) {
+            try {
+                killCommandThoroughly(child.__deusCommand || '', child.pid);
+            } catch (__) {}
+            global.activeToolProcesses.delete(toolId);
+            broadcast('task-stopped', { id: `agent-${toolId}`, status: 'exited', chatId: child.__deusChatId });
+        }
+        n++;
+    }
+    try { pruneStaleAgentTools(); } catch (_) {}
+    return n;
+}
+
+/** Drop ghost agent entries; kill leftover OS processes that are not explicit background. */
+function pruneStaleAgentTools() {
+    ensureMaps();
+    const byPid = new Map(); // pid -> preferred toolId
+    const toRemove = [];
+
+    for (const [toolId, child] of global.activeToolProcesses.entries()) {
+        if (!child) {
+            toRemove.push(toolId);
+            continue;
+        }
+        const cmd = child.__deusCommand || '';
+        const pidAlive = child.pid && isPidAlive(child.pid);
+        const keepAlive = !!child.__deusKeepAlive;
+        const long = looksLikeLongRunningCommand(cmd);
+
+        // Non-background short tools must not linger in the UI (or as OS orphans)
+        if (!keepAlive && !long) {
+            toRemove.push(toolId);
+            continue;
+        }
+
+        if (child.pid && !pidAlive) {
+            if (keepAlive) {
+                const found = findPidsMatchingCommand(cmd).filter(isPidAlive);
+                const free = found.find((p) => {
+                    for (const [oid, o] of global.activeToolProcesses.entries()) {
+                        if (oid !== toolId && o && Number(o.pid) === Number(p)) return false;
+                    }
+                    return true;
+                });
+                if (free) {
+                    child.pid = free;
+                } else {
+                    toRemove.push(toolId);
+                    continue;
+                }
+            } else {
+                toRemove.push(toolId);
+                continue;
+            }
+        }
+
+        if (child.pid) {
+            const prev = byPid.get(Number(child.pid));
+            if (prev) {
+                const prevChild = global.activeToolProcesses.get(prev);
+                const prevT = Date.parse(prevChild?.__deusStartTime || 0) || 0;
+                const curT = Date.parse(child.__deusStartTime || 0) || 0;
+                if (curT >= prevT) {
+                    toRemove.push(prev);
+                    byPid.set(Number(child.pid), toolId);
+                } else {
+                    toRemove.push(toolId);
+                }
+            } else {
+                byPid.set(Number(child.pid), toolId);
+            }
+        }
+    }
+
+    for (const toolId of [...new Set(toRemove)]) {
+        const child = global.activeToolProcesses.get(toolId);
+        if (!child) {
+            global.activeToolProcesses.delete(toolId);
+            continue;
+        }
+        // Close the process if it was left open without an explicit keep-alive
+        if (!child.__deusKeepAlive) {
+            try {
+                killCommandThoroughly(child.__deusCommand || '', child.pid);
+            } catch (_) {}
+        }
+        global.activeToolProcesses.delete(toolId);
+        broadcast('tool-stopped', {
+            toolCallId: toolId,
+            code: null,
+            signal: null,
+            chatId: child.__deusChatId,
+            pruned: true,
+        });
+        broadcast('task-stopped', {
+            id: `agent-${toolId}`,
+            status: 'exited',
+            chatId: child.__deusChatId,
+            pruned: true,
+        });
+    }
+    return toRemove.length;
 }
 
 /** User-facing stop: kill tree + fingerprint matches, remove from list, stay stopped. */
@@ -383,11 +593,10 @@ function handleCursorStreamEvent(event, { chatId, cwd } = {}) {
                 cwd,
             });
         } else if (status === 'completed' || status === 'error' || status === 'cancelled') {
-            if (event.args && !global.deusUserStoppedToolIds?.has(String(callId))) {
-                registerCursorShellTool({ callId, name, args: event.args, chatId, cwd });
-            }
+            // Do NOT re-register on completed — that was resurrecting finished tools
             completeCursorShellTool(callId, {
-                forceRemove: status === 'cancelled' || global.deusUserStoppedToolIds?.has(String(callId)),
+                forceRemove: status === 'cancelled' || status === 'error'
+                    || global.deusUserStoppedToolIds?.has(String(callId)),
             });
         }
         return;
@@ -413,8 +622,12 @@ module.exports = {
     extractCommand,
     registerCursorShellTool,
     completeCursorShellTool,
+    cleanupFinishedAgentProcesses,
     handleCursorStreamEvent,
     findPidsMatchingCommand,
     killCommandThoroughly,
     stopTrackedTool,
+    pruneStaleAgentTools,
+    looksLikeLongRunningCommand,
+    isExplicitBackground,
 };

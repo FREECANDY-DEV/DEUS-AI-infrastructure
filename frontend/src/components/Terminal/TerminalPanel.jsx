@@ -76,12 +76,7 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
         
         ws.onmessage = (event) => {
             term.write(event.data);
-            if (event.data.includes('[Agent Executing]')) {
-                if (typeof isActiveRef.current !== 'undefined' && !isActiveRef.current && typeof window !== 'undefined') {
-                    const event = new CustomEvent('open-terminal');
-                    window.dispatchEvent(event);
-                }
-            }
+            // Never auto-open the panel when the agent writes here — user opens Terminal manually
         };
         
         term.onData(data => {

@@ -17,11 +17,11 @@ function formatElapsed(startTime) {
 function sourceLabel(source, kind) {
     if (kind === 'agent' || source === 'agent') return 'Agent';
     if (source === 'script') return 'Script';
-    return 'Background';
+    return 'Task';
 }
 
 /**
- * Cursor-style running process manager for agent / script / background tasks.
+ * Sidebar panel for agent / script / running tasks.
  */
 const ActiveTasks = () => {
     const [tasks, setTasks] = useState([]);
@@ -78,8 +78,13 @@ const ActiveTasks = () => {
     }, [refresh]);
 
     const killTask = async (id) => {
+        const task = tasks.find(t => t.id === id);
         try {
-            await fetch(`${API}/api/tasks/${encodeURIComponent(id)}/kill`, { method: 'POST' });
+            await fetch(`${API}/api/tasks/${encodeURIComponent(id)}/kill`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pid: task?.pid || null, command: task?.command || '' }),
+            });
             setTasks(prev => prev.filter(t => t.id !== id));
         } catch (e) {
             console.error('Failed to kill task', e);
@@ -88,7 +93,7 @@ const ActiveTasks = () => {
 
     const killAll = async () => {
         try {
-            await fetch(`${API}/api/tasks/kill-all`, { method: 'POST' });
+            await fetch(`${API}/api/tasks/kill-all?forceAll=1`, { method: 'POST' });
             setTasks([]);
         } catch (e) {
             console.error('Failed to kill all', e);
@@ -102,7 +107,7 @@ const ActiveTasks = () => {
     if (running.length === 0 && tasks.length === 0) return null;
 
     return (
-        <div className="deus-process-manager" style={{
+        <div className="deus-running-tasks" data-testid="sidebar-running-tasks" style={{
             margin: '8px 10px 12px',
             border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 8,
@@ -131,7 +136,7 @@ const ActiveTasks = () => {
                 {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <Activity size={13} color="#60a5fa" style={{ animation: running.length ? 'deusPulse 1.6s infinite' : 'none' }} />
                 <span style={{ flex: 1, textAlign: 'left' }}>
-                    {running.length} background {running.length === 1 ? 'process' : 'processes'}
+                    {running.length === 1 ? '1 running task' : `${running.length} running tasks`}
                 </span>
                 {running.length > 0 && (
                     <span
@@ -159,7 +164,7 @@ const ActiveTasks = () => {
             {isExpanded && (
                 <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', maxHeight: 260, overflowY: 'auto' }}>
                     {tasks.length === 0 && (
-                        <div style={{ padding: '10px 12px', fontSize: 11, color: '#71717a' }}>No running processes</div>
+                        <div style={{ padding: '10px 12px', fontSize: 11, color: '#71717a' }}>No running tasks</div>
                     )}
                     {tasks.map(task => {
                         const isRunning = task.status === 'running';

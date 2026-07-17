@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar/Sidebar';
 import CodeEditor from './components/Editor/CodeEditor';
+import ProjectPreview from './components/Editor/ProjectPreview';
 import ChatPanel from './components/Agent/ChatPanel';
 import TerminalPanel from './components/Terminal/TerminalPanel';
 import SettingsModal from './components/SettingsModal';
 import SystemStats from './components/SystemStats';
 import FloatingEye from './components/FloatingEye';
-import { MessageSquare, Terminal, Settings, ChevronDown, Home } from 'lucide-react';
+import { MessageSquare, Terminal, Settings, ChevronDown, Home, Eye } from 'lucide-react';
 import './index.css';
 
 const normalizeWorkspacePath = (pathStr, workspacePath) => {
@@ -35,9 +36,13 @@ function App() {
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
+  /** When true, middle pane shows live website preview instead of the code editor */
+  const [isPreviewMode, setIsPreviewMode] = useState(false);
 
   useEffect(() => {
+      // Only open when the user (or an explicit UI action with userInitiated) asks
       const handleOpenTerminal = (e) => {
+          if (e?.detail && e.detail.userInitiated === false) return;
           setIsTerminalOpen(true);
           if (e?.detail?.expand) setIsTerminalExpanded(true);
       };
@@ -133,21 +138,104 @@ function App() {
       return () => ws.close();
   }, []);
 
-  const openFileInEditor = (rawPath) => {
+  const openFileInEditor = (rawPath, meta = {}) => {
     const path = normalizeWorkspacePath(rawPath, workspacePath);
     if (!path) return;
     const name = path.split(/[/\\]/).pop();
-    const file = { path, name, isFile: true };
-    setOpenFiles(prev => prev.find(f => f.path === path) ? prev : [...prev, file]);
-    setActiveFile(prev => (prev?.path === path ? prev : file));
+    const file = {
+      path,
+      name,
+      isFile: true,
+      pending: !!meta.pending,
+      pendingId: meta.pendingId || null,
+      pendingKind: meta.existed ? 'edit' : (meta.pending ? 'create' : null),
+    };
+    setOpenFiles(prev => {
+      const existing = prev.find(f => f.path === path);
+      if (existing) {
+        return prev.map(f => (f.path === path ? { ...f, ...file } : f));
+      }
+      // Cap auto-opened tabs under heavy agent load
+      const next = [...prev, file];
+      return next.length > 16 ? next.slice(-16) : next;
+    });
+    // focus:false = register tab only (avoids thrashing DiffEditor when many files arrive)
+    const shouldFocus = meta.focus !== false;
+    if (shouldFocus) {
+      setActiveFile(prev => (prev?.path === path ? { ...prev, ...file } : file));
+    }
+
+    // Seed center editor with staged content (create may not exist on disk yet)
+    if (meta.content != null) {
+      const isNew = meta.pending && !meta.existed;
+      window.dispatchEvent(new CustomEvent('preview-streaming-file-normalized', {
+        detail: {
+          path,
+          content: meta.content,
+          // Brand-new files: always diff against empty so the whole file is green
+          originalContent: isNew ? '' : (meta.originalContent != null ? meta.originalContent : ''),
+          pending: true,
+          focus: shouldFocus,
+          existed: !!meta.existed,
+          isNewFile: isNew,
+        },
+      }));
+    }
   };
 
   const handleOpenFile = (file) => {
     const path = normalizeWorkspacePath(file.path, workspacePath);
     if (!path) return;
-    const normalized = { ...file, path, name: path.split(/[/\\]/).pop() };
-    setOpenFiles(prev => prev.find(f => f.path === path) ? prev : [...prev, normalized]);
-    setActiveFile(prev => (prev?.path === path ? prev : normalized));
+    const normalized = {
+      ...file,
+      path,
+      name: path.split(/[/\\]/).pop(),
+      pending: !!file.pending,
+      pendingId: file.pendingId || null,
+    };
+    setOpenFiles(prev => {
+      const existing = prev.find(f => f.path === path);
+      if (existing) return prev.map(f => (f.path === path ? { ...f, ...normalized } : f));
+      return [...prev, normalized];
+    });
+    setActiveFile(prev => (prev?.path === path ? { ...prev, ...normalized } : normalized));
+
+    if (file.pending || file.pendingId) {
+      const isNew = file.pendingKind === 'create' || file.existed === false;
+      // Load staged body via /api/files/read (returns pending content) or use provided
+      if (file.content != null) {
+        window.dispatchEvent(new CustomEvent('preview-streaming-file', {
+          detail: {
+            path,
+            content: file.content,
+            originalContent: isNew ? '' : (file.originalContent ?? ''),
+            pending: true,
+            existed: !isNew,
+            isNewFile: isNew,
+          },
+        }));
+      } else {
+        fetch(`http://localhost:3001/api/files/read?path=${encodeURIComponent(path)}`, {
+          headers: { 'x-chat-id': currentChatId || '' },
+        })
+          .then(r => r.json())
+          .then((data) => {
+            if (!data || data.error) return;
+            const newFile = data.existed === false;
+            window.dispatchEvent(new CustomEvent('preview-streaming-file', {
+              detail: {
+                path,
+                content: data.content ?? '',
+                originalContent: newFile ? '' : (data.originalContent ?? ''),
+                pending: !!data.pending,
+                existed: !!data.existed,
+                isNewFile: newFile,
+              },
+            }));
+          })
+          .catch(() => {});
+      }
+    }
   };
 
   const handleCloseFile = (filePath) => {
@@ -160,18 +248,33 @@ function App() {
 
   useEffect(() => {
     const handlePreviewStreaming = (e) => {
-        const rawPath = e.detail.path;
+        const rawPath = e.detail?.path;
         if (!rawPath) return;
 
         const path = normalizeWorkspacePath(rawPath, workspacePath);
         if (!path) return;
 
-        window.dispatchEvent(new CustomEvent('preview-streaming-file-normalized', { detail: { ...e.detail, path } }));
-        openFileInEditor(path);
+        // Single path: openFileInEditor seeds Monaco once (avoids double DiffEditor sync under multi-file load)
+        openFileInEditor(path, {
+          pending: true,
+          content: e.detail.content,
+          originalContent: e.detail.originalContent,
+          pendingId: e.detail.pendingId,
+          focus: e.detail.focus !== false,
+          existed: !!e.detail.existed,
+        });
     };
 
     const handleOpenFileEvent = (e) => {
-        if (e.detail?.path) openFileInEditor(e.detail.path);
+        if (!e.detail?.path) return;
+        openFileInEditor(e.detail.path, {
+          pending: !!e.detail.pending,
+          content: e.detail.content,
+          originalContent: e.detail.originalContent,
+          pendingId: e.detail.pendingId,
+          focus: e.detail.focus !== false,
+          existed: !!e.detail.existed,
+        });
     };
 
     const handleDiscardPreview = (e) => {
@@ -290,6 +393,24 @@ function App() {
                  <SystemStats />
              </div>
              <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                 <button
+                    type="button"
+                    onClick={() => setIsPreviewMode((v) => !v)}
+                    title={isPreviewMode ? 'Back to code editor' : 'Preview project website'}
+                    style={{
+                        display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px',
+                        background: isPreviewMode ? 'rgba(96, 165, 250, 0.15)' : 'transparent',
+                        border: '1px solid',
+                        borderColor: isPreviewMode ? 'rgba(96, 165, 250, 0.55)' : 'transparent',
+                        borderRadius: 'var(--radius-sm)',
+                        color: isPreviewMode ? '#60a5fa' : 'var(--text-secondary)',
+                        cursor: 'pointer',
+                    }}
+                 >
+                     <Eye size={16} />
+                     <span style={{ fontSize: '13px', fontWeight: 500 }}>Preview</span>
+                 </button>
+
                  <div style={{ position: 'relative', display: 'flex' }}>
                      <button 
                         onClick={() => setIsTerminalOpen(!isTerminalOpen)}
@@ -307,7 +428,11 @@ function App() {
                      {showTerminalMenu && (
                          <div style={{ position: 'absolute', top: '100%', right: 0, marginTop: '4px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '4px', zIndex: 100, display: 'flex', flexDirection: 'column', minWidth: '120px', boxShadow: '0 4px 6px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
                             {['powershell', 'cmd', 'wsl', 'bash'].map(s => (
-                                <button key={s} onClick={() => { window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell: s } })); setShowTerminalMenu(false); }} style={{ padding: '8px 12px', textAlign: 'left', fontSize: '11px', color: 'var(--text-secondary)', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', textTransform: 'capitalize' }}>
+                                <button key={s} onClick={() => {
+                                    setIsTerminalOpen(true);
+                                    window.dispatchEvent(new CustomEvent('open-terminal-shell', { detail: { shell: s } }));
+                                    setShowTerminalMenu(false);
+                                }} style={{ padding: '8px 12px', textAlign: 'left', fontSize: '11px', color: 'var(--text-secondary)', background: 'transparent', border: 'none', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', textTransform: 'capitalize' }}>
                                     {s}
                                 </button>
                             ))}
@@ -345,13 +470,17 @@ function App() {
             {/* Editor + Terminal (Middle Column) */}
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, position: 'relative', overflow: 'hidden' }}>
                 <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-                    <CodeEditor 
-                      activeFile={activeFile} 
-                      openFiles={openFiles}
-                      onCloseFile={handleCloseFile}
-                      onSelectFile={setActiveFile}
-                      currentChatId={currentChatId}
-                    />
+                    {isPreviewMode ? (
+                      <ProjectPreview chatId={currentChatId} />
+                    ) : (
+                      <CodeEditor 
+                        activeFile={activeFile} 
+                        openFiles={openFiles}
+                        onCloseFile={handleCloseFile}
+                        onSelectFile={setActiveFile}
+                        currentChatId={currentChatId}
+                      />
+                    )}
                 </div>
                 <div style={{ 
                     display: isTerminalOpen ? 'block' : 'none',

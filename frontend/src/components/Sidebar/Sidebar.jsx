@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import FileTree from './FileTree';
 import ModelManager from './ModelManager';
 import ChatHistory from './ChatHistory';
-import ActiveTasks from './ActiveTasks';
 import DeusLiquidEyeCanvas from './DeusLiquidEyeCanvas';
 import AsciiBackground from './AsciiBackground';
 import NoiseBackground from './NoiseBackground';
@@ -136,7 +135,6 @@ const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, c
         style={{ flex: 1, overflowY: 'auto', padding: '12px' }}
         onScroll={(e) => setScrollY(e.target.scrollTop)}
       >
-        <ActiveTasks />
         {activeTab === 'explorer' && <FileTree onOpenFile={onOpenFile} currentChatId={currentChatId} />}
         {activeTab === 'chats' && <ChatHistory onSelectChat={onSelectChat} currentChatId={currentChatId} />}
         {activeTab === 'models' && <ModelManager />}

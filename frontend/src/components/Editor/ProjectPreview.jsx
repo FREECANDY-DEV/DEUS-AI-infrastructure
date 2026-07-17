@@ -1,0 +1,193 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { RefreshCw, ExternalLink, Globe, ArrowLeft, ArrowRight } from 'lucide-react';
+
+const DEFAULT_URL = 'http://127.0.0.1:5000';
+const STORAGE_KEY = 'deus_project_preview_url';
+
+const guessUrlFromTasks = (tasks) => {
+    if (!Array.isArray(tasks)) return null;
+    for (const t of tasks) {
+        const cmd = String(t.command || '');
+        const portMatch = cmd.match(/(?:--port|PORT=|-p\s+|:)(\d{2,5})\b/i)
+            || cmd.match(/\b(?:localhost|127\.0\.0\.1):(\d{2,5})\b/i);
+        if (portMatch) {
+            const port = portMatch[1];
+            if (port !== '3001') return `http://127.0.0.1:${port}`;
+        }
+        if (/\b(flask|uvicorn|gunicorn|http\.server)\b/i.test(cmd)) return 'http://127.0.0.1:5000';
+        if (/\b(vite|next\s+dev|npm\s+run\s+dev|yarn\s+dev)\b/i.test(cmd)) return 'http://127.0.0.1:5173';
+        if (/\b(react-scripts|webpack-dev-server)\b/i.test(cmd)) return 'http://127.0.0.1:3000';
+    }
+    return null;
+};
+
+/**
+ * In-editor live preview of the project website (iframe).
+ */
+const ProjectPreview = ({ chatId }) => {
+    const [url, setUrl] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_URL; } catch (_) { return DEFAULT_URL; }
+    });
+    const [inputUrl, setInputUrl] = useState(url);
+    const [frameKey, setFrameKey] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const iframeRef = useRef(null);
+
+    const applyUrl = useCallback((next) => {
+        let u = String(next || '').trim();
+        if (!u) return;
+        if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
+        setUrl(u);
+        setInputUrl(u);
+        setLoading(true);
+        setError('');
+        setFrameKey((k) => k + 1);
+        try { localStorage.setItem(STORAGE_KEY, u); } catch (_) {}
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const q = chatId ? `?chatId=${encodeURIComponent(chatId)}` : '';
+                const res = await fetch(`http://localhost:3001/api/tasks${q}`);
+                const tasks = await res.json().catch(() => []);
+                const guessed = guessUrlFromTasks(tasks);
+                if (!cancelled && guessed && !localStorage.getItem(STORAGE_KEY)) {
+                    applyUrl(guessed);
+                }
+            } catch (_) { /* ignore */ }
+        })();
+        return () => { cancelled = true; };
+    }, [chatId, applyUrl]);
+
+    const refresh = () => {
+        setLoading(true);
+        setError('');
+        setFrameKey((k) => k + 1);
+    };
+
+    return (
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', background: '#0c0c0e' }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '8px 10px',
+                borderBottom: '1px solid var(--border-color)',
+                background: 'var(--bg-secondary)',
+                flexShrink: 0,
+            }}>
+                <Globe size={14} style={{ color: '#60a5fa', flexShrink: 0 }} />
+                <button
+                    type="button"
+                    title="Back"
+                    onClick={() => { try { iframeRef.current?.contentWindow?.history?.back(); } catch (_) {} }}
+                    style={{ padding: 4, color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex' }}
+                >
+                    <ArrowLeft size={14} />
+                </button>
+                <button
+                    type="button"
+                    title="Forward"
+                    onClick={() => { try { iframeRef.current?.contentWindow?.history?.forward(); } catch (_) {} }}
+                    style={{ padding: 4, color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex' }}
+                >
+                    <ArrowRight size={14} />
+                </button>
+                <button
+                    type="button"
+                    title="Refresh"
+                    onClick={refresh}
+                    style={{ padding: 4, color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex' }}
+                >
+                    <RefreshCw size={14} className={loading ? undefined : undefined} style={loading ? { animation: 'spin 1s linear infinite' } : undefined} />
+                </button>
+                <form
+                    onSubmit={(e) => { e.preventDefault(); applyUrl(inputUrl); }}
+                    style={{ flex: 1, display: 'flex', minWidth: 0 }}
+                >
+                    <input
+                        value={inputUrl}
+                        onChange={(e) => setInputUrl(e.target.value)}
+                        placeholder="http://127.0.0.1:5000"
+                        spellCheck={false}
+                        style={{
+                            flex: 1,
+                            minWidth: 0,
+                            padding: '6px 10px',
+                            fontSize: 12,
+                            fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                            borderRadius: 6,
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--bg-primary)',
+                            color: 'var(--text-primary)',
+                            outline: 'none',
+                        }}
+                    />
+                </form>
+                <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Open in browser"
+                    style={{ padding: 4, color: 'var(--text-secondary)', display: 'flex' }}
+                >
+                    <ExternalLink size={14} />
+                </a>
+            </div>
+
+            <div style={{ flex: 1, position: 'relative', minHeight: 0, background: '#fff' }}>
+                {loading && (
+                    <div style={{
+                        position: 'absolute', inset: 0, zIndex: 2,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: 'rgba(12,12,14,0.55)', color: '#e4e4e7', fontSize: 13,
+                    }}>
+                        Loading preview…
+                    </div>
+                )}
+                {error && (
+                    <div style={{
+                        position: 'absolute', inset: 0, zIndex: 2,
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                        gap: 8, background: 'var(--bg-primary)', color: 'var(--text-secondary)', fontSize: 13, padding: 24, textAlign: 'center',
+                    }}>
+                        <Globe size={28} style={{ opacity: 0.5 }} />
+                        <div>{error}</div>
+                        <div style={{ fontSize: 11, opacity: 0.7 }}>
+                            Make sure the project server is running, then refresh. Edit the URL above if needed.
+                        </div>
+                        <button
+                            type="button"
+                            onClick={refresh}
+                            style={{
+                                marginTop: 8, padding: '6px 14px', borderRadius: 6,
+                                border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)',
+                                color: 'var(--text-primary)', cursor: 'pointer', fontSize: 12,
+                            }}
+                        >
+                            Retry
+                        </button>
+                    </div>
+                )}
+                <iframe
+                    key={frameKey}
+                    ref={iframeRef}
+                    title="Project preview"
+                    src={url}
+                    onLoad={() => { setLoading(false); setError(''); }}
+                    onError={() => {
+                        setLoading(false);
+                        setError('Could not load this URL (server down or blocked by the browser).');
+                    }}
+                    style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: '#fff' }}
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+                />
+            </div>
+        </div>
+    );
+};
+
+export default ProjectPreview;
