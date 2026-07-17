@@ -12,10 +12,16 @@ data/ovpn/*
 !data/ovpn/.gitkeep
 data/projects/*
 !data/projects/.gitkeep
+data/usage.json
 
-# Ignore .env files
+# Backend runtime / local chat workspaces (never commit)
+backend/data/projects/
+backend/data/usage.json
+
+# Ignore .env files and local secrets
 .env
 .env.local
+backend/data/config.local.json
 
 # Ignore any IDE specific files
 .vscode/

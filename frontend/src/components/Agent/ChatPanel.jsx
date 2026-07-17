@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal } from 'lucide-react';
+import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 
@@ -266,7 +266,66 @@ const parseContent = (content) => {
     return { thinking: null, actualContent: cleanAssistantDisplayContent(content) };
 };
 
-const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdit, onRewind, onToolAction, onOpenFile }) => {
+const ERROR_KIND_META = {
+    quota: { Icon: Timer, accent: '#f59e0b' },
+    auth: { Icon: KeyRound, accent: '#ef4444' },
+    model: { Icon: Boxes, accent: '#8b5cf6' },
+    network: { Icon: WifiOff, accent: '#38bdf8' },
+    error: { Icon: AlertTriangle, accent: '#ef4444' },
+};
+
+const deriveErrorInfoFromText = (text) => {
+    const t = (text || '').toLowerCase();
+    if (t.includes('quota') || t.includes('rate limit') || t.includes('429') || t.includes('resource_exhausted') || t.includes('usage limit')) {
+        return { kind: 'quota', title: 'Usage limit reached', detail: 'The AI provider rejected the request because you hit your quota or rate limit.', hint: 'Wait a bit and retry, switch model/provider, or upgrade your plan.' };
+    }
+    if (t.includes('api key') || t.includes('unauthorized') || t.includes('401') || t.includes('403')) {
+        return { kind: 'auth', title: 'Invalid or missing API key', detail: 'The provider could not authenticate the request.', hint: 'Check your API key in Settings.' };
+    }
+    return { kind: 'error', title: 'Something went wrong', detail: text || 'An unexpected error occurred.', hint: '' };
+};
+
+const ErrorCard = ({ info, fallbackText, onRetry }) => {
+    const data = info || deriveErrorInfoFromText(fallbackText);
+    const meta = ERROR_KIND_META[data.kind] || ERROR_KIND_META.error;
+    const { Icon, accent } = meta;
+    return (
+        <div style={{
+            border: `1px solid ${accent}55`,
+            background: `linear-gradient(180deg, ${accent}14, transparent)`,
+            borderLeft: `3px solid ${accent}`,
+            borderRadius: 'var(--radius-md)',
+            padding: '12px 14px',
+            display: 'flex',
+            gap: '12px',
+            alignItems: 'flex-start',
+            maxWidth: '100%'
+        }}>
+            <div style={{ flexShrink: 0, width: 30, height: 30, borderRadius: '8px', background: `${accent}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: accent }}>
+                <Icon size={16} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{data.title}</div>
+                {data.detail && <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5, wordBreak: 'break-word' }}>{data.detail}</div>}
+                {data.hint && (
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginTop: '2px' }}>
+                        <span style={{ color: accent, fontWeight: 600 }}>Tip: </span>{data.hint}
+                    </div>
+                )}
+                {(data.kind === 'quota' && data.retryAfter) ? (
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>Suggested wait: ~{Math.ceil(parseFloat(data.retryAfter))}s</div>
+                ) : null}
+                {onRetry && (
+                    <button onClick={onRetry} style={{ marginTop: '6px', alignSelf: 'flex-start', padding: '4px 10px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', background: `${accent}1f`, color: accent, border: `1px solid ${accent}55`, borderRadius: '6px', cursor: 'pointer' }}>
+                        <RotateCcw size={11} /> Retry
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry }) => {
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(msg.content);
     const [showRunMenuId, setShowRunMenuId] = useState(null);
@@ -547,9 +606,9 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                                                     Command will run after approval. Output streams here and in the terminal panel.
                                                 </div>
                                             )}
-                                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                                                <button onClick={() => onToolAction(idx, i, 'rejected')} style={{ padding: '4px 10px', background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--danger)', borderRadius: '4px', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '2px', cursor: 'pointer' }}><X size={10} /> Reject</button>
-                                                <button onClick={() => onToolAction(idx, i, 'approved')} style={{ padding: '4px 10px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', borderRadius: '4px', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '2px', border: '1px solid rgba(39, 201, 63, 0.3)', cursor: 'pointer' }}><Check size={10} /> Approve</button>
+                                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap', width: '100%' }}>
+                                                <button onClick={() => onToolAction(idx, i, 'rejected')} style={{ flex: 1, minWidth: 0, padding: '6px 8px', background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--danger)', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer', whiteSpace: 'nowrap' }}><X size={12} /> Reject</button>
+                                                <button onClick={() => onToolAction(idx, i, 'approved')} style={{ flex: 1, minWidth: 0, padding: '6px 8px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', border: '1px solid rgba(39, 201, 63, 0.3)', cursor: 'pointer', whiteSpace: 'nowrap' }}><Check size={12} /> Approve</button>
                                             </div>
                                         </div>
                                     )}
@@ -592,7 +651,9 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, onDelete, onEdi
                         </div>
                     </div>
                 ) : (
-                    isUser || isSystem ? (
+                    (msg.isError || msg.errorInfo) ? (
+                        <ErrorCard info={msg.errorInfo} fallbackText={parsed.actualContent} onRetry={onRetry ? () => onRetry(idx) : null} />
+                    ) : isUser || isSystem ? (
                         parsed.actualContent
                     ) : (
                         <div className="markdown-body">
@@ -649,7 +710,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     const [autoApprove, setAutoApprove] = useState(false);
     const [showToolConfig, setShowToolConfig] = useState(false);
     const [allowedTools, setAllowedTools] = useState(['read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file']);
-    const [systemAccess, setSystemAccess] = useState(false);
+    const [systemAccess, setSystemAccess] = useState(true);
     const [showRoleMenu, setShowRoleMenu] = useState(false);
     const [showModelMenu, setShowModelMenu] = useState(false);
     const [showShellMenu, setShowShellMenu] = useState(false);
@@ -694,11 +755,17 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     }, []);
 
     useEffect(() => {
+        // Prefer keys/provider chosen on the landing page (same browser localStorage).
+        const storedProvider = localStorage.getItem('deus_ai_provider');
+        const storedModel = localStorage.getItem('deus_ai_model');
+        if (storedProvider) setProvider(storedProvider);
+        if (storedModel) setModel(storedModel);
+
         fetch('http://localhost:3001/api/config')
             .then(res => res.json())
             .then(data => {
-                if (data.defaultModel) setModel(data.defaultModel);
-                if (data.provider) setProvider(data.provider);
+                if (!storedModel && data.defaultModel) setModel(data.defaultModel);
+                if (!storedProvider && data.provider) setProvider(data.provider);
                 if (data.roles && Array.isArray(data.roles) && data.roles.length > 0) {
                     setAvailableRoles(data.roles.map(r => r.name));
                 }
@@ -776,6 +843,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         saveMessages(rewound);
     };
 
+    const handleRetry = (idx) => {
+        // Drop the error message (and anything after it) and re-run from the prior history.
+        const trimmed = messages.slice(0, idx);
+        if (trimmed.length === 0) return;
+        setMessages(trimmed);
+        triggerGeneration(trimmed, chatId);
+    };
+
     const handleStop = () => {
         if (abortControllerRef.current) {
             abortControllerRef.current.abort();
@@ -833,8 +908,17 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 body: JSON.stringify({
                     messages: prepareMessagesForChatApi(msgsArray),
                     model,
+                    provider,
+                    apiKeys: {
+                        openai: localStorage.getItem('deus_api_key_openai') || '',
+                        anthropic: localStorage.getItem('deus_api_key_anthropic') || '',
+                        gemini: localStorage.getItem('deus_api_key_gemini') || '',
+                        deepseek: localStorage.getItem('deus_api_key_deepseek') || '',
+                        cursor: localStorage.getItem('deus_api_key_cursor') || '',
+                        groq: localStorage.getItem('deus_api_key_groq') || '',
+                    },
                     role,
-                    enableTools,
+                    enableTools: provider === 'cursor' ? false : enableTools,
                     allowedTools,
                     permissions: systemAccess ? 'system' : 'workspace',
                     autoApprove,
@@ -934,7 +1018,13 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (parsed.error) {
                                     const errContent = parsed.message?.content
                                         || `Error from backend: ${parsed.error}`;
-                                    finalMsgs = [...msgsArray, { role: 'assistant', content: errContent, responseTime: totalTime }];
+                                    finalMsgs = [...msgsArray, {
+                                        role: 'assistant',
+                                        content: errContent,
+                                        responseTime: totalTime,
+                                        isError: true,
+                                        errorInfo: parsed.errorInfo || parsed.message?.errorInfo || null
+                                    }];
                                     setMessages(finalMsgs);
                                     await saveMessages(finalMsgs, targetChatId);
                                     continue;
@@ -1071,7 +1161,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     await saveMessages(finalMsgs, targetChatId);
                 } else if (data.error) {
                     const friendly = data.message?.content || `Error from backend: ${data.error}`;
-                    finalMsgs.push({ role: 'assistant', content: friendly });
+                    finalMsgs.push({ role: 'assistant', content: friendly, isError: true, errorInfo: data.errorInfo || data.message?.errorInfo || null });
                     setMessages(finalMsgs);
                     await saveMessages(finalMsgs, targetChatId);
                 } else {
@@ -1091,7 +1181,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         updated.push({ role: 'system', content: 'Generation stopped by user.' });
                     }
                 } else {
-                    updated.push({ role: 'system', content: `Network error: ${e.message || 'Connection failed'}. Please check that the backend is running.` });
+                    updated.push({ role: 'assistant', content: `Network error: ${e.message || 'Connection failed'}.`, isError: true, errorInfo: { kind: 'network', title: 'Connection problem', detail: `Could not reach the backend (${e.message || 'connection failed'}).`, hint: 'Make sure the Deus backend server is running on port 3001.' } });
                 }
                 saveMessages(updated, targetChatId);
                 return updated;
@@ -1277,6 +1367,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (provider === 'anthropic') displayModels = [{name: 'claude-3-5-sonnet-20240620'}, {name: 'claude-3-opus-20240229'}, {name: 'claude-3-haiku-20240307'}];
                                 if (provider === 'gemini') displayModels = [{name: 'gemini-1.5-pro'}, {name: 'gemini-1.5-flash'}];
                                 if (provider === 'deepseek') displayModels = [{name: 'deepseek-coder'}, {name: 'deepseek-chat'}];
+                                if (provider === 'cursor') displayModels = [{name: 'composer-2.5'}, {name: 'composer-2'}, {name: 'claude-4.5-sonnet-thinking'}, {name: 'gpt-5.2'}];
+                                if (provider === 'groq') displayModels = [{name: 'llama-3.3-70b-versatile'}, {name: 'llama-3.1-8b-instant'}];
                                 if (!displayModels.find(m => m.name === model)) displayModels = [{name: model}, ...displayModels];
                                 return displayModels.map(m => (
                                     <button key={m.name} onClick={() => { setModel(m.name); setShowModelMenu(false); saveModelToConfig(m.name); }}
@@ -1339,6 +1431,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         onRewind={handleRewind}
                         onToolAction={handleToolAction}
                         onOpenFile={onOpenFile}
+                        onRetry={handleRetry}
                     />
                 ))}
                 {loading && <ThinkingIndicator elapsed={elapsed} />}
@@ -1389,13 +1482,13 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 else if (args.path || args.TargetFile) toolName = args.path || args.TargetFile;
                             } catch(e) {}
                             
-                            if (toolName.length > 20) toolName = toolName.substring(0, 20) + '...';
+                            if (toolName.length > 18) toolName = toolName.substring(0, 18) + '...';
                             
                             return (
-                                <div style={{ display: 'flex', gap: '6px', height: 'fit-content', flexWrap: 'wrap' }}>
-                                    <button onClick={() => handleGlobalToolAction(pendingMsgIdx, pendingToolIdx, 'rejected')} style={{ padding: '4px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>Skip [{toolName}]</button>
-                                    <button onClick={() => handleGlobalToolAction(pendingMsgIdx, pendingToolIdx, 'approved')} style={{ padding: '4px 12px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', border: '1px solid rgba(39, 201, 63, 0.3)', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}><Check size={12} /> Approve [{toolName}]</button>
-                                    <button onClick={() => handleGlobalApproveAll(pendingMsgIdx)} style={{ padding: '4px 12px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', border: '1px solid rgba(39, 201, 63, 0.3)', borderRadius: '4px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}><Check size={12} /> Approve All</button>
+                                <div style={{ display: 'flex', gap: '6px', height: 'fit-content', flexWrap: 'nowrap', width: '100%', alignItems: 'center' }}>
+                                    <button title={`Skip ${toolName}`} onClick={() => handleGlobalToolAction(pendingMsgIdx, pendingToolIdx, 'rejected')} style={{ flex: '0 1 auto', minWidth: 0, padding: '6px 10px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: '4px', overflow: 'hidden', whiteSpace: 'nowrap' }}><X size={12} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Skip</span></button>
+                                    <button title={`Approve ${toolName}`} onClick={() => handleGlobalToolAction(pendingMsgIdx, pendingToolIdx, 'approved')} style={{ flex: '1 1 auto', minWidth: 0, padding: '6px 10px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', border: '1px solid rgba(39, 201, 63, 0.3)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', overflow: 'hidden', whiteSpace: 'nowrap' }}><Check size={12} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Approve [{toolName}]</span></button>
+                                    <button title="Approve all pending actions" onClick={() => handleGlobalApproveAll(pendingMsgIdx)} style={{ flex: '0 1 auto', minWidth: 0, padding: '6px 10px', background: 'rgba(39, 201, 63, 0.15)', color: 'var(--success)', border: '1px solid rgba(39, 201, 63, 0.3)', borderRadius: '6px', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', whiteSpace: 'nowrap' }}><Check size={12} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>All</span></button>
                                 </div>
                             );
                         }

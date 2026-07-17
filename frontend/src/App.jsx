@@ -106,11 +106,21 @@ function App() {
   };
 
   useEffect(() => {
-      fetch('http://localhost:3001/api/workspace')
+      const params = new URLSearchParams();
+      if (currentChatId) params.set('chatId', currentChatId);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      fetch(`http://localhost:3001/api/workspace${qs}`)
         .then(res => res.json())
-        .then(data => setWorkspacePath(data.workspaceRoot))
+        .then(data => {
+            setWorkspacePath(data.workspaceRoot || '');
+            window.dispatchEvent(new CustomEvent('workspace-changed', {
+                detail: { event: 'root-changed', path: data.workspaceRoot }
+            }));
+        })
         .catch(console.error);
+  }, [currentChatId]);
 
+  useEffect(() => {
       const ws = new WebSocket('ws://localhost:3001/api/fs-events');
       ws.onmessage = (event) => {
           try {
@@ -214,19 +224,31 @@ function App() {
   }, [workspacePath]);
 
   const handleWorkspaceChange = async () => {
-     const newPath = prompt("Enter full absolute path to the new project folder:", workspacePath);
+     if (!currentChatId) {
+         alert('Select or create a chat first, then open a project folder for that chat.');
+         return;
+     }
+     const newPath = prompt("Enter full absolute path to the project folder the AI should edit:", workspacePath);
      if (newPath) {
          try {
              const res = await fetch('http://localhost:3001/api/workspace', {
                  method: 'POST',
-                 headers: { 'Content-Type': 'application/json' },
-                 body: JSON.stringify({ path: newPath })
+                 headers: {
+                     'Content-Type': 'application/json',
+                     'x-chat-id': currentChatId
+                 },
+                 body: JSON.stringify({ path: newPath, chatId: currentChatId })
              });
              const data = await res.json();
              if (data.success) {
                  setWorkspacePath(data.workspaceRoot);
                  setOpenFiles([]);
                  setActiveFile(null);
+                 window.dispatchEvent(new CustomEvent('workspace-changed', {
+                     detail: { event: 'root-changed', path: data.workspaceRoot }
+                 }));
+             } else {
+                 alert(data.error || 'Failed to change workspace');
              }
          } catch(e) {
              alert('Failed to change workspace: ' + e.message);

@@ -7,7 +7,7 @@ const path = require('path');
 const MAX_TOOL_FILE_READ_SIZE = 256 * 1024; // 256 KB
 
 const ollama = new Ollama({ host: 'http://127.0.0.1:11434' });
-const { getWorkspaceRoot, extractBalancedJson, tryParseToolJson } = require('../utils');
+const { getWorkspaceRoot, resolveInWorkspace, extractBalancedJson, tryParseToolJson, getChatIdFromReq } = require('../utils');
 const {
     formatTerminalResult,
     formatTerminalSummaryForChat,
@@ -51,13 +51,85 @@ const sendStreamFinish = (res, payload) => {
     }
 };
 
-const sendStreamError = (res, errorMessage, partialMessage = null) => {
-    const friendly = errorMessage || 'An unexpected error occurred.';
+// Turn raw provider errors (often huge JSON blobs) into a short, human-readable message.
+const humanizeProviderError = (rawError, provider = '') => {
+    let raw = '';
+    if (typeof rawError === 'string') raw = rawError;
+    else if (rawError && rawError.message) raw = rawError.message;
+    else { try { raw = JSON.stringify(rawError); } catch (_) { raw = String(rawError); } }
+
+    // Try to pull a status code and nested message out of the blob.
+    let status = rawError?.status || rawError?.statusCode || rawError?.code;
+    let nestedMessage = '';
+    let retryAfter = '';
+    const jsonStart = raw.indexOf('{');
+    if (jsonStart !== -1) {
+        try {
+            const parsed = JSON.parse(raw.slice(jsonStart));
+            const errObj = parsed.error || parsed;
+            nestedMessage = errObj.message || '';
+            status = status || errObj.code || errObj.status;
+            const retryMatch = nestedMessage.match(/retry in ([\d.]+)s/i);
+            if (retryMatch) retryAfter = retryMatch[1];
+        } catch (_) { /* not JSON, ignore */ }
+    }
+    if (!retryAfter) {
+        const retryMatch = raw.match(/retry in ([\d.]+)s/i);
+        if (retryMatch) retryAfter = retryMatch[1];
+    }
+
+    const statusNum = typeof status === 'number' ? status : parseInt(status, 10);
+    const providerLabel = provider ? provider.charAt(0).toUpperCase() + provider.slice(1) : 'The AI provider';
+    const blob = (nestedMessage || raw).toLowerCase();
+
+    let title = 'Something went wrong';
+    let detail = nestedMessage || raw;
+    let hint = '';
+    let kind = 'error';
+
+    if (statusNum === 429 || blob.includes('quota') || blob.includes('rate limit') || blob.includes('resource_exhausted')) {
+        kind = 'quota';
+        title = 'Usage limit reached';
+        detail = `${providerLabel} rejected the request because you hit your quota or rate limit.`;
+        hint = retryAfter
+            ? `Try again in about ${Math.ceil(parseFloat(retryAfter))} seconds, switch to another model/provider, or upgrade your plan.`
+            : `Wait a bit and try again, switch to another model/provider (e.g. a local Ollama model), or upgrade your plan.`;
+    } else if (statusNum === 401 || statusNum === 403 || blob.includes('api key') || blob.includes('unauthorized') || blob.includes('permission')) {
+        kind = 'auth';
+        title = 'Invalid or missing API key';
+        detail = `${providerLabel} could not authenticate the request.`;
+        hint = 'Open Settings and check that the API key for this provider is correct and active.';
+    } else if (statusNum === 404 || blob.includes('model') && blob.includes('not found')) {
+        kind = 'model';
+        title = 'Model not available';
+        detail = `${providerLabel} does not recognize the selected model.`;
+        hint = 'Pick a different model from the model menu.';
+    } else if (blob.includes('econnrefused') || blob.includes('fetch failed') || blob.includes('network') || blob.includes('timeout')) {
+        kind = 'network';
+        title = 'Connection problem';
+        detail = `Could not reach ${providerLabel}.`;
+        hint = 'Check your internet connection, or make sure your local model server (Ollama) is running.';
+    }
+
+    return { kind, title, detail: detail.trim(), hint, retryAfter, provider, status: statusNum || null };
+};
+
+const formatErrorForChat = (info) => {
+    let out = `### ⚠️ ${info.title}\n\n${info.detail}`;
+    if (info.hint) out += `\n\n**What you can do:** ${info.hint}`;
+    return out;
+};
+
+const sendStreamError = (res, errorMessage, partialMessage = null, provider = '') => {
+    const info = humanizeProviderError(errorMessage, provider);
     sendStreamFinish(res, {
-        error: friendly,
+        error: info.detail || info.title,
+        errorInfo: info,
         message: partialMessage || {
             role: 'assistant',
-            content: `Sorry, I ran into a problem: ${friendly}\n\nPlease try again or check that your AI provider (Ollama/API) is running.`
+            content: formatErrorForChat(info),
+            isError: true,
+            errorInfo: info
         }
     });
 };
@@ -313,13 +385,9 @@ const availableFunctions = {
   },
   read_file: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let targetPath = path.resolve(root, args.path);
-        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
- 
-        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
+        const resolved = resolveInWorkspace(req, args.path, { permissions: req.body.permissions });
+        if (!resolved.ok) return `Error: ${resolved.error}`;
+        const { targetPath } = resolved;
         const stat = await fs.stat(targetPath);
         if (!stat.isFile()) {
             return `Error: ${args.path} is not a file.`;
@@ -338,27 +406,19 @@ const availableFunctions = {
   },
   write_file: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let targetPath = path.resolve(root, args.path);
-        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
-
-        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
+        const resolved = resolveInWorkspace(req, args.path, { permissions: req.body.permissions });
+        if (!resolved.ok) return `Error: ${resolved.error}`;
+        const { targetPath } = resolved;
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await fs.writeFile(targetPath, args.content, 'utf8');
-        return "File successfully written.";
+        return `File successfully written: ${targetPath}`;
     } catch(e) { return `Error writing file: ${e.message}`; }
   },
   list_files: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let targetPath = path.resolve(root, args.path || '.');
-        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
-
-        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
+        const resolved = resolveInWorkspace(req, args.path || '.', { permissions: req.body.permissions });
+        if (!resolved.ok) return `Error: ${resolved.error}`;
+        const { targetPath } = resolved;
         const dirents = await fs.readdir(targetPath, { withFileTypes: true });
         const list = dirents.map(d => `${d.isDirectory() ? '[DIR]' : '[FILE]'} ${d.name}`).join('\n');
         return list || "Directory is empty.";
@@ -366,47 +426,32 @@ const availableFunctions = {
   },
   delete_file: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let targetPath = path.resolve(root, args.path);
-        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
-
-        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
+        const resolved = resolveInWorkspace(req, args.path, { permissions: req.body.permissions });
+        if (!resolved.ok) return `Error: ${resolved.error}`;
+        const { targetPath } = resolved;
         await fs.rm(targetPath, { recursive: true, force: true });
-        return `Successfully deleted ${args.path}`;
+        return `Successfully deleted ${targetPath}`;
     } catch(e) { return `Error deleting file: ${e.message}`; }
   },
   create_folder: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let targetPath = path.resolve(root, args.path);
-        if (path.isAbsolute(args.path)) targetPath = path.resolve(args.path);
-
-        if (req.body.permissions !== 'system' && !targetPath.startsWith(root)) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
+        const resolved = resolveInWorkspace(req, args.path, { permissions: req.body.permissions });
+        if (!resolved.ok) return `Error: ${resolved.error}`;
+        const { targetPath } = resolved;
         await fs.mkdir(targetPath, { recursive: true });
-        return `Successfully created folder ${args.path}`;
+        return `Successfully created folder ${targetPath}`;
     } catch(e) { return `Error creating folder: ${e.message}`; }
   },
   move_file: async (args, req) => {
     try {
-        const root = getWorkspaceRoot(req);
-        let sourcePath = path.resolve(root, args.source);
-        if (path.isAbsolute(args.source)) sourcePath = path.resolve(args.source);
-        
-        let targetPath = path.resolve(root, args.destination);
-        if (path.isAbsolute(args.destination)) targetPath = path.resolve(args.destination);
+        const source = resolveInWorkspace(req, args.source, { permissions: req.body.permissions });
+        if (!source.ok) return `Error: ${source.error}`;
+        const dest = resolveInWorkspace(req, args.destination, { permissions: req.body.permissions });
+        if (!dest.ok) return `Error: ${dest.error}`;
 
-        if (req.body.permissions !== 'system' && (!sourcePath.startsWith(root) || !targetPath.startsWith(root))) {
-            return "Error: Path outside workspace. System access is not granted.";
-        }
-        
-        // Ensure destination folder exists
-        await fs.mkdir(path.dirname(targetPath), { recursive: true });
-        await fs.rename(sourcePath, targetPath);
-        return `Successfully moved ${args.source} to ${args.destination}`;
+        await fs.mkdir(path.dirname(dest.targetPath), { recursive: true });
+        await fs.rename(source.targetPath, dest.targetPath);
+        return `Successfully moved ${source.targetPath} to ${dest.targetPath}`;
     } catch(e) { return `Error moving file: ${e.message}`; }
   },
   run_terminal_command: async (args, req, toolId) => {
@@ -416,10 +461,9 @@ const availableFunctions = {
       const root = getWorkspaceRoot(req);
       let cwd = root;
       if (args.cwd) {
-          cwd = path.isAbsolute(args.cwd) ? path.resolve(args.cwd) : path.resolve(root, args.cwd);
-          if (req.body.permissions !== 'system' && !cwd.startsWith(root)) {
-              return "Error: CWD outside workspace. System access is not granted.";
-          }
+          const resolved = resolveInWorkspace(req, args.cwd, { permissions: req.body.permissions });
+          if (!resolved.ok) return `Error: ${resolved.error}`;
+          cwd = resolved.targetPath;
       }
 
       if (args.is_background) {
@@ -547,23 +591,28 @@ router.post('/', async (req, res) => {
              systemPrompt = "You are a senior Code Reviewer. Review the code, find bugs, and suggest improvements.";
         }
 
+        const root = getWorkspaceRoot(req);
+
         if (permissions === 'system') {
-            systemPrompt += "\n\nCRITICAL: You currently have FULL SYSTEM ACCESS. You can read, write, and execute commands anywhere on the computer using absolute paths.";
+            systemPrompt += "\n\nCRITICAL: You currently have FULL SYSTEM ACCESS. You can read, write, and execute commands anywhere on the computer using absolute paths (e.g. C:\\\\Users\\\\...). When the user asks to edit a file on their computer, use write_file/read_file with the full absolute path they provide.";
         } else {
-            systemPrompt += "\n\nNote: You are currently sandboxed to the workspace directory. You cannot access files outside of it.";
+            systemPrompt += `\n\nYou can read and write files inside the active workspace root:\n${root}\nUse relative paths from that root, or absolute paths under it. If the user asks about files outside this folder, tell them to open that folder via Open Project Folder or enable System access.`;
         }
 
-        const { getWorkspaceRoot, extractBalancedJson, tryParseToolJson } = require('../utils');
-        const root = getWorkspaceRoot(req);
+        systemPrompt += `\n\nActive workspace root (absolute): ${root}`;
+        systemPrompt += `\nWhen the user asks you to create or edit files, ALWAYS use the write_file / read_file / list_files tools — do not only describe the changes. Prefer editing real files on disk.`;
+
         let workspaceFiles = [];
         try {
-            const getFiles = async (dir, base = '') => {
+            const getFiles = async (dir, base = '', depth = 0) => {
+                if (depth > 3) return;
                 const dirents = await fs.readdir(dir, { withFileTypes: true });
                 for (const d of dirents) {
                     if (d.name.startsWith('.')) continue; // skip hidden
+                    if (d.name === 'node_modules' || d.name === 'dist' || d.name === '.git') continue;
                     const rel = path.join(base, d.name);
                     if (d.isDirectory()) {
-                        await getFiles(path.join(dir, d.name), rel);
+                        await getFiles(path.join(dir, d.name), rel, depth + 1);
                     } else {
                         workspaceFiles.push(rel.replace(/\\/g, '/'));
                     }
@@ -581,13 +630,14 @@ router.post('/', async (req, res) => {
         if (activeFile) {
             systemPrompt += `\n\nEditor context: The user currently has "${activeFile}" open and focused in the editor. When the user asks to edit or update a file without naming one, use this path with write_file.`;
             try {
-                const root = getWorkspaceRoot(req);
-                const activePath = path.resolve(root, activeFile);
-                const fileContent = await fs.readFile(activePath, 'utf8');
-                const truncated = fileContent.length > 4000
-                    ? fileContent.slice(0, 4000) + '\n...[truncated]'
-                    : fileContent;
-                systemPrompt += `\n\nCurrent content of "${activeFile}":\n\`\`\`\n${truncated}\n\`\`\``;
+                const activeResolved = resolveInWorkspace(req, activeFile, { permissions: permissions || 'workspace' });
+                if (activeResolved.ok) {
+                    const fileContent = await fs.readFile(activeResolved.targetPath, 'utf8');
+                    const truncated = fileContent.length > 4000
+                        ? fileContent.slice(0, 4000) + '\n...[truncated]'
+                        : fileContent;
+                    systemPrompt += `\n\nCurrent content of "${activeFile}":\n\`\`\`\n${truncated}\n\`\`\``;
+                }
             } catch (e) { /* file may not exist yet */ }
         }
         if (Array.isArray(openFiles) && openFiles.length > 0) {
@@ -598,17 +648,19 @@ router.post('/', async (req, res) => {
             model: model || 'llama3'
         };
         
-        let provider = configData.provider || 'ollama';
+        // Prefer per-request provider/keys from Pro IDE (synced from localStorage), fall back to config.json.
+        let provider = req.body.provider || configData.provider || 'ollama';
         if (provider === 'local') provider = 'ollama';
-        let apiKeys = configData.apiKeys || {};
+        let apiKeys = { ...(configData.apiKeys || {}), ...(req.body.apiKeys || {}) };
 
         if (enableTools) {
             let activeTools = tools;
             if (Array.isArray(allowedTools)) {
                 activeTools = tools.filter(t => allowedTools.includes(t.function.name));
             }
-            // Ollama/local uses manual <tool> tags — native tools schema breaks its JSON parser
-            if (provider !== 'ollama') {
+            // Ollama/local uses manual <tool> tags — native tools schema breaks its JSON parser.
+            // Cursor SDK agents already have their own workspace tools — don't attach OpenAI tool schemas.
+            if (provider !== 'ollama' && provider !== 'cursor') {
                 chatOptions.tools = activeTools;
             }
             const toolNames = activeTools.map(t => t.function.name).join(', ');
@@ -684,12 +736,14 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 } catch (ollamaErr) {
                     const msg = ollamaErr.message || 'Ollama request failed';
                     if (isStreaming) {
-                        sendStreamError(res, msg);
+                        sendStreamError(res, ollamaErr, null, 'ollama');
                         return;
                     }
+                    const info = humanizeProviderError(ollamaErr, 'ollama');
                     return res.status(503).json({
-                        error: msg,
-                        message: { role: 'assistant', content: `Sorry, I could not reach Ollama: ${msg}\n\nMake sure Ollama is running at http://127.0.0.1:11434.` }
+                        error: info.detail || msg,
+                        errorInfo: info,
+                        message: { role: 'assistant', content: formatErrorForChat(info), isError: true, errorInfo: info }
                     });
                 }
             } else {
@@ -707,17 +761,32 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     };
                 }
                 try {
-                    const aiMsg = await callAI(provider, chatOptions.model, apiKeys, systemPrompt, messages, chatOptions.tools, onChunk);
+                    const aiMsg = await callAI(
+                        provider,
+                        chatOptions.model,
+                        apiKeys,
+                        systemPrompt,
+                        messages,
+                        chatOptions.tools,
+                        onChunk,
+                        {
+                            cwd: root,
+                            chatId: getChatIdFromReq(req),
+                            agentId: req.body.cursorAgentId || null
+                        }
+                    );
                     currentResponse = { message: aiMsg };
                 } catch (providerErr) {
                     const msg = providerErr.message || 'AI provider request failed';
                     if (isStreaming) {
-                        sendStreamError(res, msg);
+                        sendStreamError(res, providerErr, null, provider);
                         return;
                     }
+                    const info = humanizeProviderError(providerErr, provider);
                     return res.status(503).json({
-                        error: msg,
-                        message: { role: 'assistant', content: `Sorry, the AI provider returned an error: ${msg}` }
+                        error: info.detail || msg,
+                        errorInfo: info,
+                        message: { role: 'assistant', content: formatErrorForChat(info), isError: true, errorInfo: info }
                     });
                 }
             }
@@ -1040,11 +1109,13 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         currentResponse = await ollama.chat(nextChatOptions);
                     }
                 } catch (ollamaErr) {
-                    const msg = ollamaErr.message || 'Ollama follow-up failed';
+                    const info = humanizeProviderError(ollamaErr, 'ollama');
                     currentResponse = {
                         message: {
                             role: 'assistant',
-                            content: `Sorry, I could not continue after tool execution: ${msg}`,
+                            content: formatErrorForChat(info),
+                            isError: true,
+                            errorInfo: info,
                             tool_calls: []
                         }
                     };
@@ -1070,14 +1141,29 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     };
                 }
                 try {
-                    const aiMsg = await callAI(provider, nextChatOptions.model, apiKeys, systemPrompt, filteredMsgs, nextChatOptions.tools, onChunk);
+                    const aiMsg = await callAI(
+                        provider,
+                        nextChatOptions.model,
+                        apiKeys,
+                        systemPrompt,
+                        filteredMsgs,
+                        nextChatOptions.tools,
+                        onChunk,
+                        {
+                            cwd: root,
+                            chatId: getChatIdFromReq(req),
+                            agentId: req.body.cursorAgentId || null
+                        }
+                    );
                     currentResponse = { message: aiMsg };
                 } catch (providerErr) {
-                    const msg = providerErr.message || 'AI provider follow-up failed';
+                    const info = humanizeProviderError(providerErr, provider);
                     currentResponse = {
                         message: {
                             role: 'assistant',
-                            content: `Sorry, I could not continue after tool execution: ${msg}`,
+                            content: formatErrorForChat(info),
+                            isError: true,
+                            errorInfo: info,
                             tool_calls: []
                         }
                     };
@@ -1113,15 +1199,16 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             res.json(finalResponse);
         }
     } catch (error) {
-        const friendly = error?.message || 'An unexpected server error occurred.';
         console.error('Chat API error:', error);
+        const info = humanizeProviderError(error, req.body?.provider || '');
         if (!res.headersSent) {
             res.status(500).json({
-                error: friendly,
-                message: { role: 'assistant', content: `Sorry, something went wrong: ${friendly}` }
+                error: info.detail || info.title,
+                errorInfo: info,
+                message: { role: 'assistant', content: formatErrorForChat(info), isError: true, errorInfo: info }
             });
         } else {
-            sendStreamError(res, friendly);
+            sendStreamError(res, error, null, req.body?.provider || '');
         }
     }
 });

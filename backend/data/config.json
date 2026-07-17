@@ -5,8 +5,10 @@
   "apiKeys": {
     "openai": "",
     "anthropic": "",
-    "gemini": "AQ.Ab8RN6JAQhRqZy0kVO5Qu18qb61IPESqRbOaFUzQn6j8XbOPIA",
-    "deepseek": ""
+    "gemini": "",
+    "deepseek": "",
+    "groq": "",
+    "cursor": ""
   },
   "roles": [
     {
