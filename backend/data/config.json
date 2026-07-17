@@ -1,14 +1,14 @@
 {
   "ollamaUrl": "http://localhost:11434",
-  "defaultModel": "default",
+  "defaultModel": "composer-2.5",
   "provider": "cursor",
   "apiKeys": {
     "openai": "",
     "anthropic": "",
-    "gemini": "AQ.Ab8RN6JAQhRqZy0kVO5Qu18qb61IPESqRbOaFUzQn6j8XbOPIA",
+    "gemini": "crsr_d877c8e07c041239858b3dcd4acb63e64ed272efd53fd68e34c08b7b9cee3f6c",
     "deepseek": "",
     "groq": "",
-    "cursor": "crsr_34b0cc553750db53c2b37f9cf903c1dd12b451bdc5264dbfac92f55d8847eefa"
+    "cursor": "crsr_67990284769e4137699d0ee06f45dd38074158f9ea02b8f43c9c4028ab34233c"
   },
   "roles": [
     {
