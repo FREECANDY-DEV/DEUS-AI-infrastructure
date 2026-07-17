@@ -14,7 +14,7 @@
     const STORAGE_KEY = 'deus_sounds_muted';
     let ctx = null;
     let masterGain = null;
-    let muted = localStorage.getItem(STORAGE_KEY) === 'true';
+    let muted = (() => { try { return localStorage.getItem(STORAGE_KEY) === 'true'; } catch (_) { return false; } })();
     let lastClickTime = 0;
 
     const initCtx = () => {
@@ -124,7 +124,7 @@
 
         setMuted(v) {
             muted = !!v;
-            localStorage.setItem(STORAGE_KEY, muted ? 'true' : 'false');
+            try { localStorage.setItem(STORAGE_KEY, muted ? 'true' : 'false'); } catch (_) { /* tracking prevention */ }
         },
         isMuted() { return muted; }
     };

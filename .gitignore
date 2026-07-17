@@ -17,6 +17,10 @@ data/usage.json
 # Backend runtime / local chat workspaces (never commit)
 backend/data/projects/
 backend/data/usage.json
+backend/data/images/*
+!backend/data/images/.gitkeep
+backend/data/ovpn/*
+!backend/data/ovpn/.gitkeep
 
 # Ignore .env files and local secrets
 .env

@@ -23,7 +23,17 @@ const PLAN_PRESETS = {
     },
     groq: {
         default: { id: 'default', label: 'Groq', tokenLimit: 500_000, requestLimit: 1000 }
+    },
+    deepseek: {
+        default: { id: 'default', label: 'DeepSeek', tokenLimit: 2_000_000, requestLimit: 1000 }
     }
+};
+
+const QUOTA_TRACKED_PROVIDERS = new Set(['cursor', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek']);
+
+const supportsQuotaTracking = (provider, apiKey) => {
+    const p = provider || detectProviderFromKey(apiKey);
+    return Boolean(p && QUOTA_TRACKED_PROVIDERS.has(p));
 };
 
 const ensureStore = () => {
@@ -73,7 +83,7 @@ const emptyUsage = (provider = null) => ({
     totalTokens: 0,
     lastModel: null,
     identity: null,
-    planId: provider === 'cursor' ? 'pro' : 'default',
+    planId: provider === 'cursor' ? 'pro' : provider === 'gemini' ? 'free' : 'default',
     customTokenLimit: null,
     customRequestLimit: null,
     updatedAt: null
@@ -204,6 +214,8 @@ const setIdentity = (apiKey, identity, provider) => {
 
 module.exports = {
     PLAN_PRESETS,
+    QUOTA_TRACKED_PROVIDERS,
+    supportsQuotaTracking,
     detectProviderFromKey,
     keyFingerprint,
     getRecord,

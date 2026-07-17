@@ -1,5 +1,5 @@
 const ASCII_ARTS = [
-\⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣾⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⢀⠀⠀⠀⠀⠀⠀⠀⠀⣼⣿⣿⡀⠀⠀⠀⠀⠀⠀⢀⠂⠀⠀⠀
@@ -13,9 +13,9 @@ const ASCII_ARTS = [
 ⠀⠀⠀⠀⠀⠙⠻⢿⣷⣭⡳⠹⡰⣫⣿⡾⠟⠋⠁⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⢀⠤⠴⠾⠗⠳⠚⠻⠿⠛⠋⠒⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀\,
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 
-\⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣄⡀⠀⠀
+`⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣠⣄⡀⠀⠀
 ⣿⣿⣿⣿⣿⣟⡿⢿⣫⣟⣿⣿⡻⢿⡽⣏⡿⣿⣿⣿⣿⣿⣿⡇⠀⠀
 ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠧⠀⠀
 ⠈⠋⠛⠛⠛⠛⠛⢻⣿⠛⠛⠛⣿⣿⣿⣿⡿⢿⠿⣳⣿⣿⠁⠀⠀⠀
@@ -24,9 +24,9 @@ const ASCII_ARTS = [
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢻⣿⣿⣿⣿⣿⣿⣿⡄⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⢿⣿⣿⣿⣿⣿⣿⣿⡄
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣿⣿⣿⣿⡟⠉⠀
-⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠀⠀⠀⠀⠀⠀\,
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠀⠀⠀⠀⠀⠀`,
 
-\⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⢀⠀⠀⠀⠀⠀
+`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⢀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢰⠁⠜⡟⢲⡄⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⡆⢎⠎⡠⠋⡨⠦⡄
 ⠀⠀⠀⠀⠀⠀⠀⠀⢀⡀⢤⡤⠤⢤⣀⣧⢄⣈⣀⣁⡀⠔⠁
@@ -40,9 +40,9 @@ const ASCII_ARTS = [
 ⠀⡠⡾⠡⢩⣿⠁⠈⠁⠈⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠰⢱⢁⠃⢸⠘⡄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⢇⣨⡈⢀⠈⠀⢱⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠈⠁⠑⠂⠜⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀\,
+⠀⠀⠈⠁⠑⠂⠜⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 
-\⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣄⠀⠀⠀⠀⠀⠀
+`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣄⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⡤⠔⠚⠉⠀⠀⠈⠙⢦⣄⠀⠀⠀
 ⠀⠀⠀⠀⢀⣠⠴⢒⡽⢃⣛⣍⣉⡐⢠⠀⠀⠀⠀⠈⣻⣢⡀
 ⡠⣴⠖⠋⠁⠀⠀⠨⡑⠚⠓⡖⡀⠘⡠⢁⣀⠤⣒⡩⢕⡪⡇
@@ -50,9 +50,9 @@ const ASCII_ARTS = [
 ⡿⣿⣿⣷⣧⣢⢤⡤⢖⡊⠥⡒⠬⡒⠬⣐⠬⣑⢨⡱⠎⠃⠁
 ⠻⣿⣿⣿⣿⣿⣗⠨⣑⠪⣑⠪⣕⣪⡱⠶⠓⠉⠀⠀⠀⠀⠀
 ⠀⠀⠙⠻⢿⣿⡇⢍⣲⡭⠶⠛⠉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠀⠀⠀⠙⠟⠋⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀\,
+⠀⠀⠀⠀⠀⠙⠟⠋⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 
-\⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣤⣤⣀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⣤⣤⣤⣀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣤⣤⣶⣤⣄⣄⠀⢀⣴⣴⣿⣿⣿⣿⣿⣿⣷⣦⣤⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⢠⣾⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⣠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⡀⠀
@@ -69,30 +69,40 @@ const ASCII_ARTS = [
 ⠀⠀⠀⠀⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠛⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠙⠻⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠋⠁⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠛⠿⣿⣿⣿⣿⣿⣿⡿⠟⠛⠋⠉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠉⠉⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀\
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠉⠉⠉⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`
 ];
 
 function initAsciiBackground() {
     const container = document.getElementById('asciiBackgroundPattern');
     if (!container) return;
-    
-    // Generate 15 random items
-    for (let i = 0; i < 15; i++) {
+
+    container.innerHTML = '';
+    const cols = 6;
+    const rows = 5;
+    const total = cols * rows;
+
+    for (let i = 0; i < total; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cellW = 100 / cols;
+        const cellH = 100 / rows;
+        const jitterX = (Math.random() - 0.5) * cellW * 0.2;
+        const jitterY = (Math.random() - 0.5) * cellH * 0.2;
+        const left = cellW * col + cellW * 0.5 + jitterX;
+        const top = cellH * row + cellH * 0.5 + jitterY;
+
         const el = document.createElement('div');
         el.className = 'ascii-bg-art';
         el.textContent = ASCII_ARTS[Math.floor(Math.random() * ASCII_ARTS.length)];
-        
-        // Randomize size, rotation, opacity
-        const scale = 0.2 + Math.random() * 0.4; // 0.2 to 0.6 scale for small sizes
-        const rot = Math.random() * 360;
-        
-        el.style.left = Math.random() * 100 + 'vw';
-        el.style.top = Math.random() * 100 + 'vh';
-        el.style.transform = \	ranslate(-50%, -50%) scale(\) rotate(\deg)\;
-        
-        const opacity = 0.01 + Math.random() * 0.03; // Very subtle
-        el.style.color = \gba(255, 255, 255, \)\;
-        
+
+        const scale = (0.4 + Math.random() * 0.2).toFixed(2);
+        const rot = ((Math.random() - 0.5) * 16).toFixed(1);
+        el.style.left = `${left}%`;
+        el.style.top = `${top}%`;
+        el.style.fontSize = `${(1.5 + Math.random() * 1).toFixed(2)}px`;
+        el.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
+        el.style.opacity = (0.04 + Math.random() * 0.06).toFixed(2);
+
         container.appendChild(el);
     }
 }

@@ -20,10 +20,11 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
 - When [WEB SEARCH RESULTS] is present, answer ONLY from those results. Do NOT invent names, facts, or URLs.
 - Present findings as a narrative dossier with extracted facts (bios, roles, stats) — NOT as a bare link list.
 - Cross-reference matching profiles across platforms when the data supports it; note when profiles may be different people with the same name.
+- Format your answer in clean **Markdown** (headings, bullet lists, bold, links) — never ASCII box art or DATABASE dumps.
 - The user must approve web searches and commands before they run.
 - Never use search operators (site:, inurl:, etc.) or mention "dorking".
 - If no relevant results exist, say so honestly in one short paragraph.
-- If the user asked for a TEXT file, include a \`\`\`txt block with the full DATABASE record export.`;
+- If the user asked for a TEXT file, include a \`\`\`txt block with the full markdown export.`;
     }
 
     function isValidSearchResult(r) {
@@ -66,11 +67,17 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
 
     function isSearchConfirmation(msg) {
         const t = String(msg || '').trim();
-        return /^(כן|yes|yeah|yep|sure|ok|okay|בטח|אשר|מאשר|go ahead|please|do it|המשך|תחפש|חפש|search)\.?!?$/iu.test(t);
+        return /^(כן|yes|yeah|yep|sure|ok|okay|בטח|אשר|מאשר|go ahead|please|do it|המשך|תחפש|חפש|search|i confirm|confirm it|confirmed)$/iu.test(t);
+    }
+
+    function isBareRetry(msg) {
+        const t = String(msg || '').trim();
+        return /^(try again|try|retry|again|תנסה שוב|נסה שוב|עוד פעם)$/iu.test(t);
     }
 
     function isSearchRetry(msg) {
         const t = String(msg || '').trim();
+        if (isBareRetry(t)) return false;
         if (/^(תנסה|נסה|try again|try|search for|חפש(?:י)?)\s+.+/iu.test(t)) return true;
         if (/^[\u0590-\u05FFa-zA-Z\u0400-\u04FF][\u0590-\u05FFa-zA-Z\u0400-\u04FF\s.\-]{2,50}$/u.test(t) && !isSearchConfirmation(t)) return true;
         return false;
@@ -117,6 +124,7 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
         let q = String(text || '');
         q = q.replace(/^.*?(?:תחפש|חפש)\s*(?:לי\s*)?(?:באינטרנט\s*)?(?:עבור\s*)?(?:כל\s*)?(?:מידע\s*)?(?:ש(?:ת)?מצ(?:א|יא)\s*)?(?:רק\s*)?(?:על\s*|את\s*)?/iu, '');
         q = q.replace(/^(?:search(?:\s+the\s+web)?\s+(?:for\s+)?|find(?:\s+info(?:rmation)?\s+on)?\s+)/i, '');
+        q = q.replace(/^(?:מי\s+זה\s+|מה\s+זה\s+|who\s+is\s+|what\s+is\s+)/iu, '');
         q = q.replace(/^(?:הבן\s+אדם\s+)?/iu, '');
         q = q.replace(/\s*(?:תנסה|ותכין|try(?:\s+the\s+names)?|search(?:\s+in)?)[\s\S]*$/iu, '');
         q = q.replace(/\s*(?:בעברית|ברוסית|באנגלית|hebrew|russian|english)[\s\S]*$/iu, '');
@@ -246,6 +254,7 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
 
     function extractSearchTopic(msg) {
         const raw = String(msg || '').trim();
+        if (isBareRetry(raw)) return '';
         const tryMatch = raw.match(/^(?:תנסה|נסה|try(?:\s+again)?|search(?:\s+for)?|חפש(?:י)?)\s+(?:with\s+)?(.+)$/iu);
         if (tryMatch) return sanitizeQuery(tryMatch[1]);
 
@@ -310,14 +319,35 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
         return null;
     }
 
+    function findLastSearchTopicFromHistory(history) {
+        if (!Array.isArray(history) || !history.length) return null;
+        for (let i = history.length - 1; i >= 0; i--) {
+            const m = history[i];
+            if (m.role !== 'user') continue;
+            const text = m.text || m.content || '';
+            if (isSearchConfirmation(text) || isBareRetry(text)) continue;
+            if (shouldAutoSearch(text) || /מי זה|who is|what is|look up|about/i.test(text)) {
+                const queries = planSearchQueries(text);
+                if (queries.length && !/^(try|again)$/i.test(queries[0] || '')) return queries;
+            }
+        }
+        return findPendingSearchFromHistory(history);
+    }
+
     function resolveSearchIntent(userMessage, chatHistory) {
         const history = (chatHistory || []).map(m => ({
             role: m.role === 'assistant' ? 'ai' : m.role,
             text: m.text || m.content || ''
         }));
 
+        if (isBareRetry(userMessage)) {
+            const queries = findLastSearchTopicFromHistory(history);
+            if (queries?.length) return { shouldSearch: true, queries, reason: 'retry' };
+            return { shouldSearch: false, queries: [] };
+        }
+
         if (isSearchConfirmation(userMessage)) {
-            const queries = findPendingSearchFromHistory(history);
+            const queries = findLastSearchTopicFromHistory(history) || findPendingSearchFromHistory(history);
             if (queries?.length) return { shouldSearch: true, queries, reason: 'confirmation' };
             return { shouldSearch: false, queries: [] };
         }
@@ -628,6 +658,96 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
         return `${String(label).padEnd(labelW)} ${v}`;
     }
 
+    function buildMarkdownSearchReport(dossier, isHebrew) {
+        const { subject, recordId, clusters, allItems, queries } = dossier;
+        const enrichedCount = allItems.filter(i => i.enriched).length;
+        const matchLevel = clusters[0]?.items?.length >= 3 ? (isHebrew ? 'גבוהה' : 'High') :
+            clusters[0]?.items?.length >= 2 ? (isHebrew ? 'בינונית' : 'Medium') :
+            (isHebrew ? 'נמוכה' : 'Low');
+        const rid = recordId || generateRecordId();
+
+        if (!allItems.length) {
+            return isHebrew ? [
+                '## תוצאות חיפוש באינטרנט',
+                '',
+                'לא נמצאו תוצאות מאומתות.',
+                '',
+                `**שאילתות:** ${(queries || []).join(' · ') || '—'}`,
+                '',
+                '> ודא שה-backend פעיל: `cd backend && npm start`',
+            ].join('\n') : [
+                '## Web Search Results',
+                '',
+                'No verified results were found.',
+                '',
+                `**Queries:** ${(queries || []).join(' · ') || '—'}`,
+                '',
+                '> Ensure the backend is running: `cd backend && npm start`',
+            ].join('\n');
+        }
+
+        const lines = [];
+        lines.push(isHebrew ? '## תוצאות חיפוש באינטרנט' : '## Web Search Results');
+        lines.push('');
+        lines.push(isHebrew ? `**נושא:** ${subject}` : `**Subject:** ${subject}`);
+        lines.push(isHebrew
+            ? `**מקורות:** ${allItems.length} מאומתים · ${enrichedCount} מועשרים`
+            : `**Sources:** ${allItems.length} verified · ${enrichedCount} enriched`);
+        lines.push(isHebrew ? `**רמת התאמה:** ${matchLevel}` : `**Match confidence:** ${matchLevel}`);
+        lines.push('');
+
+        const topCluster = clusters[0];
+        if (topCluster?.crossRefs?.length) {
+            lines.push(isHebrew ? '### סיכום' : '### Summary');
+            topCluster.crossRefs.slice(0, 4).forEach(ref => {
+                lines.push(`- ${isHebrew ? ref.text : (ref.textEn || ref.text)}`);
+            });
+            lines.push('');
+        }
+
+        lines.push(isHebrew ? '### ממצאים עיקריים' : '### Key findings');
+        allItems.slice(0, 8).forEach((item, idx) => {
+            const title = (item.displayName || item.title || `Result ${idx + 1}`).replace(/\*\*/g, '');
+            const url = item.url || '';
+            const info = item.facts.find(f => f.label === 'description')?.value
+                || item.facts.find(f => f.label === 'role')?.value
+                || item.snippet
+                || '';
+            const handle = item.facts.find(f => f.label === 'handle')?.value;
+            const platform = item.platform || 'Web';
+            if (url) lines.push(`${idx + 1}. **[${title}](${url})** · *${platform}*`);
+            else lines.push(`${idx + 1}. **${title}** · *${platform}*`);
+            if (info) lines.push(`   ${String(info).replace(/\s+/g, ' ').trim().slice(0, 220)}${info.length > 220 ? '…' : ''}`);
+            if (handle) lines.push(`   \`@${String(handle).replace(/^@/, '')}\``);
+            lines.push('');
+        });
+
+        if (clusters.length > 1) {
+            lines.push(isHebrew ? '### הצלבות נוספות' : '### Cross-references');
+            clusters.slice(1, 4).forEach(cluster => {
+                (cluster.crossRefs || []).forEach(ref => {
+                    lines.push(`- ${isHebrew ? ref.text : (ref.textEn || ref.text)}`);
+                });
+            });
+            lines.push('');
+        }
+
+        lines.push(isHebrew ? '### מקורות' : '### Sources');
+        lines.push('');
+        lines.push('| # | Platform | Title | Link |');
+        lines.push('|---|----------|-------|------|');
+        allItems.slice(0, 12).forEach((item, idx) => {
+            const title = String(item.displayName || item.title || '—').replace(/\|/g, '\\|').slice(0, 52);
+            const url = item.url || '';
+            const link = url ? `[Open](${url})` : '—';
+            lines.push(`| ${idx + 1} | ${item.platform || 'Web'} | ${title} | ${link} |`);
+        });
+
+        lines.push('');
+        lines.push(`> ${isHebrew ? 'נתונים מחיפוש אינטרנט · DEUS' : 'Web search data · DEUS'} · \`${rid}\``);
+        return lines.join('\n');
+    }
+
     function buildDatabaseRecord(dossier, isHebrew) {
         const { subject, recordId, clusters, allItems, queries } = dossier;
         const lines = [];
@@ -705,11 +825,11 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
     }
 
     function buildPersonDossierText(dossier, isHebrew) {
-        return buildDatabaseRecord(dossier, isHebrew);
+        return buildMarkdownSearchReport(dossier, isHebrew);
     }
 
     function buildPersonDossierPlainText(dossier) {
-        return buildDatabaseRecord(dossier, false);
+        return buildMarkdownSearchReport(dossier, false);
     }
 
     function buildDossierFromPayload(queries, results) {
@@ -881,52 +1001,24 @@ WEB SEARCH — The app can fetch and cross-reference results after you approve a
 
     function formatMultiSearchForModel(queries, results, dossier) {
         const d = dossier || buildDossierFromPayload(queries, results);
-        const header = `[WEB SEARCH DATABASE RECORD — use ONLY these extracted facts; do NOT invent people or details]\n`;
+        const header = `[WEB SEARCH RESULTS — use ONLY these extracted facts; do NOT invent people or details]\n`;
         if (!d.allItems?.length) {
             return `${header}\nNo verified results found. Tell the user honestly. Backend must be running on port 3001/3002.`;
         }
-        const body = buildDatabaseRecord(d, false);
-        return `${header}\n${body}\n\nPresent as a professional DATABASE record with cross-referenced facts — not raw links.`;
+        const body = buildMarkdownSearchReport(d, false);
+        return `${header}\n${body}\n\nPresent a clear, professional **Markdown** answer (headings, bullets, links). Same language as the user. No ASCII boxes or DATABASE dumps.`;
     }
 
     function formatResultsAsPlainText(queries, results, dossier) {
         const d = dossier || buildDossierFromPayload(queries, results);
-        return buildPersonDossierPlainText(d);
+        return buildMarkdownSearchReport(d, /[\u0590-\u05FF]/.test((queries || []).join(' ')));
     }
 
     function composeSearchAnswer(payload, userMessage) {
         const isHebrew = /[\u0590-\u05FF]/.test(userMessage || '');
         const results = payload?.results || [];
         const dossier = payload?.dossier || buildDossierFromPayload(payload?.queries || [], results);
-
-        if (!results.length || (results.length === 1 && results[0]._score === 0) || !dossier.allItems?.length) {
-            const lines = isHebrew ? [
-                '══════════════════════════════════════════════════════════════════════════════',
-                ' DEUS INTELLIGENCE DATABASE — אין נתונים',
-                '══════════════════════════════════════════════════════════════════════════════',
-                '',
-                'לא נמצאו תוצאות מאומתות.',
-                '',
-                'שאילתות: ' + (payload.queries || []).join(', '),
-                '',
-                '▸ ודא שה-backend פעיל:  cd backend  &&  npm start',
-                '▸ פורט 3002 (או 3001) חייב להיות זמין',
-                '▸ רענון קשיח בדפדפן: Ctrl+Shift+R',
-                '══════════════════════════════════════════════════════════════════════════════'
-            ] : [
-                '══════════════════════════════════════════════════════════════════════════════',
-                ' DEUS INTELLIGENCE DATABASE — NO DATA',
-                '══════════════════════════════════════════════════════════════════════════════',
-                '',
-                'No verified results found.',
-                'Queries: ' + (payload.queries || []).join(', '),
-                'Ensure backend is running: cd backend && npm start',
-                '══════════════════════════════════════════════════════════════════════════════'
-            ];
-            return lines.join('\n');
-        }
-
-        return buildDatabaseRecord(dossier, isHebrew);
+        return buildMarkdownSearchReport(dossier, isHebrew);
     }
 
     function formatResultsForModel(data) {

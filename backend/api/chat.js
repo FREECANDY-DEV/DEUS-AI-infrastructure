@@ -7,7 +7,10 @@ const path = require('path');
 const MAX_TOOL_FILE_READ_SIZE = 256 * 1024; // 256 KB
 
 const ollama = new Ollama({ host: 'http://127.0.0.1:11434' });
-const { getWorkspaceRoot, resolveInWorkspace, extractBalancedJson, tryParseToolJson, getChatIdFromReq } = require('../utils');
+const {
+    getWorkspaceRoot, resolveInWorkspace, extractBalancedJson, tryParseToolJson, getChatIdFromReq
+} = require('../utils');
+const { recordUsage, supportsQuotaTracking } = require('../utils/usage-store');
 const {
     formatTerminalResult,
     formatTerminalSummaryForChat,
@@ -1192,9 +1195,20 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
         }
 
         console.log('Sending finalResponse tool_calls:', JSON.stringify(allToolCalls, null, 2));
+
+        if (supportsQuotaTracking(provider, apiKeys[provider])) {
+            const apiKey = apiKeys[provider] || '';
+            if (apiKey) {
+                const usageSummary = recordUsage(apiKey, {
+                    provider,
+                    model: chatOptions.model
+                });
+                finalResponse.usage = usageSummary;
+            }
+        }
         
         if (isStreaming) {
-            sendStreamFinish(res, { message: finalResponse.message || finalResponse });
+            sendStreamFinish(res, { message: finalResponse.message || finalResponse, usage: finalResponse.usage });
         } else {
             res.json(finalResponse);
         }

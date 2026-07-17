@@ -581,11 +581,47 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const rescanLocalBtn = document.getElementById('rescanLocalBtn');
         const aiSourceStatus = document.getElementById('aiSourceStatus');
 
-        let aiProvider = localStorage.getItem('deus_ai_provider') || "gemini";
-        let aiModel = localStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
+        // Safe storage wrapper — avoids crashes when browser tracking prevention blocks localStorage.
+        const deusStorage = (() => {
+            const mem = Object.create(null);
+            let available = true;
+            try {
+                const probe = '__deus_storage_probe__';
+                localStorage.setItem(probe, '1');
+                localStorage.removeItem(probe);
+            } catch (_) {
+                available = false;
+            }
+            return {
+                getItem(key) {
+                    try {
+                        return available ? localStorage.getItem(key) : (mem[key] ?? null);
+                    } catch (_) {
+                        return mem[key] ?? null;
+                    }
+                },
+                setItem(key, value) {
+                    try {
+                        if (available) localStorage.setItem(key, value);
+                        else mem[key] = String(value);
+                    } catch (_) {
+                        mem[key] = String(value);
+                    }
+                },
+                removeItem(key) {
+                    try {
+                        if (available) localStorage.removeItem(key);
+                    } catch (_) { /* ignore */ }
+                    delete mem[key];
+                }
+            };
+        })();
+
+        let aiProvider = deusStorage.getItem('deus_ai_provider') || "gemini";
+        let aiModel = deusStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
         
         // Live usage / allowed-models state (replaces the old mock counter).
-        let showApiUsage = localStorage.getItem('deus_show_api_usage') !== 'false'; // on by default
+        let showApiUsage = deusStorage.getItem('deus_show_api_usage') !== 'false'; // on by default
         let providerUsage = null; // latest /api/providers/inspect or /usage payload
         let allowedModelsByProvider = {}; // providerId -> Set of model ids from live API
         let providerIdentity = null;
@@ -597,8 +633,56 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             if (/^sk-ant-/i.test(k)) return 'anthropic';
             if (/^gsk_/i.test(k)) return 'groq';
             if (/^AIza/i.test(k)) return 'gemini';
-            if (/^sk-/i.test(k)) return 'openai';
+            if (/^sk-/i.test(k)) return aiProvider === 'deepseek' ? 'deepseek' : 'openai';
             return null;
+        };
+
+        const QUOTA_TRACKED_PROVIDERS = new Set(['cursor', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek']);
+
+        const supportsQuotaTracking = (provider, key) => {
+            const p = provider || detectProviderFromKey(key);
+            return Boolean(p && QUOTA_TRACKED_PROVIDERS.has(p));
+        };
+
+        const fetchProviderUsage = async (rawKey, provider) => {
+            const key = String(rawKey || '').trim();
+            const prov = provider || detectProviderFromKey(key) || aiProvider;
+            if (!key || !supportsQuotaTracking(prov, key)) return null;
+            try {
+                const res = await fetch(`/api/providers/usage?provider=${encodeURIComponent(prov || '')}`, {
+                    headers: { Authorization: `Bearer ${key}` }
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) return null;
+                applyUsageToUi(data);
+                return data;
+            } catch (_) {
+                return null;
+            }
+        };
+
+        const recordProviderUsage = async (provider, rawKey, { model, inputTokens = 0, outputTokens = 0, totalTokens = 0 } = {}) => {
+            const key = String(rawKey || '').trim();
+            const prov = provider || detectProviderFromKey(key);
+            if (!key || !supportsQuotaTracking(prov, key)) return null;
+            try {
+                const res = await fetch('/api/providers/record', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${key}`
+                    },
+                    body: JSON.stringify({ provider: prov, model, inputTokens, outputTokens, totalTokens, apiKey: key })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    applyUsageToUi(data);
+                    if (aiTreeMenu && aiTreeMenu.innerHTML !== '') renderTreeMenu();
+                }
+                return data;
+            } catch (_) {
+                return null;
+            }
         };
 
         const formatTokenCount = (n) => {
@@ -634,9 +718,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const detected = detectProviderFromKey(key);
             if (autoSwitch && detected && detected !== aiProvider) {
                 aiProvider = detected;
-                localStorage.setItem('deus_ai_provider', aiProvider);
+                deusStorage.setItem('deus_ai_provider', aiProvider);
                 apiKeys[aiProvider] = key;
-                localStorage.setItem('deus_api_key_' + aiProvider, key);
+                deusStorage.setItem('deus_api_key_' + aiProvider, key);
                 userApiKey = key;
                 treeExpandedStates[aiProvider] = true;
                 treeExpandedStates.api = true;
@@ -652,10 +736,24 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
+                    const prov = detected || aiProvider;
+                    if (supportsQuotaTracking(prov, key)) {
+                        await fetchProviderUsage(key, prov);
+                    }
                     const statusTextEl = document.getElementById('connectionStatusText');
                     if (statusTextEl) {
-                        statusTextEl.textContent = 'KEY REJECTED';
+                        statusTextEl.textContent = res.status === 404 ? 'USAGE ONLY' : 'KEY REJECTED';
                         statusTextEl.classList.remove('connected-text');
+                        if (res.status === 404 && supportsQuotaTracking(prov, key)) {
+                            statusTextEl.textContent = 'LOCAL USAGE';
+                            statusTextEl.classList.add('connected-text');
+                            connectionIndicator.classList.add('connected');
+                            connectionIndicator.classList.remove('disconnected');
+                            if (aiSourceStatus) aiSourceStatus.innerText = `Local quota tracking for ${prov} (restart backend for live model list)`;
+                            updateToggleText();
+                            renderTreeMenu();
+                            return { provider: prov, usage: providerUsage, models: { allowed: [] } };
+                        }
                     }
                     connectionIndicator.classList.remove('connected');
                     connectionIndicator.classList.add('disconnected');
@@ -678,7 +776,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         allowedModelsByProvider[data.provider] = expanded;
                         if (!expanded.has(aiModel) && providerObj.models[0]) {
                             aiModel = providerObj.models[0];
-                            localStorage.setItem('deus_ai_model', aiModel);
+                            deusStorage.setItem('deus_ai_model', aiModel);
                         }
                     }
                 }
@@ -710,22 +808,27 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 return data;
             } catch (err) {
                 console.error('inspectApiKey failed', err);
+                const prov = detectProviderFromKey(key) || aiProvider;
+                if (supportsQuotaTracking(prov, key)) {
+                    await fetchProviderUsage(key, prov);
+                }
                 return null;
             }
         };
         
         let apiKeys = {
-            gemini: localStorage.getItem('deus_api_key_gemini') || "",
-            openai: localStorage.getItem('deus_api_key_openai') || "",
-            anthropic: localStorage.getItem('deus_api_key_anthropic') || "",
-            groq: localStorage.getItem('deus_api_key_groq') || "",
-            cursor: localStorage.getItem('deus_api_key_cursor') || ""
+            gemini: deusStorage.getItem('deus_api_key_gemini') || "",
+            openai: deusStorage.getItem('deus_api_key_openai') || "",
+            anthropic: deusStorage.getItem('deus_api_key_anthropic') || "",
+            groq: deusStorage.getItem('deus_api_key_groq') || "",
+            deepseek: deusStorage.getItem('deus_api_key_deepseek') || "",
+            cursor: deusStorage.getItem('deus_api_key_cursor') || ""
         };
         let userApiKey = apiKeys[aiProvider] || "";
         
         // Populate inputs on load
         if (apiKeyInput) apiKeyInput.value = userApiKey;
-        if (localModelSelect) localModelSelect.value = localStorage.getItem('deus_local_model_index') || "";
+        if (localModelSelect) localModelSelect.value = deusStorage.getItem('deus_local_model_index') || "";
         
         const iconWrench = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>`;
         const iconGlobe = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>`;
@@ -786,13 +889,13 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         window.addEventListener('storage', (e) => {
             if (e.key === 'deus_ai_provider' || e.key === 'deus_ai_model' || (e.key && e.key.startsWith('deus_api_key_'))) {
-                aiProvider = localStorage.getItem('deus_ai_provider') || "gemini";
-                aiModel = localStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
-                apiKeys.gemini = localStorage.getItem('deus_api_key_gemini') || "";
-                apiKeys.openai = localStorage.getItem('deus_api_key_openai') || "";
-                apiKeys.anthropic = localStorage.getItem('deus_api_key_anthropic') || "";
-                apiKeys.groq = localStorage.getItem('deus_api_key_groq') || "";
-                apiKeys.cursor = localStorage.getItem('deus_api_key_cursor') || "";
+                aiProvider = deusStorage.getItem('deus_ai_provider') || "gemini";
+                aiModel = deusStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
+                apiKeys.gemini = deusStorage.getItem('deus_api_key_gemini') || "";
+                apiKeys.openai = deusStorage.getItem('deus_api_key_openai') || "";
+                apiKeys.anthropic = deusStorage.getItem('deus_api_key_anthropic') || "";
+                apiKeys.groq = deusStorage.getItem('deus_api_key_groq') || "";
+                apiKeys.cursor = deusStorage.getItem('deus_api_key_cursor') || "";
                 userApiKey = apiKeys[aiProvider] || "";
                 updateToggleText();
                 if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
@@ -824,7 +927,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const byId = localModels.findIndex(m => m.id === aiModel);
             if (byId >= 0) {
                 if (localModelSelect) localModelSelect.value = String(byId);
-                localStorage.setItem('deus_local_model_index', String(byId));
+                deusStorage.setItem('deus_local_model_index', String(byId));
                 return localModels[byId];
             }
             if (aiModel) {
@@ -837,13 +940,16 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         let isLoadingChat = false;
         let stickyNotes = [];
         let activeNoteID = null;
+        let stickyLayout = deusStorage.getItem('deus_sticky_layout') || 'docked';
+        let draggedNoteId = null;
+        let deusStickyUiReady = false;
         
-        let userSelectedMode = localStorage.getItem('deus_eye_mode') || "disconnected";
+        let userSelectedMode = deusStorage.getItem('deus_eye_mode') || "disconnected";
         if (userSelectedMode === "thinking") userSelectedMode = "normal";
         let userSelectedBtn = null;
         let currentCursorAgentId = null;
         // Survives soft "clear": UI resets, but we keep what the session is about.
-        let workingMemory = localStorage.getItem('deus_working_memory') || '';
+        let workingMemory = deusStorage.getItem('deus_working_memory') || '';
 
         // Fallback lists shown before the real models are fetched from the API key.
         // These are auto-replaced by refreshProviderModels() once a valid key is present.
@@ -852,6 +958,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             { id: 'openai', name: 'OpenAI', models: ['gpt-4o', 'gpt-4o-mini', 'o1-mini', 'o3-mini'] },
             { id: 'anthropic', name: 'Anthropic Claude', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'] },
             { id: 'groq', name: 'Groq', models: ['llama3-8b-8192', 'mixtral-8x7b-32768'] },
+            { id: 'deepseek', name: 'DeepSeek', models: ['deepseek-chat', 'deepseek-reasoner'] },
             { id: 'cursor', name: 'Cursor', models: ['composer-2.5', 'composer-2', 'default', 'grok-4.5'] },
             { id: 'local', name: 'Local Model', models: [] }
         ];
@@ -946,7 +1053,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     // If the active model for this provider isn't in the fresh list, pick a valid one.
                     if (autoFixSelection && aiProvider === providerId && !data.models.includes(aiModel)) {
                         aiModel = data.models[0];
-                        localStorage.setItem('deus_ai_model', aiModel);
+                        deusStorage.setItem('deus_ai_model', aiModel);
                         updateToggleText();
                         updateConnectionStatus();
                     }
@@ -974,12 +1081,12 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const detected = detectProviderFromKey(userApiKey);
             if (detected) {
                 aiProvider = detected;
-                localStorage.setItem('deus_ai_provider', aiProvider);
+                deusStorage.setItem('deus_ai_provider', aiProvider);
                 treeExpandedStates[aiProvider] = true;
                 treeExpandedStates.api = true;
             }
             apiKeys[aiProvider] = userApiKey;
-            localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
+            deusStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
             updateConnectionStatus(); 
             updateToggleText();
             
@@ -1112,7 +1219,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 toggleBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     showApiUsage = !showApiUsage;
-                    localStorage.setItem('deus_show_api_usage', showApiUsage.toString());
+                    deusStorage.setItem('deus_show_api_usage', showApiUsage.toString());
                     renderTreeMenu();
                 });
             }
@@ -1217,8 +1324,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         userApiKey = apiKeys[aiProvider] || "";
                         if (apiKeyInput) apiKeyInput.value = userApiKey;
                         
-                        localStorage.setItem('deus_ai_provider', aiProvider);
-                        localStorage.setItem('deus_ai_model', aiModel);
+                        deusStorage.setItem('deus_ai_provider', aiProvider);
+                        deusStorage.setItem('deus_ai_model', aiModel);
                         
                         treeExpandedStates[aiProvider] = true;
                         treeExpandedStates.api = true;
@@ -1296,9 +1403,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         aiModel = model.id;
                         localModelSelect.value = String(index);
                         
-                        localStorage.setItem('deus_ai_provider', aiProvider);
-                        localStorage.setItem('deus_ai_model', aiModel);
-                        localStorage.setItem('deus_local_model_index', String(index));
+                        deusStorage.setItem('deus_ai_provider', aiProvider);
+                        deusStorage.setItem('deus_ai_model', aiModel);
+                        deusStorage.setItem('deus_local_model_index', String(index));
                         
                         treeExpandedStates.local = true;
                         
@@ -1332,9 +1439,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const detected = detectProviderFromKey(userApiKey);
             if (detected) aiProvider = detected;
             apiKeys[aiProvider] = userApiKey;
-            localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
-            localStorage.setItem('deus_ai_provider', aiProvider);
-            localStorage.setItem('deus_ai_model', aiModel);
+            deusStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
+            deusStorage.setItem('deus_ai_provider', aiProvider);
+            deusStorage.setItem('deus_ai_model', aiModel);
             
             // Sync with backend API for Pro IDE (including API keys so Cursor works there too)
             fetch(window.location.origin + '/api/config', {
@@ -1372,9 +1479,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             if (modelIndex !== "" && localModels[modelIndex]) {
                 aiModel = localModels[modelIndex].id;
                 
-                localStorage.setItem('deus_ai_provider', aiProvider);
-                localStorage.setItem('deus_ai_model', aiModel);
-                localStorage.setItem('deus_local_model_index', modelIndex);
+                deusStorage.setItem('deus_ai_provider', aiProvider);
+                deusStorage.setItem('deus_ai_model', aiModel);
+                deusStorage.setItem('deus_local_model_index', modelIndex);
                 
                 // Sync with backend API for Pro IDE
                 fetch(window.location.origin + '/api/config', {
@@ -1446,14 +1553,14 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     localModelSelect.appendChild(opt);
                 });
                 
-                const savedIndex = localStorage.getItem('deus_local_model_index');
+                const savedIndex = deusStorage.getItem('deus_local_model_index');
                 if (savedIndex !== null && found[parseInt(savedIndex)]) {
                     localModelSelect.value = savedIndex;
                 } else if (aiModel) {
                     const byModel = found.findIndex(m => m.id === aiModel);
                     if (byModel >= 0) {
                         localModelSelect.value = String(byModel);
-                        localStorage.setItem('deus_local_model_index', String(byModel));
+                        deusStorage.setItem('deus_local_model_index', String(byModel));
                     }
                 }
                 
@@ -1478,7 +1585,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             currentPreviewMode = mode;
             updatePreviewButtons(btn || document.getElementById(mode + 'Btn'));
 
-            localStorage.setItem('deus_eye_mode', mode);
+            deusStorage.setItem('deus_eye_mode', mode);
             if (window.eyeModeChannel) window.eyeModeChannel.postMessage({ mode });
         };
         
@@ -1501,7 +1608,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     currentPreviewMode = mode;
                     updatePreviewButtons(mode === 'normal' ? normalBtn : mode === 'thinking' ? thinkingBtn : disconnectedBtn);
 
-                    localStorage.setItem('deus_eye_mode', mode);
+                    deusStorage.setItem('deus_eye_mode', mode);
                     userSelectedMode = mode;
                     updateButtons(mode === 'normal' ? normalBtn : mode === 'thinking' ? thinkingBtn : disconnectedBtn);
                 }
@@ -1691,15 +1798,63 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         let activeChatController = null;
         let chatThinkingInterval = null;
 
+        const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        const SCRIPT_LANGS = new Set(['bash', 'sh', 'ps1', 'cmd', 'powershell', 'node', 'js', 'javascript', 'typescript', 'ts', 'go', 'rs', 'python', 'py', 'shell', 'terminal', 'console', 'zsh']);
+
+        const looksLikeShellScript = (code) => {
+            const src = String(code || '').trim();
+            if (!src || src.includes('```')) return false;
+            if (/^#!\/usr\/bin\/env\s+(bash|sh|zsh)/i.test(src)) return true;
+            if (/^(sudo |cd |mkdir |rmdir |rm |cp |mv |echo |cat |grep |curl |wget |git |npm |npx |yarn |pnpm |pip |python |py |node |bash |sh |powershell |pwsh |export |source |\.\/|\$env:|Get-|Set-|New-|Remove-|Write-|Invoke-)/im.test(src)) return true;
+            if (/&&|\|\||;\s*\n/.test(src) && !/^(import |from |def |class |const |let |var |function )/m.test(src)) return true;
+            return false;
+        };
+
+        const detectScriptLanguage = (langTag, code) => {
+            const l = String(langTag || '').toLowerCase().trim();
+            if (SCRIPT_LANGS.has(l)) {
+                if (l === 'py') return 'python';
+                if (l === 'js' || l === 'ts') return 'javascript';
+                if (l === 'shell' || l === 'terminal' || l === 'console' || l === 'zsh') return null;
+                return l;
+            }
+            const src = String(code || '').trim();
+            if (!src) return null;
+            const first = src.split('\n')[0] || '';
+            if (/^#!\/.*python/i.test(first)) return 'python';
+            if (/^#!\/.*\/(ba)?sh/i.test(first)) return 'bash';
+            if (/^#!\/.*node/i.test(first)) return 'javascript';
+            if (/^(import |from |def |print\(|if __name__\s*==)/m.test(src)) return 'python';
+            if (/^(const |let |var |function |console\.|require\()/m.test(src)) return 'javascript';
+            if (/^(\$env:|Get-|Set-|New-|Remove-|Write-|Invoke-)/im.test(src)) return 'powershell';
+            if (looksLikeShellScript(src)) return null;
+            return null;
+        };
+
+        const isRunnableCodeBlock = (langTag, code) => {
+            const detected = detectScriptLanguage(langTag, code);
+            if (detected) return true;
+            if (looksLikeShellScript(code)) return true;
+            const l = String(langTag || '').toLowerCase().trim();
+            return SCRIPT_LANGS.has(l);
+        };
+
         const requestToolApproval = ({ title, description, command, anchor, inline, approveAll }) => {
             return new Promise((resolve) => {
                 const bar = document.createElement('div');
                 bar.className = 'deus-tool-approval' + (inline ? ' deus-tool-approval-inline' : '');
+                const cmdPreview = command ? `<code class="deus-tool-approval-cmd">${escapeHtml(String(command).slice(0, 180))}${command.length > 180 ? '…' : ''}</code>` : '';
                 bar.innerHTML = `
+                    <div class="deus-tool-approval-body">
+                        ${title ? `<span class="deus-tool-approval-title">${escapeHtml(title)}</span>` : ''}
+                        ${description ? `<span class="deus-tool-approval-desc">${escapeHtml(description)}</span>` : ''}
+                        ${cmdPreview}
+                    </div>
                     <div class="deus-tool-approval-actions">
-                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">Reject</button>
-                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Approve</button>
-                        ${approveAll ? '<button type="button" class="deus-tool-approval-btn deus-tool-approval-approve-all">Approve All</button>' : ''}
+                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">No</button>
+                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Run</button>
+                        ${approveAll ? '<button type="button" class="deus-tool-approval-btn deus-tool-approval-approve-all">All</button>' : ''}
                     </div>
                 `;
                 const finish = (approved) => {
@@ -1739,7 +1894,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             if (!snippet) return workingMemory;
             const merged = [workingMemory, '---', snippet].filter(Boolean).join('\n').slice(-6000);
             workingMemory = merged;
-            localStorage.setItem('deus_working_memory', workingMemory);
+            deusStorage.setItem('deus_working_memory', workingMemory);
             return workingMemory;
         };
 
@@ -1760,7 +1915,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             attachedFiles = [];
             if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
             if (window.speechSynthesis?.speaking) { isSpeechCanceled = true; window.speechSynthesis.cancel(); }
-            localStorage.removeItem('deus_active_chat');
+            deusStorage.removeItem('deus_active_chat');
             if (typeof renderRecentConversations === 'function') renderRecentConversations();
             if (!silent) showAlert('CLEARED · MEMORY KEPT');
             // Small system cue in the empty chat so the user knows context survived.
@@ -1963,7 +2118,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         chatInput.addEventListener('input', () => {
             chatInput.style.height = 'auto';
-            chatInput.style.height = `${Math.min(140, chatInput.scrollHeight)}px`;
+            chatInput.style.height = `${Math.min(220, chatInput.scrollHeight)}px`;
         });
         chatInput.addEventListener('focus', () => {
             // Chat can be used in windowed mode without automatically scrolling down
@@ -1977,7 +2132,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     // It's Shift+Enter! Force recalculation of height after character entry
                     setTimeout(() => {
                         chatInput.style.height = 'auto';
-                        chatInput.style.height = `${Math.min(140, chatInput.scrollHeight)}px`;
+                        chatInput.style.height = `${Math.min(220, chatInput.scrollHeight)}px`;
                     }, 0);
                 }
             }
@@ -2069,10 +2224,10 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         
         const saveActiveChat = () => {
             if (isIncognito || currentChatMessages.length === 0) {
-                localStorage.removeItem('deus_active_chat');
+                deusStorage.removeItem('deus_active_chat');
                 return;
             }
-            localStorage.setItem('deus_active_chat', JSON.stringify({
+            deusStorage.setItem('deus_active_chat', JSON.stringify({
                 messages: currentChatMessages,
                 cursorAgentId: currentCursorAgentId,
                 activeNoteID: typeof activeNoteID !== 'undefined' ? activeNoteID : null
@@ -2083,14 +2238,14 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 if (existingNote) {
                     existingNote.messages = JSON.parse(JSON.stringify(currentChatMessages));
                     existingNote.cursorAgentId = currentCursorAgentId;
-                    localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                 }
             }
         };
 
         const loadActiveChatFromStorage = () => {
             try {
-                const stored = localStorage.getItem('deus_active_chat');
+                const stored = deusStorage.getItem('deus_active_chat');
                 if (stored) {
                     const data = JSON.parse(stored);
                     if (data && data.messages && data.messages.length > 0) {
@@ -2470,9 +2625,13 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                     if (l === 'css') collectedCss += codeText + '\n';
                     if (l === 'js' || l === 'javascript') collectedJs += codeText + '\n';
                     
+                    const scriptLang = detectScriptLanguage(lang, codeText);
+                    const isScript = isRunnableCodeBlock(lang, codeText);
+                    const blockTitle = scriptLang || (looksLikeShellScript(codeText) ? 'shell' : null) || lang || (isScript ? 'script' : 'Terminal');
+
                     const header = document.createElement('div');
                     header.className = 'terminal-header';
-                    header.innerHTML = '<span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span><span class="term-title">' + (lang || 'Terminal') + '</span>';
+                    header.innerHTML = '<span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span><span class="term-title">' + blockTitle + '</span>';
 
                     
                     const copyCodeBtn = document.createElement('button');
@@ -2526,8 +2685,6 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                           }
                       });
                       header.appendChild(editCodeBtn);
-                      
-                      const isScript = ['bash', 'sh', 'ps1', 'cmd', 'powershell', 'node', 'js', 'javascript', 'typescript', 'ts', 'go', 'rs', 'python', 'py'].includes(lang.toLowerCase());
                       
                       const sitePreviewBtn = document.createElement('button');
                       sitePreviewBtn.className = 'code-header-btn site-preview-btn';
@@ -2612,8 +2769,7 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                       
                       const previewBtn = document.createElement('button');
                       previewBtn.className = 'code-header-btn run-code-btn';
-                      
-                      previewBtn.innerText = isScript ? 'Approve Run' : 'Preview';
+                      previewBtn.innerText = isScript ? 'Run' : 'Preview';
                     
                     previewBtn.addEventListener('click', async (e) => {
                         e.stopPropagation();
@@ -2621,30 +2777,29 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             if (previewBtn.dataset.runningTaskId) {
                                 const taskId = previewBtn.dataset.runningTaskId;
                                 fetch(window.location.origin + '/api/tasks/' + taskId, { method: 'DELETE' }).catch(err => console.error(err));
-                                
-                                previewBtn.innerHTML = 'Approve Run';
+                                previewBtn.innerHTML = 'Run';
                                 previewBtn.style.color = '#60a5fa';
                                 previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
                                 delete previewBtn.dataset.runningTaskId;
-                                delete previewBtn.dataset.approved;
                                 return;
                             }
 
-                            if (!previewBtn.dataset.approved && !window.deusAutoApproveRun) {
+                            const freshCode = () => (codePre.innerText || codePre.textContent || codeText).trim();
+                            const runLang = () => detectScriptLanguage(lang, freshCode()) || scriptLang || null;
+
+                            if (!window.deusAutoApproveRun) {
+                                const cmdPreview = freshCode().split('\n').slice(0, 4).join('\n');
                                 const approved = await requestToolApproval({
-                                    title: 'Run Script',
-                                    description: 'Run this script and show the output?',
+                                    title: 'Run',
+                                    description: 'Execute on this machine?',
+                                    command: cmdPreview + (freshCode().split('\n').length > 4 ? '\n…' : ''),
                                     anchor: terminalDiv,
                                     inline: true,
                                     approveAll: true,
                                 });
                                 if (!approved) return;
                                 if (approved === 'all') window.deusAutoApproveRun = true;
-                                previewBtn.dataset.approved = '1';
-                                previewBtn.innerText = 'Run';
-                                if (approved !== 'all') return;
                             }
-                            delete previewBtn.dataset.approved;
 
                             previewBtn.innerHTML = '<svg viewBox="0 0 50 50" style="width:12px;height:12px;margin-right:5px;animation: spinBtn 1s linear infinite;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>Stop';
                             previewBtn.style.display = 'inline-flex';
@@ -2653,10 +2808,13 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             previewBtn.style.borderColor = 'rgba(245, 158, 11, 0.4)';
                             
                             try {
+                                const runPayload = { command: freshCode(), chatId: activeNoteID || 'default' };
+                                const resolvedLang = runLang();
+                                if (resolvedLang) runPayload.language = resolvedLang;
                                 const res = await fetch(window.location.origin + '/api/tasks/run', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json', 'x-chat-id': activeNoteID || 'default' },
-                                    body: JSON.stringify({ command: codeText, language: lang })
+                                    body: JSON.stringify(runPayload)
                                 });
                                 if (res.ok) {
                                     const data = await res.json();
@@ -3462,7 +3620,8 @@ exec(code)
 You are an AI assistant integrated into "Agent Code Editor", a dual-mode platform. YOU SHOULD KNOW YOUR CAPABILITIES:
 1. **Chat Mode (Landing Interface)**: A minimalist floating UI supporting creating multiple chats/sticky notes, archiving, dragging and dropping files/images as attachments, voice speech-to-text input, and automatic Text-to-Speech (TTS). Users can pause/stop TTS, and click any word in a response to read from that exact spot. Users can also edit past messages to branch conversations.
 2. **Pro IDE Mode**: The user can open this chat in a full browser-based IDE workspace. You can write code snippets or terminal commands in markdown code blocks (\`\`\`). The user can directly copy, edit, or run your generated code blocks. When they ask for code, provide full file content in markdown.
-3. **File Creation & Projects**: Whenever you generate scripts, write files, or initialize new projects, ALWAYS place them inside a dedicated folder named "Projects" in the current working directory (e.g. ./Projects/). If the "Projects" directory does not exist, include commands to create it first.
+3. **Runnable code blocks**: When you provide scripts or shell commands the user should run, ALWAYS use fenced code blocks with a language tag on the first line (e.g. \`\`\`python, \`\`\`bash, \`\`\`javascript, \`\`\`powershell). Put the complete runnable script in one block — not split across prose. For setup steps, prefer one combined shell block when possible.
+4. **File Creation & Projects**: Whenever you generate scripts, write files, or initialize new projects, ALWAYS place them inside a dedicated folder named "Projects" in the current working directory (e.g. ./Projects/). If the "Projects" directory does not exist, include commands to create it first.
 
 Always be aware of these capabilities if the user asks what you can do, what environment you are in, or how to use the system. You have full access to the conversational context and can guide the user on utilizing features like voice input, sticky notes, IDE execution, and **live web search** for current information.
 
@@ -3521,7 +3680,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 }
             }
             if (preSearchPayload) {
-                fullPromptText += `\n\n${preSearchPayload.formattedForModel}\n\nPresent ONLY as a professional DATABASE record with cross-referenced extracted facts. No bare link lists. Do not invent. Same language as user.`;
+                fullPromptText += `\n\n${preSearchPayload.formattedForModel}\n\nAnswer using clean Markdown (headings, bullets, bold, links). Use ONLY the search facts above. Same language as the user. No ASCII art or DATABASE dumps.`;
             }
 
             const runAiProvider = async (extraTurns = []) => {
@@ -3613,6 +3772,13 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.candidates?.[0]?.content?.parts?.[0]?.text || "No response.";
+                    const meta = data.usageMetadata || {};
+                    recordProviderUsage('gemini', userApiKey, {
+                        model: aiModel,
+                        inputTokens: meta.promptTokenCount || 0,
+                        outputTokens: meta.candidatesTokenCount || 0,
+                        totalTokens: meta.totalTokenCount || 0
+                    });
                 } else if (aiProvider === 'cursor') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Cursor API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
 
@@ -3711,16 +3877,23 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.choices?.[0]?.message?.content || "No response.";
+                    const usage = data.usage || {};
+                    recordProviderUsage('openai', userApiKey, {
+                        model: aiModel,
+                        inputTokens: usage.prompt_tokens || 0,
+                        outputTokens: usage.completion_tokens || 0,
+                        totalTokens: usage.total_tokens || 0
+                    });
                 } else if (aiProvider === 'anthropic') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide an Anthropic API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
-                    let contentParts = [{ type: "text", text: fullPromptText }];
+                    let anthropicContentParts = [{ type: "text", text: fullPromptText }];
                     attachments.forEach(file => {
                         if (file.isImage) {
                             const commaIndex = file.content.indexOf(',');
                             if (commaIndex !== -1) {
                                 const base64Data = file.content.substring(commaIndex + 1);
-                                contentParts.push({
+                                anthropicContentParts.push({
                                     type: "image",
                                     source: {
                                         type: "base64",
@@ -3732,29 +3905,64 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                         }
                     });
 
-                    const mappedMessages = [];
+                    const anthropicMessages = [];
                     currentChatMessages.slice(0, -1).forEach(m => {
-                        mappedMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
+                        anthropicMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
                     });
-                    extraTurns.forEach(t => mappedMessages.push({ role: t.role, content: t.content }));
-                    mappedMessages.push({ role: "user", content: contentParts });
+                    extraTurns.forEach(t => anthropicMessages.push({ role: t.role, content: t.content }));
+                    anthropicMessages.push({ role: "user", content: anthropicContentParts });
 
-                    const response = await fetch("https://api.anthropic.com/v1/messages", {
+                    const anthropicResponse = await fetch("https://api.anthropic.com/v1/messages", {
                         method: "POST", headers: { "Content-Type": "application/json", "x-api-key": userApiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
                         signal: activeChatController.signal,
                         body: JSON.stringify({
                             model: aiModel,
                             max_tokens: 1000,
                             system: AI_SYSTEM,
-                            messages: mappedMessages
+                            messages: anthropicMessages
                         })
                     });
-                    const data = await response.json();
-                    if (data.error) throw new Error(data.error.message || "API error");
-                    answer = data.content?.find(b => b.type === 'text')?.text || "No response.";
+                    const anthropicData = await anthropicResponse.json();
+                    if (anthropicData.error) throw new Error(anthropicData.error.message || "API error");
+                    answer = anthropicData.content?.find(b => b.type === 'text')?.text || "No response.";
+                    const anthropicUsage = anthropicData.usage || {};
+                    recordProviderUsage('anthropic', userApiKey, {
+                        model: aiModel,
+                        inputTokens: anthropicUsage.input_tokens || 0,
+                        outputTokens: anthropicUsage.output_tokens || 0,
+                        totalTokens: (anthropicUsage.input_tokens || 0) + (anthropicUsage.output_tokens || 0)
+                    });
                 } else if (aiProvider === 'groq') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Groq API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
+                    const groqMessages = [ { role: "system", content: AI_SYSTEM } ];
+                    currentChatMessages.slice(0, -1).forEach(m => {
+                        groqMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
+                    });
+                    extraTurns.forEach(t => groqMessages.push({ role: t.role, content: t.content }));
+                    groqMessages.push({ role: "user", content: fullPromptText });
+
+                    const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                        method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${userApiKey}` },
+                        signal: activeChatController.signal,
+                        body: JSON.stringify({
+                            model: aiModel,
+                            messages: groqMessages
+                        })
+                    });
+                    const groqData = await groqResponse.json();
+                    if (groqData.error) throw new Error(groqData.error.message || "API error");
+                    answer = groqData.choices?.[0]?.message?.content || "No response.";
+                    const groqUsage = groqData.usage || {};
+                    recordProviderUsage('groq', userApiKey, {
+                        model: aiModel,
+                        inputTokens: groqUsage.prompt_tokens || 0,
+                        outputTokens: groqUsage.completion_tokens || 0,
+                        totalTokens: groqUsage.total_tokens || 0
+                    });
+                } else if (aiProvider === 'deepseek') {
+                    if (!userApiKey) { chatResponse.innerText = "Please provide a DeepSeek API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
+
                     const mappedMessages = [ { role: "system", content: AI_SYSTEM } ];
                     currentChatMessages.slice(0, -1).forEach(m => {
                         mappedMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
@@ -3762,7 +3970,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     extraTurns.forEach(t => mappedMessages.push({ role: t.role, content: t.content }));
                     mappedMessages.push({ role: "user", content: fullPromptText });
 
-                    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
                         method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${userApiKey}` },
                         signal: activeChatController.signal,
                         body: JSON.stringify({
@@ -3773,6 +3981,13 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.choices?.[0]?.message?.content || "No response.";
+                    const usage = data.usage || {};
+                    recordProviderUsage('deepseek', userApiKey, {
+                        model: aiModel,
+                        inputTokens: usage.prompt_tokens || 0,
+                        outputTokens: usage.completion_tokens || 0,
+                        totalTokens: usage.total_tokens || 0
+                    });
                 }
                 return answer;
             };
@@ -4019,6 +4234,9 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         const asciiVariants = window.asciiVariants || ["[ DEUS ]"];
         
         let isIntroMode = true;
+        let isTransitioningToChat = false;
+        let isTransitioningFromChat = false;
+        let isThrownEye = false;
         const asciiContainer = document.getElementById('asciiContainer');
         const eyeCanvasEl = document.getElementById('eyeCanvas');
         const mainContainer = document.querySelector('.container');
@@ -4199,7 +4417,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         };
 
         const saveStickyNotesToStorage = () => {
-            localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+            deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
             renderRecentConversations();
             if (window.syncChatsToProIde) window.syncChatsToProIde();
         };
@@ -4472,7 +4690,7 @@ function runCode() {
 
 const loadStickyNotesFromStorage = () => {
             try {
-                const stored = localStorage.getItem('deus_sticky_notes');
+                const stored = deusStorage.getItem('deus_sticky_notes');
                 stickyNotes = stored ? JSON.parse(stored) : [];
                 updateArchiveCount();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
@@ -4580,12 +4798,9 @@ const loadStickyNotesFromStorage = () => {
             });
         };
 
-        let stickyLayout = localStorage.getItem('deus_sticky_layout') || 'docked';
-        let draggedNoteId = null;
-
         const setStickyLayout = (mode) => {
             stickyLayout = mode;
-            localStorage.setItem('deus_sticky_layout', mode);
+            deusStorage.setItem('deus_sticky_layout', mode);
             renderStickyNotes();
         };
 
@@ -4614,7 +4829,7 @@ const loadStickyNotesFromStorage = () => {
             saveStickyNotesToStorage();
         };
 
-        const renderStickyNotes = () => {
+        function renderStickyNotes() {
             const container = document.getElementById('stickyNotesContainer');
             if (!container) return;
             container.innerHTML = '';
@@ -4649,7 +4864,8 @@ const loadStickyNotesFromStorage = () => {
                 document.body.appendChild(floatBtn);
             }
             const hasActiveNotes = stickyNotes.some(n => !n.isArchived);
-            floatBtn.style.display = (!docked && hasActiveNotes && !isIntroMode) ? 'inline-flex' : 'none';
+            const isMainView = !document.body.classList.contains('chat-scrolled-down');
+            floatBtn.style.display = (!docked && hasActiveNotes && isMainView) ? 'inline-flex' : 'none';
 
             if (docked) {
                 const panelHeader = document.createElement('div');
@@ -4983,13 +5199,13 @@ const loadStickyNotesFromStorage = () => {
             const archiveBox = document.getElementById('archiveBox');
             const archivePanel = document.getElementById('archivePanel');
             const floatBtn = document.getElementById('stickyLayoutFloatBtn');
-            // History should appear only inside the chat window, not on the intro landing.
-            const showHistory = !isIntroMode;
+            const isMainView = !document.body.classList.contains('chat-scrolled-down');
+            const showHistory = isMainView;
             if (container) {
                 container.style.display = showHistory ? '' : 'none';
             }
-            if (floatBtn && !showHistory) {
-                floatBtn.style.display = 'none';
+            if (floatBtn) {
+                if (!showHistory) floatBtn.style.display = 'none';
             }
             if (archiveBox) {
                 archiveBox.style.display = showHistory ? 'flex' : 'none';
@@ -4997,7 +5213,7 @@ const loadStickyNotesFromStorage = () => {
             if (archivePanel && !showHistory) {
                 archivePanel.style.display = 'none';
             }
-            if (showHistory && typeof renderStickyNotes === 'function') {
+            if (showHistory && deusStickyUiReady) {
                 renderStickyNotes();
             }
         }
@@ -5118,7 +5334,7 @@ const loadStickyNotesFromStorage = () => {
 
         const clearActiveChat = () => {
             chatHistoryContainer.innerHTML = '';
-            localStorage.removeItem('deus_active_chat');
+            deusStorage.removeItem('deus_active_chat');
             chatResponse.innerHTML = '';
             chatResponse.classList.add('empty');
             currentFullText = '';
@@ -5183,7 +5399,7 @@ const loadStickyNotesFromStorage = () => {
                 currentChatMessages = [];
                 currentCursorAgentId = null;
                 activeNoteID = null;
-                localStorage.removeItem('deus_active_chat');
+                deusStorage.removeItem('deus_active_chat');
                 attachedFiles = [];
                 if (typeof updateAttachmentPreview === 'function') {
                     updateAttachmentPreview();
@@ -5244,6 +5460,7 @@ const loadStickyNotesFromStorage = () => {
                 if (mutation.attributeName === 'class') {
                     updateAiAlertVisibility();
                     renderRecentConversations();
+                    if (typeof updateStickyNotesVisibility === 'function') updateStickyNotesVisibility();
                     
                     // Handle eye movement based on full-screen chat mode
                     const isExpanded = document.body.classList.contains('chat-scrolled-down');
@@ -5422,18 +5639,17 @@ const loadStickyNotesFromStorage = () => {
         });
 
         loadStickyNotesFromStorage();
+        deusStickyUiReady = true;
         renderStickyNotes();
         renderRecentConversations();
         updateStickyNotesVisibility();
         
-        let isTransitioningToChat = false;
         let currentEyeWidth = 140;
         let currentEyeHeight = 140;
         let targetEyeWidth = 140;
         let targetEyeHeight = 140;
         
         let isDraggingEye = false;
-        let isThrownEye = false;
         let eyeVelX = 0;
         let eyeVelY = 0;
         let dragStartX = 0;
@@ -5442,7 +5658,6 @@ const loadStickyNotesFromStorage = () => {
         let lastMouseY = 0;
         let lastDragTime = 0;
 
-        let isTransitioningFromChat = false;
         eyeCanvasEl.addEventListener('pointerdown', (e) => { e.preventDefault(); eyeCanvasEl.setPointerCapture(e.pointerId);
             if (isTransitioningToChat || isTransitioningFromChat) return;
             if (!isIntroMode) {
@@ -6303,7 +6518,7 @@ const loadStickyNotesFromStorage = () => {
                 });
                 
                 if (changed && typeof stickyNotes !== 'undefined') {
-                    localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                     if (typeof renderRecentConversations === 'function' && document.getElementById('recentConversationsOutside')) {
                         renderRecentConversations();
                     }
@@ -6464,30 +6679,49 @@ const loadStickyNotesFromStorage = () => {
 
 setTimeout(async () => {
     const chatPatternBg = document.getElementById('chatPatternBg');
-    if (chatPatternBg) {
-        let patterns = [];
-        try {
-            const res = await fetch('Chat_Fonts.txt');
-            if (res.ok) {
-                const text = await res.text();
-                patterns = text.split(/\n\s*\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
-            }
-        } catch(e) { console.error('Failed to load Chat_Fonts.txt', e); }
+    if (!chatPatternBg) return;
 
-        if (patterns.length === 0) {
-            patterns = ['(pattern loading failed)'];
+    let patterns = [];
+    try {
+        const res = await fetch('Chat_Fonts.txt');
+        if (res.ok) {
+            const text = await res.text();
+            patterns = text.split(/\n\s*\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
         }
-        
-        for (let i = 0; i < 35; i++) {
-            const item = document.createElement('div');
-            item.className = 'ascii-pattern-item';
-            item.textContent = patterns[Math.floor(Math.random() * patterns.length)];
-            item.style.left = (Math.random() * 110 - 5) + '%';
-            item.style.top = (Math.random() * 110 - 5) + '%';
-            item.style.fontSize = (3 + Math.random() * 5) + 'px';
-            item.style.transform = `translate(-50%, -50%) rotate(${(Math.random() - 0.5) * 30}deg)`;
-            item.style.opacity = (Math.random() * 0.3 + 0.4).toFixed(2);
-            chatPatternBg.appendChild(item);
-        }
+    } catch (e) {
+        console.error('Failed to load Chat_Fonts.txt', e);
+    }
+
+    if (!patterns.length) {
+        patterns = ['DEUS'];
+    }
+
+    const cols = 6;
+    const rows = 5;
+    const total = cols * rows;
+    chatPatternBg.innerHTML = '';
+
+    for (let i = 0; i < total; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cellW = 100 / cols;
+        const cellH = 100 / rows;
+        // Center each art in its grid cell with a small jitter so they never stack
+        const jitterX = (Math.random() - 0.5) * cellW * 0.22;
+        const jitterY = (Math.random() - 0.5) * cellH * 0.22;
+        const left = cellW * col + cellW * 0.5 + jitterX;
+        const top = cellH * row + cellH * 0.5 + jitterY;
+
+        const item = document.createElement('div');
+        item.className = 'ascii-pattern-item';
+        item.textContent = patterns[Math.floor(Math.random() * patterns.length)];
+        item.style.left = `${left}%`;
+        item.style.top = `${top}%`;
+        item.style.fontSize = `${(1.6 + Math.random() * 1.1).toFixed(2)}px`;
+        const scale = (0.42 + Math.random() * 0.18).toFixed(2);
+        const rot = ((Math.random() - 0.5) * 18).toFixed(1);
+        item.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
+        item.style.opacity = (0.05 + Math.random() * 0.07).toFixed(2);
+        chatPatternBg.appendChild(item);
     }
 }, 100);

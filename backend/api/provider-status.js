@@ -5,7 +5,10 @@ const {
     detectProviderFromKey,
     summarize,
     setPlan,
-    setIdentity
+    setIdentity,
+    recordUsage,
+    supportsQuotaTracking,
+    QUOTA_TRACKED_PROVIDERS
 } = require('../utils/usage-store');
 
 const cleanKey = (raw) => String(raw || '').replace(/[^\x20-\x7E]/g, '').trim();
@@ -137,6 +140,19 @@ const fetchGroqModels = async (apiKey) => {
     return { ok: true, models };
 };
 
+const fetchDeepseekModels = async (apiKey) => {
+    const response = await fetch('https://api.deepseek.com/v1/models', {
+        headers: { Authorization: `Bearer ${apiKey}` }
+    });
+    const data = await response.json();
+    if (!response.ok) return { ok: false, status: response.status, error: data.error?.message || 'DeepSeek error', models: [] };
+    const models = (data.data || [])
+        .map((m) => m.id)
+        .filter((id) => id.includes('deepseek'))
+        .map((id) => ({ id, displayName: id }));
+    return { ok: true, models: models.length ? models : [{ id: 'deepseek-chat', displayName: 'deepseek-chat' }] };
+};
+
 const inspectProvider = async (provider, apiKey) => {
     if (provider === 'cursor') {
         const [identityRes, modelsRes] = await Promise.all([
@@ -170,6 +186,17 @@ const inspectProvider = async (provider, apiKey) => {
     else if (provider === 'anthropic') modelsRes = await fetchAnthropicModels(apiKey);
     else if (provider === 'gemini') modelsRes = await fetchGeminiModels(apiKey);
     else if (provider === 'groq') modelsRes = await fetchGroqModels(apiKey);
+    else if (provider === 'deepseek') modelsRes = await fetchDeepseekModels(apiKey);
+    else if (supportsQuotaTracking(provider, apiKey)) {
+        return {
+            ok: true,
+            provider,
+            identity: { apiKeyName: `${provider} key` },
+            models: { source: 'none', allowed: [], error: null },
+            usage: summarize(apiKey, { provider }),
+            quotaOnly: true
+        };
+    }
     else return { ok: false, provider, error: 'Unsupported provider', status: 400 };
 
     if (!modelsRes.ok) {
@@ -201,7 +228,7 @@ router.post('/inspect', async (req, res) => {
         if (!provider) {
             return res.status(400).json({
                 error: 'Could not detect provider from key',
-                hint: 'Cursor keys start with crsr_ / key_. OpenAI sk-, Anthropic sk-ant-, Gemini AIza, Groq gsk_.'
+                hint: 'Cursor keys start with crsr_ / key_. OpenAI sk-, Anthropic sk-ant-, Gemini AIza, Groq gsk_. DeepSeek uses sk- keys — pick DeepSeek in settings first.'
             });
         }
 
@@ -229,6 +256,31 @@ router.get('/usage', (req, res) => {
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+});
+
+router.post('/record', (req, res) => {
+    try {
+        const apiKey = extractApiKey(req);
+        if (!apiKey) return res.status(401).json({ error: 'API key required' });
+        const provider = detectProviderFromKey(apiKey) || cleanKey(req.body?.provider || '');
+        if (!supportsQuotaTracking(provider, apiKey)) {
+            return res.status(400).json({ error: 'Quota tracking not supported for this provider' });
+        }
+        const summary = recordUsage(apiKey, {
+            provider,
+            model: req.body?.model,
+            inputTokens: req.body?.inputTokens,
+            outputTokens: req.body?.outputTokens,
+            totalTokens: req.body?.totalTokens
+        });
+        res.json(summary);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/tracked', (_req, res) => {
+    res.json({ providers: [...QUOTA_TRACKED_PROVIDERS] });
 });
 
 router.post('/plan', (req, res) => {
