@@ -584,15 +584,142 @@
         let aiProvider = localStorage.getItem('deus_ai_provider') || "gemini";
         let aiModel = localStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
         
-        let mockApiUsage = parseInt(localStorage.getItem('deus_api_usage')) || 0;
-        const API_QUOTA_LIMIT = 500;
-        let showApiUsage = localStorage.getItem('deus_show_api_usage') === 'true';
+        // Live usage / allowed-models state (replaces the old mock counter).
+        let showApiUsage = localStorage.getItem('deus_show_api_usage') !== 'false'; // on by default
+        let providerUsage = null; // latest /api/providers/inspect or /usage payload
+        let allowedModelsByProvider = {}; // providerId -> Set of model ids from live API
+        let providerIdentity = null;
+
+        const detectProviderFromKey = (key) => {
+            const k = String(key || '').trim();
+            if (!k) return null;
+            if (/^crsr_/i.test(k) || /^key_/i.test(k)) return 'cursor';
+            if (/^sk-ant-/i.test(k)) return 'anthropic';
+            if (/^gsk_/i.test(k)) return 'groq';
+            if (/^AIza/i.test(k)) return 'gemini';
+            if (/^sk-/i.test(k)) return 'openai';
+            return null;
+        };
+
+        const formatTokenCount = (n) => {
+            const v = Number(n) || 0;
+            if (v >= 1_000_000) return (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+            if (v >= 1_000) return (v / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
+            return String(v);
+        };
+
+        const applyUsageToUi = (summary) => {
+            if (!summary) return;
+            providerUsage = summary;
+            const meter = summary.meter || {};
+            const pct = Math.min(100, Number(meter.percentUsed) || 0);
+            const aiFatigueDisplay = document.getElementById('aiFatigueDisplay');
+            if (aiFatigueDisplay) {
+                const label = summary.plan?.label || summary.provider || 'API';
+                aiFatigueDisplay.innerText = `USAGE: ${pct}% · ${label}`;
+                aiFatigueDisplay.title = meter.note || 'Tracked usage for this API key';
+            }
+            // Soft-link eye fatigue to usage so the avatar also reflects remaining budget.
+            try {
+                if (typeof fatigueSlider !== 'undefined' && fatigueSlider) {
+                    fatigueSlider.value = pct;
+                    if (fatigueValueDisplay) fatigueValueDisplay.innerText = `${pct}% (Usage)`;
+                }
+            } catch (_) {}
+        };
+
+        const inspectApiKey = async (rawKey, { autoSwitch = true } = {}) => {
+            const key = String(rawKey || '').trim();
+            if (!key) return null;
+            const detected = detectProviderFromKey(key);
+            if (autoSwitch && detected && detected !== aiProvider) {
+                aiProvider = detected;
+                localStorage.setItem('deus_ai_provider', aiProvider);
+                apiKeys[aiProvider] = key;
+                localStorage.setItem('deus_api_key_' + aiProvider, key);
+                userApiKey = key;
+                treeExpandedStates[aiProvider] = true;
+                treeExpandedStates.api = true;
+            }
+            try {
+                const res = await fetch('/api/providers/inspect', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${key}`
+                    },
+                    body: JSON.stringify({ provider: aiProvider, apiKey: key })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const statusTextEl = document.getElementById('connectionStatusText');
+                    if (statusTextEl) {
+                        statusTextEl.textContent = 'KEY REJECTED';
+                        statusTextEl.classList.remove('connected-text');
+                    }
+                    connectionIndicator.classList.remove('connected');
+                    connectionIndicator.classList.add('disconnected');
+                    if (aiSourceStatus) aiSourceStatus.innerText = data.error || data.message || 'Invalid API key';
+                    return null;
+                }
+
+                providerIdentity = data.identity || null;
+                if (data.models?.allowed?.length) {
+                    const ids = data.models.allowed.map(m => (typeof m === 'string' ? m : m.id)).filter(Boolean);
+                    allowedModelsByProvider[data.provider] = new Set(ids);
+                    const providerObj = AI_PROVIDERS.find(p => p.id === data.provider);
+                    if (providerObj) {
+                        // Keep aliases expanded so UI can match selected variants.
+                        const expanded = new Set(ids);
+                        data.models.allowed.forEach(m => {
+                            if (m && Array.isArray(m.aliases)) m.aliases.forEach(a => expanded.add(a));
+                        });
+                        providerObj.models = [...expanded];
+                        allowedModelsByProvider[data.provider] = expanded;
+                        if (!expanded.has(aiModel) && providerObj.models[0]) {
+                            aiModel = providerObj.models[0];
+                            localStorage.setItem('deus_ai_model', aiModel);
+                        }
+                    }
+                }
+                if (data.usage) applyUsageToUi(data.usage);
+                updateToggleText();
+                updateConnectionStatus();
+                renderTreeMenu();
+                const who = providerIdentity?.userEmail || providerIdentity?.apiKeyName || data.provider;
+                if (aiSourceStatus) {
+                    aiSourceStatus.innerText = `Connected as ${who} · ${data.models?.allowed?.length || 0} allowed models`;
+                }
+                // Keep Pro IDE config in sync whenever a key validates.
+                fetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        defaultModel: aiModel,
+                        provider: data.provider || aiProvider,
+                        apiKeys: {
+                            openai: apiKeys.openai || '',
+                            anthropic: apiKeys.anthropic || '',
+                            gemini: apiKeys.gemini || '',
+                            groq: apiKeys.groq || '',
+                            cursor: apiKeys.cursor || '',
+                            deepseek: apiKeys.deepseek || ''
+                        }
+                    })
+                }).catch(() => {});
+                return data;
+            } catch (err) {
+                console.error('inspectApiKey failed', err);
+                return null;
+            }
+        };
         
         let apiKeys = {
             gemini: localStorage.getItem('deus_api_key_gemini') || "",
             openai: localStorage.getItem('deus_api_key_openai') || "",
             anthropic: localStorage.getItem('deus_api_key_anthropic') || "",
-            groq: localStorage.getItem('deus_api_key_groq') || ""
+            groq: localStorage.getItem('deus_api_key_groq') || "",
+            cursor: localStorage.getItem('deus_api_key_cursor') || ""
         };
         let userApiKey = apiKeys[aiProvider] || "";
         
@@ -665,6 +792,7 @@
                 apiKeys.openai = localStorage.getItem('deus_api_key_openai') || "";
                 apiKeys.anthropic = localStorage.getItem('deus_api_key_anthropic') || "";
                 apiKeys.groq = localStorage.getItem('deus_api_key_groq') || "";
+                apiKeys.cursor = localStorage.getItem('deus_api_key_cursor') || "";
                 userApiKey = apiKeys[aiProvider] || "";
                 updateToggleText();
                 if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
@@ -714,13 +842,17 @@
         if (userSelectedMode === "thinking") userSelectedMode = "normal";
         let userSelectedBtn = null;
         let currentCursorAgentId = null;
+        // Survives soft "clear": UI resets, but we keep what the session is about.
+        let workingMemory = localStorage.getItem('deus_working_memory') || '';
 
+        // Fallback lists shown before the real models are fetched from the API key.
+        // These are auto-replaced by refreshProviderModels() once a valid key is present.
         const AI_PROVIDERS = [
             { id: 'gemini', name: 'Google Gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] },
             { id: 'openai', name: 'OpenAI', models: ['gpt-4o', 'gpt-4o-mini', 'o1-mini', 'o3-mini'] },
             { id: 'anthropic', name: 'Anthropic Claude', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'] },
             { id: 'groq', name: 'Groq', models: ['llama3-8b-8192', 'mixtral-8x7b-32768'] },
-            { id: 'cursor', name: 'Cursor Cloud Agents', models: ['claude-3-5-sonnet-20241022', 'gpt-4o'] },
+            { id: 'cursor', name: 'Cursor', models: ['composer-2.5', 'composer-2', 'default', 'grok-4.5'] },
             { id: 'local', name: 'Local Model', models: [] }
         ];
 
@@ -775,32 +907,86 @@
             setTimeout(() => alertBox.classList.remove('show'), 3000);
         };
 
+        // Providers that support server-side dynamic model discovery from the API key.
+        const DYNAMIC_MODEL_PROVIDERS = ['anthropic', 'openai', 'groq', 'gemini', 'cursor'];
+
+        // Fetch the real model list for a provider using its stored API key.
+        // If the currently-selected model is no longer valid, switch to the first available one.
+        const refreshProviderModels = async (providerId, { autoFixSelection = false } = {}) => {
+            if (!DYNAMIC_MODEL_PROVIDERS.includes(providerId)) return false;
+            if (!apiKeys[providerId]) return false;
+            try {
+                // For Cursor, first validate the key against /v1/me so the UI isn't "ONLINE" with a bad key.
+                if (providerId === 'cursor') {
+                    const meRes = await fetch('/api/cursor/me', {
+                        headers: { Authorization: `Bearer ${apiKeys[providerId]}` }
+                    });
+                    const meData = await meRes.json().catch(() => ({}));
+                    if (!meRes.ok) {
+                        const statusTextEl = document.getElementById('connectionStatusText');
+                        if (statusTextEl) {
+                            statusTextEl.textContent = 'CURSOR KEY INVALID';
+                            statusTextEl.classList.remove('connected-text');
+                        }
+                        connectionIndicator.classList.remove('connected');
+                        connectionIndicator.classList.add('disconnected');
+                        showAlert(meData.message || meData.error || 'INVALID CURSOR API KEY');
+                        return false;
+                    }
+                }
+
+                const res = await fetch(`/api/providers/${providerId}/models`, {
+                    headers: { 'x-api-keys': JSON.stringify(apiKeys) }
+                });
+                if (!res.ok) return false;
+                const data = await res.json();
+                const providerObj = AI_PROVIDERS.find(p => p.id === providerId);
+                if (providerObj && data.models && data.models.length > 0) {
+                    providerObj.models = data.models;
+                    // If the active model for this provider isn't in the fresh list, pick a valid one.
+                    if (autoFixSelection && aiProvider === providerId && !data.models.includes(aiModel)) {
+                        aiModel = data.models[0];
+                        localStorage.setItem('deus_ai_model', aiModel);
+                        updateToggleText();
+                        updateConnectionStatus();
+                    }
+                    treeExpandedStates[providerId] = true;
+                    renderTreeMenu();
+                    if (providerId === 'cursor') {
+                        const statusTextEl = document.getElementById('connectionStatusText');
+                        if (statusTextEl) {
+                            statusTextEl.textContent = `ONLINE · ${data.models.length} MODELS`;
+                            statusTextEl.classList.add('connected-text');
+                        }
+                        connectionIndicator.classList.add('connected');
+                        connectionIndicator.classList.remove('disconnected');
+                    }
+                    return true;
+                }
+            } catch (err) { /* ignore, keep fallback list */ }
+            return false;
+        };
+        window.refreshProviderModels = refreshProviderModels;
+
         let apiKeyDebounce = null;
         apiKeyInput.addEventListener('input', () => { 
-            userApiKey = apiKeyInput.value.trim(); 
+            userApiKey = apiKeyInput.value.trim();
+            const detected = detectProviderFromKey(userApiKey);
+            if (detected) {
+                aiProvider = detected;
+                localStorage.setItem('deus_ai_provider', aiProvider);
+                treeExpandedStates[aiProvider] = true;
+                treeExpandedStates.api = true;
+            }
             apiKeys[aiProvider] = userApiKey;
             localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
             updateConnectionStatus(); 
+            updateToggleText();
             
             clearTimeout(apiKeyDebounce);
-            apiKeyDebounce = setTimeout(async () => {
-                if (userApiKey && ['anthropic', 'openai', 'groq', 'gemini'].includes(aiProvider)) {
-                    try {
-                        const res = await fetch(`/api/providers/${aiProvider}/models`, { 
-                            headers: { 'x-api-keys': JSON.stringify(apiKeys) }
-                        });
-                        if (res.ok) {
-                            const data = await res.json();
-                            const providerObj = AI_PROVIDERS.find(p => p.id === aiProvider);
-                            if (providerObj && data.models && data.models.length > 0) {
-                                providerObj.models = data.models;
-                                treeExpandedStates[aiProvider] = true;
-                                renderTreeMenu();
-                            }
-                        }
-                    } catch (err) {}
-                }
-            }, 1000);
+            apiKeyDebounce = setTimeout(() => {
+                if (userApiKey) inspectApiKey(userApiKey, { autoSwitch: true });
+            }, 700);
         });
 
         const aiDropdownToggle = document.getElementById('aiDropdownToggle');
@@ -859,7 +1045,7 @@
             apiCategoryChildren.className = 'tree-children-container';
             if (treeExpandedStates.api) apiCategoryChildren.classList.add('open');
             
-            // API Usage Progress Bar Widget (Toggleable)
+            // API Usage Progress Bar Widget (auto-detect + live meter)
             const apiUsageContainer = document.createElement('div');
             apiUsageContainer.style.padding = '10px 14px';
             apiUsageContainer.style.borderBottom = '1px solid rgba(255, 255, 255, 0.05)';
@@ -876,20 +1062,45 @@
             
             let usageWidgetHtml = '';
             if (showApiUsage) {
-                const usagePercent = Math.min(100, Math.round((mockApiUsage / API_QUOTA_LIMIT) * 100));
-                const usageRemaining = Math.max(0, API_QUOTA_LIMIT - mockApiUsage);
+                const u = providerUsage;
+                const meter = u?.meter || {};
+                const usage = u?.usage || {};
+                const plan = u?.plan || {};
+                const pct = Math.min(100, Number(meter.percentUsed) || 0);
+                const barColor = pct > 90 ? '#ef4444' : pct > 75 ? '#f59e0b' : '#3b82f6';
+                const who = u?.identity?.userEmail || u?.identity?.apiKeyName || providerIdentity?.userEmail || providerIdentity?.apiKeyName || (userApiKey ? `${aiProvider} key` : 'No key');
+                const plans = (u?.availablePlans || []).map(p =>
+                    `<option value="${p.id}" ${plan.id === p.id ? 'selected' : ''}>${p.label}</option>`
+                ).join('');
                 usageWidgetHtml = `
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(255, 255, 255, 0.1);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <div style="font-size: 10px; color: #94a3b8; margin-bottom: 8px; line-height: 1.4;">
+                            <div><span style="color:#64748b;">Owner</span> · <span style="color:#e2e8f0;">${who}</span></div>
+                            <div><span style="color:#64748b;">Provider</span> · <span style="color:#e2e8f0; text-transform:uppercase;">${u?.provider || aiProvider || '—'}</span></div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
                             <span style="font-size: 10px; color: #64748b; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px;">Usage</span>
-                            <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">${usagePercent}% Used</span>
+                            <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">${pct}% Used</span>
                         </div>
                         <div style="height: 4px; background: #1e293b; border-radius: 2px; overflow: hidden; margin-bottom: 6px;">
-                            <div style="width: ${usagePercent}%; height: 100%; background: ${usagePercent > 90 ? '#ef4444' : usagePercent > 75 ? '#f59e0b' : '#3b82f6'}; border-radius: 2px; transition: width 0.3s ease;"></div>
+                            <div style="width: ${pct}%; height: 100%; background: ${barColor}; border-radius: 2px; transition: width 0.3s ease;"></div>
                         </div>
-                        <div style="font-size: 9px; color: #64748b; font-family: monospace;">
-                            ${mockApiUsage} / ${API_QUOTA_LIMIT} Requests &bull; <span style="color: #4ade80;">${usageRemaining} Left</span>
+                        <div style="font-size: 9px; color: #64748b; font-family: monospace; line-height: 1.5;">
+                            ${formatTokenCount(usage.totalTokens || 0)} / ${formatTokenCount(plan.tokenLimit || 0)} tokens
+                            &bull; <span style="color:#4ade80;">${formatTokenCount(meter.tokensRemaining || 0)} left</span><br/>
+                            ${usage.requests || 0} / ${plan.requestLimit || 0} requests
+                            &bull; <span style="color:#4ade80;">${meter.requestsRemaining || 0} left</span>
                         </div>
+                        ${plans ? `
+                        <div style="margin-top: 8px; display:flex; align-items:center; gap:6px;">
+                            <span style="font-size:9px; color:#64748b; text-transform:uppercase;">Plan</span>
+                            <select id="apiPlanSelect" style="flex:1; background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:10px; padding:4px 6px;">
+                                ${plans}
+                            </select>
+                        </div>` : `
+                        <div style="margin-top: 8px; font-size: 9px; color: #64748b;">Paste an API key to load live quota + allowed models.</div>
+                        `}
+                        ${meter.note ? `<div style="margin-top:6px; font-size:8px; color:#475569; line-height:1.35;">${meter.note}</div>` : ''}
                     </div>
                 `;
             }
@@ -903,6 +1114,28 @@
                     showApiUsage = !showApiUsage;
                     localStorage.setItem('deus_show_api_usage', showApiUsage.toString());
                     renderTreeMenu();
+                });
+            }
+            const planSelect = apiUsageContainer.querySelector('#apiPlanSelect');
+            if (planSelect) {
+                planSelect.addEventListener('change', async (e) => {
+                    e.stopPropagation();
+                    if (!userApiKey) return;
+                    try {
+                        const res = await fetch('/api/providers/plan', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${userApiKey}`
+                            },
+                            body: JSON.stringify({ planId: planSelect.value, provider: aiProvider })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            applyUsageToUi(data);
+                            renderTreeMenu();
+                        }
+                    } catch (_) {}
                 });
             }
             
@@ -939,19 +1172,8 @@
                     treeExpandedStates[provider.id] = !treeExpandedStates[provider.id];
                     renderTreeMenu();
                     
-                    if (!wasOpen && ['anthropic', 'openai', 'groq', 'gemini'].includes(provider.id) && apiKeys[provider.id]) {
-                        try {
-                           const res = await fetch(`/api/providers/${provider.id}/models`, { 
-                               headers: { 'x-api-keys': JSON.stringify(apiKeys) }
-                           });
-                           if (res.ok) {
-                               const data = await res.json();
-                               if (data.models && data.models.length > 0) {
-                                   provider.models = data.models;
-                                   renderTreeMenu();
-                               }
-                           }
-                        } catch (err) {}
+                    if (!wasOpen) {
+                        refreshProviderModels(provider.id);
                     }
                 });
 
@@ -959,18 +1181,36 @@
                     const modelItem = document.createElement('div');
                     modelItem.className = 'tree-leaf-item';
                     const isSelected = (aiModel === model && aiProvider === provider.id);
+                    const allowedSet = allowedModelsByProvider[provider.id];
+                    const hasLiveList = allowedSet && allowedSet.size > 0;
+                    const isAllowed = !hasLiveList || allowedSet.has(model);
+                    if (!isAllowed) {
+                        modelItem.style.opacity = '0.35';
+                        modelItem.title = 'Not available for this API key';
+                    } else if (hasLiveList) {
+                        modelItem.title = 'Allowed for this API key';
+                    }
+                    const badge = hasLiveList
+                        ? (isAllowed
+                            ? `<span style="font-size:8px;color:#4ade80;margin-left:6px;">ALLOWED</span>`
+                            : `<span style="font-size:8px;color:#f87171;margin-left:6px;">LOCKED</span>`)
+                        : '';
                     if (isSelected) {
                         modelItem.classList.add('selected');
                         modelItem.innerHTML = `
-                            <span>${model}</span>
+                            <span style="display:flex;align-items:center;flex-wrap:wrap;">${model}${badge}</span>
                             <span class="selected-check-indicator"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
                         `;
                     } else {
-                        modelItem.innerText = model;
+                        modelItem.innerHTML = `<span style="display:flex;align-items:center;flex-wrap:wrap;">${model}${badge}</span>`;
                     }
 
                     modelItem.addEventListener('click', (e) => {
                         e.stopPropagation();
+                        if (hasLiveList && !isAllowed) {
+                            showAlert('MODEL NOT ALLOWED FOR THIS KEY');
+                            return;
+                        }
                         aiProvider = provider.id;
                         aiModel = model;
                         
@@ -987,6 +1227,7 @@
                         renderTreeMenu();
                         updateConnectionStatus();
                         updateIncognitoApiWarning();
+                        if (userApiKey) inspectApiKey(userApiKey, { autoSwitch: false });
                     });
 
                     providerChildren.appendChild(modelItem);
@@ -1077,26 +1318,52 @@
         };
         renderTreeMenu();
 
+        // On load, if a key exists, auto-detect provider + load allowed models + usage meter.
+        if (apiKeys[aiProvider] && DYNAMIC_MODEL_PROVIDERS.includes(aiProvider)) {
+            inspectApiKey(apiKeys[aiProvider], { autoSwitch: true });
+        } else {
+            // Also scan other stored keys in case the saved provider is stale.
+            const storedCursor = apiKeys.cursor;
+            if (storedCursor) inspectApiKey(storedCursor, { autoSwitch: true });
+        }
+
         applyProviderBtn.addEventListener('click', () => {
             userApiKey = document.getElementById('apiKeyInput').value.trim();
+            const detected = detectProviderFromKey(userApiKey);
+            if (detected) aiProvider = detected;
             apiKeys[aiProvider] = userApiKey;
             localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
             localStorage.setItem('deus_ai_provider', aiProvider);
             localStorage.setItem('deus_ai_model', aiModel);
             
-            // Sync with backend API for Pro IDE
+            // Sync with backend API for Pro IDE (including API keys so Cursor works there too)
             fetch(window.location.origin + '/api/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider })
+                body: JSON.stringify({
+                    defaultModel: aiModel,
+                    provider: aiProvider,
+                    apiKeys: {
+                        openai: apiKeys.openai || '',
+                        anthropic: apiKeys.anthropic || '',
+                        gemini: apiKeys.gemini || '',
+                        groq: apiKeys.groq || '',
+                        cursor: apiKeys.cursor || '',
+                        deepseek: apiKeys.deepseek || ''
+                    }
+                })
             }).catch(e => console.error(e));
 
             updateToggleText();
-            aiSourceStatus.innerText = 'Saved!';
-            setTimeout(() => aiSourceStatus.innerText = '', 2000);
+            aiSourceStatus.innerText = 'Checking key…';
+            inspectApiKey(userApiKey, { autoSwitch: true }).then((data) => {
+                if (data) aiSourceStatus.innerText = 'Saved & verified!';
+                else aiSourceStatus.innerText = 'Saved (verification failed)';
+                setTimeout(() => { if (aiSourceStatus.innerText.includes('Saved')) aiSourceStatus.innerText = ''; }, 2500);
+            });
+            updateConnectionStatus();
             aiDropdownMenu.classList.remove('open');
             aiDropdownToggle.classList.remove('open');
-            updateConnectionStatus();
             updateIncognitoApiWarning();
         });
         applyLocalBtn.addEventListener('click', () => {
@@ -1424,7 +1691,7 @@
         let activeChatController = null;
         let chatThinkingInterval = null;
 
-        const requestToolApproval = ({ title, description, command, anchor, inline }) => {
+        const requestToolApproval = ({ title, description, command, anchor, inline, approveAll }) => {
             return new Promise((resolve) => {
                 const bar = document.createElement('div');
                 bar.className = 'deus-tool-approval' + (inline ? ' deus-tool-approval-inline' : '');
@@ -1437,6 +1704,7 @@
                     <div class="deus-tool-approval-actions">
                         <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">Reject</button>
                         <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Approve</button>
+                        ${approveAll ? '<button type="button" class="deus-tool-approval-btn deus-tool-approval-approve-all">Approve All</button>' : ''}
                     </div>
                 `;
                 const finish = (approved) => {
@@ -1445,6 +1713,10 @@
                 };
                 bar.querySelector('.deus-tool-approval-approve').addEventListener('click', () => finish(true));
                 bar.querySelector('.deus-tool-approval-reject').addEventListener('click', () => finish(false));
+                if (approveAll) {
+                    const allBtn = bar.querySelector('.deus-tool-approval-approve-all');
+                    if (allBtn) allBtn.addEventListener('click', () => finish('all'));
+                }
                 if (anchor) {
                     const header = anchor.querySelector('.terminal-header');
                     if (header && header.nextSibling) anchor.insertBefore(bar, header.nextSibling);
@@ -1457,6 +1729,56 @@
             });
         };
         window.requestToolApproval = requestToolApproval;
+
+        const captureWorkingMemoryFromChat = () => {
+            if (!currentChatMessages.length) return workingMemory;
+            const snippet = currentChatMessages
+                .slice(-8)
+                .map((m) => {
+                    const role = m.role === 'ai' ? 'assistant' : 'user';
+                    const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+                    return text ? `${role}: ${text}` : null;
+                })
+                .filter(Boolean)
+                .join('\n');
+            if (!snippet) return workingMemory;
+            const merged = [workingMemory, '---', snippet].filter(Boolean).join('\n').slice(-6000);
+            workingMemory = merged;
+            localStorage.setItem('deus_working_memory', workingMemory);
+            return workingMemory;
+        };
+
+        // Soft clear: wipe the visible conversation, keep Cursor agent + working memory.
+        const softClearChat = ({ silent = false } = {}) => {
+            captureWorkingMemoryFromChat();
+            if (isLoadingChat && activeChatController) {
+                try { activeChatController.abort(); } catch (_) {}
+            }
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            // Keep currentCursorAgentId + workingMemory on purpose.
+            attachedFiles = [];
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) { isSpeechCanceled = true; window.speechSynthesis.cancel(); }
+            localStorage.removeItem('deus_active_chat');
+            if (typeof renderRecentConversations === 'function') renderRecentConversations();
+            if (!silent) showAlert('CLEARED · MEMORY KEPT');
+            // Small system cue in the empty chat so the user knows context survived.
+            if (workingMemory) {
+                const tip = document.createElement('div');
+                tip.className = 'chat-message ai';
+                tip.style.opacity = '0.65';
+                tip.style.fontSize = '12px';
+                tip.innerText = 'Chat cleared. I still remember what we\'re working on — ask the next question.';
+                chatHistoryContainer.appendChild(tip);
+                chatHistoryContainer.classList.remove('empty');
+            }
+        };
 
         const handleSendChat = () => {
             if (isLoadingChat && activeChatController) {
@@ -1474,6 +1796,13 @@
                 } catch (e) {}
             }
             const text = chatInput.value.trim();
+            // Typing "clear" / "נקה" resets the visible chat without wiping working memory.
+            if (/^(clear|נקה|נקה הכל|clear chat)$/i.test(text) && attachedFiles.length === 0) {
+                chatInput.value = '';
+                chatInput.style.height = '';
+                softClearChat();
+                return;
+            }
             if (text || attachedFiles.length > 0) {
                 if (window.editingMessageTime) {
                     const idx = currentChatMessages.findIndex(m => m.time === window.editingMessageTime && m.text === window.editingMessageText);
@@ -2306,19 +2635,19 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                 return;
                             }
 
-                            if (!previewBtn.dataset.approved) {
-                                const cmdPreview = codeText.trim().split('\n').slice(0, 6).join('\n');
+                            if (!previewBtn.dataset.approved && !window.deusAutoApproveRun) {
                                 const approved = await requestToolApproval({
-                                    title: 'Run Command',
-                                    description: 'Execute this command on your system?',
-                                    command: cmdPreview + (codeText.trim().split('\n').length > 6 ? '\n…' : ''),
+                                    title: 'Run Script',
+                                    description: 'Run this script and show the output?',
                                     anchor: terminalDiv,
                                     inline: true,
+                                    approveAll: true,
                                 });
                                 if (!approved) return;
+                                if (approved === 'all') window.deusAutoApproveRun = true;
                                 previewBtn.dataset.approved = '1';
                                 previewBtn.innerText = 'Run';
-                                return;
+                                if (approved !== 'all') return;
                             }
                             delete previewBtn.dataset.approved;
 
@@ -2355,6 +2684,7 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                             if (container) {
                                                 if (msg.type === 'task-output') {
                                                     const text = msg.payload.output || msg.payload.data || '';
+                                                    container.dataset.wsReceived = '1';
                                                     container.appendChild(document.createTextNode(text));
                                                     
                                                       if (!container.classList.contains('mod-log')) {
@@ -2562,18 +2892,68 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                     }
                                     
                                     outputContainer.innerText = '';
+                                    outputContainer.style.display = 'block';
                                     window.taskOutputContainers = window.taskOutputContainers || {};
                                     window.taskOutputContainers[taskId] = outputContainer;
 
+                                    // Fallback: poll the buffered output in case any live WS events were missed
+                                    // (e.g. a fast script that finishes before the socket is ready).
+                                    (function pollTaskOutput(id, box, btn) {
+                                        let stopped = false;
+                                        const poll = async () => {
+                                            if (stopped) return;
+                                            try {
+                                                const r = await fetch(window.location.origin + '/api/tasks/' + id + '/output');
+                                                if (r.ok) {
+                                                    const d = await r.json();
+                                                    // Only fill from polling if the live socket hasn't been feeding this box,
+                                                    // to avoid duplicating output.
+                                                    if (!box.dataset.wsReceived && typeof d.output === 'string' && d.output.length > box.innerText.length) {
+                                                        box.innerText = d.output;
+                                                        box.scrollTop = box.scrollHeight;
+                                                    }
+                                                    if (d.status && d.status !== 'running') {
+                                                        stopped = true;
+                                                        if (btn && btn.dataset.runningTaskId === id) {
+                                                            btn.innerHTML = 'Run';
+                                                            btn.style.color = '#60a5fa';
+                                                            btn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
+                                                            delete btn.dataset.runningTaskId;
+                                                        }
+                                                        return;
+                                                    }
+                                                } else if (r.status === 404) {
+                                                    // task expired/cleaned up
+                                                    stopped = true;
+                                                    return;
+                                                }
+                                            } catch (_) { /* ignore, keep polling */ }
+                                            setTimeout(poll, 500);
+                                        };
+                                        setTimeout(poll, 400);
+                                    })(taskId, outputContainer, previewBtn);
+
                                 } else {
-                                    previewBtn.innerHTML = 'Failed';
-                                    previewBtn.style.color = '#f87171';
-                                    setTimeout(() => {
-                                        previewBtn.innerHTML = 'Run';
-                                        previewBtn.style.color = '#60a5fa';
-                                        previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
-                                        delete previewBtn.dataset.runningTaskId;
-                                    }, 2000);
+                                    let errData = {};
+                                    try { errData = await res.json(); } catch (_) {}
+                                    const errBox = (() => {
+                                        let box = codePre.nextElementSibling;
+                                        if (!box || !box.classList.contains('task-output-box')) {
+                                            box = document.createElement('div');
+                                            box.className = 'task-output-box';
+                                            box.style.cssText = 'background:rgba(0,0,0,0.4);border-top:1px solid rgba(255,255,255,0.1);color:#f87171;font-family:monospace;font-size:11px;padding:8px 12px;white-space:pre-wrap;word-break:break-word;';
+                                            codePre.parentNode.insertBefore(box, codePre.nextSibling);
+                                        }
+                                        return box;
+                                    })();
+                                    errBox.style.display = 'block';
+                                    errBox.style.color = '#f87171';
+                                    errBox.innerText = (errData.error || 'Failed to run script')
+                                        + (errData.hint ? '\n' + errData.hint : '');
+                                    previewBtn.innerHTML = 'Run';
+                                    previewBtn.style.color = '#60a5fa';
+                                    previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
+                                    delete previewBtn.dataset.runningTaskId;
                                 }
                             } catch (err) {
                                 previewBtn.innerHTML = 'Failed';
@@ -3013,10 +3393,12 @@ exec(code)
         };
 
         const askClaude = async (question, attachments = []) => {
-            if (aiProvider !== 'local') {
-                mockApiUsage += 1;
-                localStorage.setItem('deus_api_usage', mockApiUsage.toString());
-                if (aiTreeMenu.innerHTML !== '') renderTreeMenu();
+            if (aiProvider !== 'local' && providerUsage) {
+                // Soft bump request count in UI until the real server summary returns.
+                try {
+                    providerUsage.usage = providerUsage.usage || {};
+                    providerUsage.usage.requests = (providerUsage.usage.requests || 0);
+                } catch (_) {}
             }
             const responseModel = aiModel;
             const responseProvider = aiProvider;
@@ -3092,6 +3474,12 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             const AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
 
             let fullPromptText = question;
+            // After a soft clear the visible history is empty, but we still know the project context.
+            if (workingMemory && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
+                fullPromptText =
+                    `[Working memory from earlier in this session — keep using it]\n${workingMemory.slice(-4000)}\n[/Working memory]\n\n` +
+                    fullPromptText;
+            }
             if (attachments && attachments.length > 0) {
                 let fileContext = "\n\n=== ATTACHED FILES ===";
                 attachments.forEach(file => {
@@ -3230,75 +3618,69 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     answer = data.candidates?.[0]?.content?.parts?.[0]?.text || "No response.";
                 } else if (aiProvider === 'cursor') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Cursor API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
-                    
-                    let images = [];
-                    attachments.forEach(file => {
-                        if (file.isImage) {
-                            images.push({
-                                data: file.content.split(',')[1],
-                                mimeType: file.content.split(';')[0].split(':')[1]
-                            });
-                        }
+
+                    // Stop the generic Thinking timer so we can show real Cursor status.
+                    if (chatThinkingInterval) { clearInterval(chatThinkingInterval); chatThinkingInterval = null; }
+                    const cursorStartTime = Date.now();
+                    const setCursorStatus = (label) => {
+                        const secs = Math.floor((Date.now() - cursorStartTime) / 1000);
+                        chatResponse.innerText = `Cursor · ${label} · ${secs}s`;
+                    };
+                    setCursorStatus('connecting');
+
+                    let cleanApiKey = userApiKey.replace(/[^\x20-\x7E]/g, '').trim();
+                    // Use the Cursor SDK via our backend (local agent). Cloud Agents REST is for
+                    // repo/VM jobs and is too slow / wrong for plain chat.
+                    const response = await fetch('/api/cursor/chat', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${cleanApiKey}`
+                        },
+                        signal: activeChatController.signal,
+                        body: JSON.stringify({
+                            prompt: fullPromptText,
+                            model: aiModel,
+                            agentId: currentCursorAgentId || undefined,
+                            workingMemory: workingMemory || undefined
+                        })
                     });
-
-                    let cleanApiKey = userApiKey.replace(/[^\x20-\x7E]/g, '');
-                    let runId;
-                    if (!currentCursorAgentId) {
-                        const response = await fetch("/api/cursor/agents", {
-                            method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${cleanApiKey}` },
+                    setCursorStatus('waiting for reply');
+                    let data = await response.json().catch(() => ({}));
+                    // One automatic retry if the old agent evaporated after a server restart.
+                    if (!response.ok && /not found/i.test(String(data.error || data.message || ''))) {
+                        currentCursorAgentId = null;
+                        setCursorStatus('reconnecting agent');
+                        const retryRes = await fetch('/api/cursor/chat', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${cleanApiKey}`
+                            },
                             signal: activeChatController.signal,
                             body: JSON.stringify({
-                                prompt: { text: fullPromptText, images: images.length > 0 ? images : undefined },
-                                model: { id: aiModel }
+                                prompt: fullPromptText,
+                                model: aiModel,
+                                workingMemory: workingMemory || undefined
                             })
                         });
-                        const data = await response.json();
-                        if (!response.ok) {
-                            let errMsg = data.message || data.error || data;
+                        data = await retryRes.json().catch(() => ({}));
+                        if (!retryRes.ok) {
+                            let errMsg = data.message || data.error || data.detail || data;
+                            if (data.hint) errMsg = `${typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg}\n\n${data.hint}`;
                             throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
                         }
-                        currentCursorAgentId = data.agent.id;
-                        runId = data.run.id;
-                    } else {
-                        const response = await fetch(`/api/cursor/agents/${currentCursorAgentId}/runs`, {
-                            method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${cleanApiKey}` },
-                            signal: activeChatController.signal,
-                            body: JSON.stringify({
-                                prompt: { text: fullPromptText, images: images.length > 0 ? images : undefined }
-                            })
-                        });
-                        const data = await response.json();
-                        if (!response.ok) {
-                            let errMsg = data.message || data.error || data;
-                            throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
-                        }
-                        runId = data.run.id;
+                    } else if (!response.ok) {
+                        let errMsg = data.message || data.error || data.detail || data;
+                        if (data.hint) errMsg = `${typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg}\n\n${data.hint}`;
+                        throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
                     }
-
-                    // Poll for completion
-                    chatResponse.innerText = "Waiting for Cursor Cloud Agent...";
-                    let status = "CREATING";
-                    let finalResult = null;
-                    while (status !== "FINISHED" && status !== "ERROR" && status !== "CANCELLED" && status !== "EXPIRED") {
-                        if (activeChatController.signal.aborted) break;
-                        await new Promise(r => setTimeout(r, 2000));
-                        const pollRes = await fetch(`/api/cursor/agents/${currentCursorAgentId}/runs/${runId}`, {
-                            method: "GET", headers: { "Authorization": `Bearer ${cleanApiKey}` },
-                            signal: activeChatController.signal
-                        });
-                        const pollData = await pollRes.json();
-                        if (!pollRes.ok) {
-                            let errMsg = pollData.message || pollData.error || pollData;
-                            throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
-                        }
-                        status = pollData.status;
-                        if (status === "FINISHED") {
-                            finalResult = pollData.result;
-                        } else if (status === "ERROR" || status === "CANCELLED" || status === "EXPIRED") {
-                            throw new Error(`Cursor run ended with status: ${status}`);
-                        }
+                    if (data.agentId) currentCursorAgentId = data.agentId;
+                    if (data.usage) {
+                        applyUsageToUi(data.usage);
+                        if (aiTreeMenu.innerHTML !== '') renderTreeMenu();
                     }
-                    answer = finalResult || "No response.";
+                    answer = data.text || data.result || 'No response from Cursor.';
                 } else if (aiProvider === 'openai') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide an OpenAI API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
@@ -3518,7 +3900,30 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 if (err.name === 'AbortError') {
                     chatResponse.innerText = "Response stopped.";
                 } else {
-                    console.error("API error:", err); chatResponse.innerText = "Error communicating with AI."; setMode(userSelectedMode, userSelectedBtn);
+                    console.error("API error:", err);
+                    const raw = (err && err.message) ? String(err.message) : 'Unknown error';
+                    const low = raw.toLowerCase();
+                    let friendly;
+                    if (low.includes('invalid user api key') || low.includes('unauthorized') || low.includes('401') || low.includes('invalid api key') || low.includes('authentication')) {
+                        friendly = (aiProvider === 'cursor')
+                            ? "Cursor rejected the key: \"Invalid User API Key\".\n\nA Cursor Pro subscription is NOT an API key. Create a real API key at cursor.com/dashboard → Integrations → API Keys (it starts with \"key_\"), then paste that here."
+                            : "The API key was rejected. Double-check it's correct, active, and for the right provider.";
+                    } else if (/agent .+ not found|not found/i.test(low) && aiProvider === 'cursor') {
+                        currentCursorAgentId = null;
+                        friendly = "The previous Cursor agent expired (usually after a server restart). Send your message again — a fresh agent will start automatically and keep your working memory.";
+                    } else if (low.includes('model') && (low.includes('not found') || low.includes('invalid') || low.includes('unavailable') || low.includes('unsupported') || low.includes('does not exist'))) {
+                        friendly = "The selected model isn't available for this API key. Open the model list and pick one of the auto-detected models.";
+                    } else if (low.includes('repo') || low.includes('repository') || low.includes('source')) {
+                        friendly = "Cursor Cloud Agents may require a repository for this account. For plain chat, use OpenAI / Gemini / Anthropic or a local model instead.";
+                    } else if (low.includes('quota') || low.includes('rate limit') || low.includes('429') || low.includes('insufficient')) {
+                        friendly = "Rate limit or quota reached. Wait a moment or check your plan usage.";
+                    } else if (low.includes('timed out') || low.includes('timeout')) {
+                        friendly = raw;
+                    } else {
+                        friendly = `Error communicating with AI:\n${raw}`;
+                    }
+                    chatResponse.innerText = friendly;
+                    setMode(userSelectedMode, userSelectedBtn);
                     showAlert("CONNECTION ERROR");
                 }
             } finally {
@@ -4173,11 +4578,115 @@ const loadStickyNotesFromStorage = () => {
             });
         };
 
+        let stickyLayout = localStorage.getItem('deus_sticky_layout') || 'docked';
+        let draggedNoteId = null;
+
+        const setStickyLayout = (mode) => {
+            stickyLayout = mode;
+            localStorage.setItem('deus_sticky_layout', mode);
+            renderStickyNotes();
+        };
+
+        // Compute where a dragged note should be inserted based on the pointer Y position.
+        const getNoteDragAfter = (container, y) => {
+            const items = [...container.querySelectorAll('.sticky-note:not(.dragging)')];
+            return items.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset, element: child };
+                }
+                return closest;
+            }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+        };
+
+        // Persist the current DOM order of docked notes back into the stickyNotes array.
+        const persistNoteOrderFromDom = (container) => {
+            const orderedIds = [...container.querySelectorAll('.sticky-note')].map(el => el.id.replace('note-', ''));
+            stickyNotes.sort((a, b) => {
+                const ia = orderedIds.indexOf(String(a.id));
+                const ib = orderedIds.indexOf(String(b.id));
+                if (ia === -1 || ib === -1) return 0;
+                return ia - ib;
+            });
+            saveStickyNotesToStorage();
+        };
+
         const renderStickyNotes = () => {
             const container = document.getElementById('stickyNotesContainer');
             if (!container) return;
             container.innerHTML = '';
-            
+
+            const docked = stickyLayout === 'docked';
+            container.classList.toggle('docked', docked);
+
+            // The container has inline layout styles; clear them when docked so the
+            // .docked CSS rules apply, and restore the full-screen overlay when free.
+            if (docked) {
+                container.style.left = '';
+                container.style.top = '';
+                container.style.width = '';
+                container.style.height = '';
+                container.style.pointerEvents = '';
+            } else {
+                container.style.left = '0';
+                container.style.top = '0';
+                container.style.width = '100%';
+                container.style.height = '100%';
+                container.style.pointerEvents = 'none';
+            }
+
+            // Floating "dock" button shown only in free mode so the user can re-dock.
+            let floatBtn = document.getElementById('stickyLayoutFloatBtn');
+            if (!floatBtn) {
+                floatBtn = document.createElement('button');
+                floatBtn.id = 'stickyLayoutFloatBtn';
+                floatBtn.innerHTML = '&#9776; History';
+                floatBtn.title = 'Dock chat history to the side';
+                floatBtn.addEventListener('click', () => setStickyLayout('docked'));
+                document.body.appendChild(floatBtn);
+            }
+            const hasActiveNotes = stickyNotes.some(n => !n.isArchived);
+            floatBtn.style.display = (!docked && hasActiveNotes && !isIntroMode) ? 'inline-flex' : 'none';
+
+            if (docked) {
+                const panelHeader = document.createElement('div');
+                panelHeader.className = 'sticky-panel-header';
+                const panelTitle = document.createElement('span');
+                panelTitle.className = 'sticky-panel-title';
+                panelTitle.innerText = 'History';
+                const panelToggle = document.createElement('button');
+                panelToggle.className = 'sticky-panel-toggle';
+                panelToggle.innerText = 'Free layout';
+                panelToggle.title = 'Let notes float freely on the canvas';
+                panelToggle.addEventListener('click', () => setStickyLayout('free'));
+                panelHeader.appendChild(panelTitle);
+                panelHeader.appendChild(panelToggle);
+                container.appendChild(panelHeader);
+
+                // Reorder-by-drag handlers on the panel itself.
+                container.ondragover = (e) => {
+                    if (!draggedNoteId) return;
+                    e.preventDefault();
+                    const dragging = container.querySelector('.sticky-note.dragging');
+                    if (!dragging) return;
+                    const after = getNoteDragAfter(container, e.clientY);
+                    if (after == null) {
+                        container.appendChild(dragging);
+                    } else {
+                        container.insertBefore(dragging, after);
+                    }
+                };
+                container.ondrop = (e) => {
+                    if (!draggedNoteId) return;
+                    e.preventDefault();
+                    persistNoteOrderFromDom(container);
+                };
+            } else {
+                container.ondragover = null;
+                container.ondrop = null;
+            }
+
             stickyNotes.forEach(note => {
                 if (note.isArchived) return; // Don't render archived notes here
                 
@@ -4186,8 +4695,26 @@ const loadStickyNotesFromStorage = () => {
                 if (note.isMinimized) noteEl.classList.add('minimized');
                 
                 noteEl.id = `note-${note.id}`;
-                noteEl.style.left = `${note.x || (Math.random() * 50 + 15)}%`;
-                noteEl.style.top = `${note.y || (Math.random() * 50 + 15)}%`;
+                if (docked) {
+                    noteEl.setAttribute('draggable', 'true');
+                    noteEl.addEventListener('dragstart', (e) => {
+                        // Don't start a reorder drag from interactive controls.
+                        if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn')) {
+                            e.preventDefault();
+                            return;
+                        }
+                        draggedNoteId = String(note.id);
+                        noteEl.classList.add('dragging');
+                        try { e.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+                    });
+                    noteEl.addEventListener('dragend', () => {
+                        noteEl.classList.remove('dragging');
+                        draggedNoteId = null;
+                    });
+                } else {
+                    noteEl.style.left = `${note.x || (Math.random() * 50 + 15)}%`;
+                    noteEl.style.top = `${note.y || (Math.random() * 50 + 15)}%`;
+                }
                 
                 const themeName = (note.color && NOTE_THEMES[note.color]) ? note.color : 'yellow';
                 const theme = NOTE_THEMES[themeName];
@@ -4409,11 +4936,13 @@ const loadStickyNotesFromStorage = () => {
                 }
                 
                 container.appendChild(noteEl);
-                makeDraggable(noteEl, (pctX, pctY) => {
-                    note.x = pctX;
-                    note.y = pctY;
-                    saveStickyNotesToStorage();
-                });
+                if (!docked) {
+                    makeDraggable(noteEl, (pctX, pctY) => {
+                        note.x = pctX;
+                        note.y = pctY;
+                        saveStickyNotesToStorage();
+                    });
+                }
             });
         };
 
@@ -4451,16 +4980,23 @@ const loadStickyNotesFromStorage = () => {
             const container = document.getElementById('stickyNotesContainer');
             const archiveBox = document.getElementById('archiveBox');
             const archivePanel = document.getElementById('archivePanel');
+            const floatBtn = document.getElementById('stickyLayoutFloatBtn');
+            // History should appear only inside the chat window, not on the intro landing.
+            const showHistory = !isIntroMode;
             if (container) {
-                container.style.display = isIntroMode ? 'block' : 'none';
+                container.style.display = showHistory ? '' : 'none';
+            }
+            if (floatBtn && !showHistory) {
+                floatBtn.style.display = 'none';
             }
             if (archiveBox) {
-                archiveBox.style.display = isIntroMode ? 'flex' : 'none';
+                archiveBox.style.display = showHistory ? 'flex' : 'none';
             }
-            if (archivePanel) {
-                if (!isIntroMode) {
-                    archivePanel.style.display = 'none';
-                }
+            if (archivePanel && !showHistory) {
+                archivePanel.style.display = 'none';
+            }
+            if (showHistory && typeof renderStickyNotes === 'function') {
+                renderStickyNotes();
             }
         }
 
@@ -4616,6 +5152,11 @@ const loadStickyNotesFromStorage = () => {
 
             if (typeof renderStickyNotes === 'function') renderStickyNotes();
         };
+
+        const clearChatBtn = document.getElementById('clearChatBtn');
+        if (clearChatBtn) {
+            clearChatBtn.addEventListener('click', () => softClearChat());
+        }
 
         if (saveAndNewChatBtn) {
             saveAndNewChatBtn.addEventListener('click', () => {

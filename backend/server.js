@@ -65,19 +65,53 @@ const setupWatcher = (root) => {
 setupWatcher(app.locals.workspaceRoot);
 
 // --- API Routes ---
+const {
+    getChatIdFromReq,
+    getWorkspaceRoot,
+    setExternalWorkspacePath,
+    clearExternalWorkspacePath,
+    readWorkspaceMeta
+} = require('./utils');
+
 app.post('/api/workspace', (req, res) => {
-    const { path: newPath } = req.body;
-    if (newPath) {
-        app.locals.workspaceRoot = newPath;
-        setupWatcher(newPath);
-        res.json({ success: true, workspaceRoot: newPath });
-    } else {
-        res.status(400).json({ error: 'Path required' });
+    const { path: newPath, reset } = req.body || {};
+    const chatId = getChatIdFromReq(req);
+
+    if (reset) {
+        const sandboxRoot = clearExternalWorkspacePath(chatId);
+        app.locals.workspaceRoot = sandboxRoot;
+        setupWatcher(sandboxRoot);
+        return res.json({ success: true, workspaceRoot: sandboxRoot, chatId, mode: 'sandbox' });
     }
+
+    if (!newPath) {
+        return res.status(400).json({ error: 'Path required' });
+    }
+
+    const result = setExternalWorkspacePath(chatId, newPath);
+    if (!result.ok) {
+        return res.status(400).json({ error: result.error });
+    }
+
+    app.locals.workspaceRoot = result.path;
+    setupWatcher(result.path);
+    res.json({
+        success: true,
+        workspaceRoot: result.path,
+        chatId: result.chatId,
+        mode: 'external'
+    });
 });
 
 app.get('/api/workspace', (req, res) => {
-    res.json({ workspaceRoot: app.locals.workspaceRoot });
+    const chatId = getChatIdFromReq(req);
+    const root = getWorkspaceRoot(req);
+    const meta = readWorkspaceMeta(chatId);
+    res.json({
+        workspaceRoot: root,
+        chatId,
+        mode: meta?.externalWorkspacePath ? 'external' : 'sandbox'
+    });
 });
 
 app.get('/api/providers/:provider/models', async (req, res) => {
@@ -126,6 +160,27 @@ app.get('/api/providers/:provider/models', async (req, res) => {
             if (!response.ok) return res.status(response.status).json(data);
             const models = data.models.map(m => m.name.replace('models/', '')).filter(id => id.includes('gemini'));
             return res.json({ models });
+
+        } else if (provider === 'cursor') {
+            // Cursor docs: prefer Basic auth (-u KEY:), fall back to Bearer.
+            const cleanKey = String(apiKey).replace(/[^\x20-\x7E]/g, '').trim();
+            const basic = Buffer.from(`${cleanKey}:`).toString('base64');
+            let response = await fetchFn('https://api.cursor.com/v1/models', {
+                headers: { 'Authorization': `Basic ${basic}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                response = await fetchFn('https://api.cursor.com/v1/models', {
+                    headers: { 'Authorization': `Bearer ${cleanKey}` }
+                });
+            }
+            const data = await response.json();
+            if (!response.ok) return res.status(response.status).json(data);
+            // Response shape: { items: [{ id, displayName, ... }] } (also tolerate models/data).
+            const rawList = data.items || data.models || data.data || [];
+            const models = rawList
+                .map(m => (typeof m === 'string' ? m : (m.id || m.name)))
+                .filter(Boolean);
+            return res.json({ models });
         }
         
         return res.status(400).json({ error: 'Dynamic models not supported for ' + provider });
@@ -147,6 +202,7 @@ app.use('/api/config', configRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/bounty', require('./api/bounty'));
 app.use('/api/cursor', require('./api/cursor'));
+app.use('/api/providers', require('./api/provider-status'));
 terminalRoutes(app);
 
 const tasksApi = require('./api/tasks');

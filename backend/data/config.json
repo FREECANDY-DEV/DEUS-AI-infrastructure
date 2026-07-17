@@ -1,12 +1,14 @@
 {
   "ollamaUrl": "http://localhost:11434",
-  "defaultModel": "gemini-2.5-flash",
-  "provider": "gemini",
+  "defaultModel": "llama3",
+  "provider": "ollama",
   "apiKeys": {
     "openai": "",
     "anthropic": "",
-    "gemini": "AQ.Ab8RN6JAQhRqZy0kVO5Qu18qb61IPESqRbOaFUzQn6j8XbOPIA",
-    "deepseek": ""
+    "gemini": "",
+    "deepseek": "",
+    "groq": "",
+    "cursor": ""
   },
   "roles": [
     {

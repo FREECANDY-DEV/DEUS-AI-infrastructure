@@ -1,19 +1,123 @@
 const path = require('path');
 const fs = require('fs');
 
-const getWorkspaceRoot = (req) => {
+const projectsDir = path.resolve(__dirname, '../data/projects');
+
+const getChatIdFromReq = (req) => {
     let wsName = (req.query && req.query.workspaceName) || (req.body && req.body.workspaceName);
     let chatId = wsName || req.headers['x-chat-id'] || (req.query && req.query.chatId) || (req.body && req.body.chatId) || 'default';
     if (typeof chatId !== 'string') chatId = 'default';
     chatId = chatId.trim();
     chatId = path.basename(chatId);
     if (!chatId || chatId === '.' || chatId === '..') chatId = 'default';
+    return chatId;
+};
 
-    const root = path.resolve(__dirname, '../data/projects', chatId, 'code');
+const getSandboxRoot = (chatId) => {
+    const root = path.resolve(projectsDir, chatId, 'code');
     if (!fs.existsSync(root)) {
         fs.mkdirSync(root, { recursive: true });
     }
     return root;
+};
+
+const getWorkspaceMetaPath = (chatId) => path.join(projectsDir, chatId, 'workspace.json');
+
+const readWorkspaceMeta = (chatId) => {
+    try {
+        const metaPath = getWorkspaceMetaPath(chatId);
+        if (!fs.existsSync(metaPath)) return null;
+        return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    } catch (_) {
+        return null;
+    }
+};
+
+const isInsideWorkspace = (target, root) => {
+    const resolvedTarget = path.resolve(target);
+    const resolvedRoot = path.resolve(root);
+    if (resolvedTarget === resolvedRoot) return true;
+    const rel = path.relative(resolvedRoot, resolvedTarget);
+    return !rel.startsWith('..') && !path.isAbsolute(rel);
+};
+
+const validateExternalWorkspacePath = (rawPath) => {
+    if (!rawPath || typeof rawPath !== 'string') {
+        return { ok: false, error: 'Path required' };
+    }
+    const resolved = path.resolve(rawPath.trim());
+    if (!path.isAbsolute(resolved)) {
+        return { ok: false, error: 'Workspace path must be absolute' };
+    }
+    if (!fs.existsSync(resolved)) {
+        return { ok: false, error: 'Path does not exist' };
+    }
+    let stat;
+    try {
+        stat = fs.statSync(resolved);
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
+    if (!stat.isDirectory()) {
+        return { ok: false, error: 'Path must be a directory' };
+    }
+    return { ok: true, path: resolved };
+};
+
+const setExternalWorkspacePath = (chatId, rawPath) => {
+    const id = path.basename(String(chatId || 'default'));
+    const validation = validateExternalWorkspacePath(rawPath);
+    if (!validation.ok) return validation;
+
+    const chatDir = path.join(projectsDir, id);
+    fs.mkdirSync(chatDir, { recursive: true });
+    fs.mkdirSync(path.join(chatDir, 'code'), { recursive: true });
+
+    const meta = {
+        externalWorkspacePath: validation.path,
+        updatedAt: new Date().toISOString()
+    };
+    fs.writeFileSync(getWorkspaceMetaPath(id), JSON.stringify(meta, null, 2), 'utf8');
+    return { ok: true, path: validation.path, chatId: id };
+};
+
+const clearExternalWorkspacePath = (chatId) => {
+    const id = path.basename(String(chatId || 'default'));
+    const metaPath = getWorkspaceMetaPath(id);
+    if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath);
+    return getSandboxRoot(id);
+};
+
+const getWorkspaceRoot = (req) => {
+    const chatId = getChatIdFromReq(req);
+    const meta = readWorkspaceMeta(chatId);
+    if (meta && meta.externalWorkspacePath) {
+        const validation = validateExternalWorkspacePath(meta.externalWorkspacePath);
+        if (validation.ok) return validation.path;
+    }
+    return getSandboxRoot(chatId);
+};
+
+const resolveInWorkspace = (req, reqPath, { permissions = 'workspace' } = {}) => {
+    const root = getWorkspaceRoot(req);
+    const raw = (reqPath === undefined || reqPath === null || reqPath === '') ? '.' : String(reqPath);
+    let targetPath;
+    if (path.isAbsolute(raw)) {
+        targetPath = path.resolve(raw);
+    } else {
+        const cleaned = raw.replace(/^[/\\]+/, '');
+        targetPath = path.resolve(root, cleaned);
+    }
+
+    if (permissions !== 'system' && !isInsideWorkspace(targetPath, root)) {
+        return {
+            ok: false,
+            error: 'Path outside workspace. Open a project folder or enable System access.',
+            root,
+            targetPath
+        };
+    }
+    return { ok: true, root, targetPath };
 };
 
 const extractBalancedJson = (text, startIdx) => {
@@ -124,4 +228,16 @@ const tryParseToolJson = (jsonStr) => {
     return null;
 };
 
-module.exports = { getWorkspaceRoot, extractBalancedJson, tryParseToolJson };
+module.exports = {
+    getChatIdFromReq,
+    getSandboxRoot,
+    getWorkspaceRoot,
+    setExternalWorkspacePath,
+    clearExternalWorkspacePath,
+    validateExternalWorkspacePath,
+    isInsideWorkspace,
+    resolveInWorkspace,
+    readWorkspaceMeta,
+    extractBalancedJson,
+    tryParseToolJson
+};

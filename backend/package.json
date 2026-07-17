@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "node server.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -12,6 +13,7 @@
   "type": "commonjs",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",
+    "@cursor/sdk": "^1.0.23",
     "@google/genai": "^2.10.0",
     "chokidar": "^5.0.0",
     "cors": "^2.8.6",
@@ -25,5 +27,8 @@
     "simple-git": "^3.36.0",
     "systeminformation": "^5.31.13",
     "xterm-addon-fit": "^0.8.0"
+  },
+  "allowScripts": {
+    "node-pty@1.1.0": true
   }
 }

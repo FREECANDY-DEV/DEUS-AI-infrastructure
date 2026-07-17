@@ -10,17 +10,19 @@ const defaultRoles = [
 
 const providerInfo = {
     ollama: { label: 'Ollama (Local)', icon: '🖥️', desc: 'Run models locally on your machine via Ollama', models: [] },
+    cursor: { label: 'Cursor', icon: '⚡', desc: 'Cursor models via your User API Key (composer, etc.)', models: ['composer-2.5', 'composer-2', 'claude-4.5-sonnet-thinking', 'gpt-5.2'] },
     openai: { label: 'OpenAI', icon: '🤖', desc: 'GPT-4o, GPT-4 Turbo, o1, and more', models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo', 'o1-preview', 'o1-mini'] },
     anthropic: { label: 'Claude (Anthropic)', icon: '🧠', desc: 'Claude 3.5 Sonnet, Opus, Haiku', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-20240620', 'claude-3-opus-20240229', 'claude-3-haiku-20240307'] },
     gemini: { label: 'Google Gemini', icon: '✨', desc: 'Gemini 1.5 Pro, Flash, and more', models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash'] },
-    deepseek: { label: 'DeepSeek', icon: '🔍', desc: 'DeepSeek Coder, DeepSeek Chat', models: ['deepseek-coder', 'deepseek-chat', 'deepseek-reasoner'] }
+    deepseek: { label: 'DeepSeek', icon: '🔍', desc: 'DeepSeek Coder, DeepSeek Chat', models: ['deepseek-coder', 'deepseek-chat', 'deepseek-reasoner'] },
+    groq: { label: 'Groq', icon: '🚀', desc: 'Fast inference via Groq', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] }
 };
 
 const SettingsModal = ({ onClose, onSave, initialSection }) => {
     const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
     const [defaultModel, setDefaultModel] = useState('llama3');
     const [provider, setProvider] = useState('ollama');
-    const [apiKeys, setApiKeys] = useState({ openai: '', anthropic: '', gemini: '', deepseek: '' });
+    const [apiKeys, setApiKeys] = useState({ openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '' });
     const [roles, setRoles] = useState(defaultRoles);
     const [newRoleName, setNewRoleName] = useState('');
     const [newRolePrompt, setNewRolePrompt] = useState('');
@@ -41,11 +43,13 @@ const SettingsModal = ({ onClose, onSave, initialSection }) => {
                 if (safeStorage.getItem('deus_ai_provider')) setProvider(safeStorage.getItem('deus_ai_provider'));
                 else if (data.provider) setProvider(data.provider);
                 
-                const localApiKeys = { ...apiKeys, ...data.apiKeys };
+                const localApiKeys = { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', ...data.apiKeys };
                 if (safeStorage.getItem('deus_api_key_openai')) localApiKeys.openai = safeStorage.getItem('deus_api_key_openai');
                 if (safeStorage.getItem('deus_api_key_anthropic')) localApiKeys.anthropic = safeStorage.getItem('deus_api_key_anthropic');
                 if (safeStorage.getItem('deus_api_key_gemini')) localApiKeys.gemini = safeStorage.getItem('deus_api_key_gemini');
                 if (safeStorage.getItem('deus_api_key_deepseek')) localApiKeys.deepseek = safeStorage.getItem('deus_api_key_deepseek');
+                if (safeStorage.getItem('deus_api_key_cursor')) localApiKeys.cursor = safeStorage.getItem('deus_api_key_cursor');
+                if (safeStorage.getItem('deus_api_key_groq')) localApiKeys.groq = safeStorage.getItem('deus_api_key_groq');
                 setApiKeys(localApiKeys);
 
                 if (data.roles && Array.isArray(data.roles) && data.roles.length > 0) {
@@ -84,6 +88,8 @@ const SettingsModal = ({ onClose, onSave, initialSection }) => {
             if (apiKeys.anthropic) safeStorage.setItem('deus_api_key_anthropic', apiKeys.anthropic);
             if (apiKeys.gemini) safeStorage.setItem('deus_api_key_gemini', apiKeys.gemini);
             if (apiKeys.deepseek) safeStorage.setItem('deus_api_key_deepseek', apiKeys.deepseek);
+            if (apiKeys.cursor) safeStorage.setItem('deus_api_key_cursor', apiKeys.cursor);
+            if (apiKeys.groq) safeStorage.setItem('deus_api_key_groq', apiKeys.groq);
 
             if (onSave) onSave({ ollamaUrl, defaultModel, provider, apiKeys, roles });
             onClose();

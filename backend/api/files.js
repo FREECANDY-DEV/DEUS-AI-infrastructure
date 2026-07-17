@@ -3,16 +3,10 @@ const router = express.Router();
 const fs = require('fs').promises;
 const path = require('path');
 
-const { getWorkspaceRoot } = require('../utils');
+const { getWorkspaceRoot, isInsideWorkspace } = require('../utils');
 
 const MAX_FILE_OPEN_SIZE = 2 * 1024 * 1024; // 2 MB
 const MAX_FILE_PREVIEW_SIZE = 256 * 1024; // 256 KB
-
-const isInsideWorkspace = (target, root) => {
-    if (target === root) return true;
-    const rel = path.relative(root, target);
-    return !rel.startsWith('..') && !path.isAbsolute(rel);
-};
 
 const safePath = (req, res, next) => {
     let reqPath = (req.query && req.query.path) || (req.body && req.body.path);

@@ -1,6 +1,147 @@
+const path = require('path');
 const { OpenAI } = require('openai');
 const Anthropic = require('@anthropic-ai/sdk');
 const { GoogleGenAI } = require('@google/genai');
+
+// Durable Cursor SDK agents for Pro IDE multi-turn chats (keyed by chatId).
+const cursorAgents = new Map();
+
+const loadCursorSdk = async () => import('@cursor/sdk');
+
+const flattenMessagesForCursor = (systemPrompt, messages) => {
+    const parts = [];
+    if (systemPrompt) parts.push(`System:\n${systemPrompt}`);
+    for (const m of messages || []) {
+        if (!m) continue;
+        if (m.role === 'system') {
+            parts.push(`System:\n${m.content || ''}`);
+            continue;
+        }
+        if (m.role === 'tool') {
+            parts.push(`Tool result (${m.name || m.tool_call_id || 'tool'}):\n${m.content || ''}`);
+            continue;
+        }
+        if (m.role === 'assistant') {
+            let block = `Assistant:\n${m.content || ''}`;
+            if (m.tool_calls?.length) {
+                block += `\n[tool_calls: ${JSON.stringify(m.tool_calls)}]`;
+            }
+            parts.push(block);
+            continue;
+        }
+        parts.push(`User:\n${m.content || ''}`);
+    }
+    parts.push('Assistant:');
+    return parts.join('\n\n');
+};
+
+const extractCursorText = (result) => {
+    if (!result) return '';
+    if (typeof result.result === 'string' && result.result.trim()) return result.result.trim();
+    if (typeof result.text === 'string' && result.text.trim()) return result.text.trim();
+    return '';
+};
+
+/**
+ * Cursor adapter for Pro IDE: uses the same @cursor/sdk local runtime as the landing chat.
+ * Cursor agents already have their own file/terminal tools against `cwd`, so we do not
+ * map DEUS tool_calls here — the agent acts directly in the workspace.
+ */
+const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChunk, context = {}) => {
+    if (!apiKey) throw new Error('Cursor API key required. Open Settings and paste your crsr_ / key_ API key.');
+
+    const { Agent } = await loadCursorSdk();
+    const cwd = context.cwd || path.resolve(__dirname, '../../data/projects/default/code');
+    const chatKey = context.chatId || 'default';
+    const modelId = (!model || model === 'default') ? 'composer-2.5' : String(model);
+    const prompt = flattenMessagesForCursor(systemPrompt, messages);
+
+    const isMissing = (err) => /not found|AgentNotFound|unknown agent/i.test(err?.message || String(err || ''));
+
+    let entry = cursorAgents.get(chatKey);
+    let agent = entry?.agent || null;
+
+    const createAgent = async () => {
+        const a = await Agent.create({
+            apiKey,
+            model: { id: modelId },
+            local: { cwd },
+            name: `DEUS Pro ${chatKey}`.slice(0, 100)
+        });
+        cursorAgents.set(chatKey, { agent: a, agentId: a.agentId || a.id });
+        return a;
+    };
+
+    if (!agent && entry?.agentId) {
+        try {
+            agent = await Agent.resume(entry.agentId, { apiKey });
+            cursorAgents.set(chatKey, { agent, agentId: entry.agentId });
+        } catch (e) {
+            if (!isMissing(e)) throw e;
+            agent = null;
+        }
+    }
+
+    if (!agent && context.agentId) {
+        try {
+            agent = await Agent.resume(context.agentId, { apiKey });
+            cursorAgents.set(chatKey, { agent, agentId: context.agentId });
+        } catch (e) {
+            if (!isMissing(e)) throw e;
+            agent = null;
+        }
+    }
+
+    if (!agent) agent = await createAgent();
+
+    let run;
+    try {
+        run = await agent.send(prompt);
+    } catch (sendErr) {
+        if (!isMissing(sendErr)) throw sendErr;
+        cursorAgents.delete(chatKey);
+        agent = await createAgent();
+        run = await agent.send(prompt);
+    }
+
+    let content = '';
+    if (onChunk && typeof run.stream === 'function') {
+        try {
+            for await (const event of run.stream()) {
+                if (event?.type === 'assistant' && event.message?.content) {
+                    for (const block of event.message.content) {
+                        if (block?.type === 'text' && block.text) {
+                            content += block.text;
+                            onChunk(block.text);
+                        }
+                    }
+                } else if (event?.type === 'text' && event.text) {
+                    content += event.text;
+                    onChunk(event.text);
+                }
+            }
+        } catch (_) {
+            // Fall through to wait() if streaming shape differs.
+        }
+    }
+
+    const result = await run.wait();
+    const finalText = extractCursorText(result) || content || '';
+    if (onChunk && finalText && !content) {
+        // No streamed tokens — emit the full answer once so the UI still updates.
+        onChunk(finalText);
+    }
+
+    if (result?.status === 'error' || result?.status === 'ERROR') {
+        throw new Error(result?.error?.message || finalText || 'Cursor run failed');
+    }
+
+    return {
+        role: 'assistant',
+        content: finalText || 'The Cursor agent finished but returned no text.',
+        cursorAgentId: agent.agentId || agent.id || null
+    };
+};
 
 const openaiAdapter = async (model, apiKey, baseURL, systemPrompt, messages, tools) => {
     const client = new OpenAI({ apiKey, baseURL });
@@ -218,15 +359,20 @@ const geminiAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
     return result;
 };
 
-const callAI = async (provider, model, apiKeys, systemPrompt, messages, tools, onChunk) => {
+const callAI = async (provider, model, apiKeys, systemPrompt, messages, tools, onChunk, context = {}) => {
+    const keys = apiKeys || {};
     if (provider === 'openai') {
-        return await openaiAdapter(model, apiKeys.openai, undefined, systemPrompt, messages, tools, onChunk);
+        return await openaiAdapter(model, keys.openai, undefined, systemPrompt, messages, tools, onChunk);
     } else if (provider === 'deepseek') {
-        return await openaiAdapter(model, apiKeys.deepseek, 'https://api.deepseek.com/v1', systemPrompt, messages, tools, onChunk);
+        return await openaiAdapter(model, keys.deepseek, 'https://api.deepseek.com/v1', systemPrompt, messages, tools, onChunk);
     } else if (provider === 'anthropic') {
-        return await anthropicAdapter(model, apiKeys.anthropic, systemPrompt, messages, tools, onChunk);
+        return await anthropicAdapter(model, keys.anthropic, systemPrompt, messages, tools, onChunk);
     } else if (provider === 'gemini') {
-        return await geminiAdapter(model, apiKeys.gemini, systemPrompt, messages, tools, onChunk);
+        return await geminiAdapter(model, keys.gemini, systemPrompt, messages, tools, onChunk);
+    } else if (provider === 'cursor') {
+        return await cursorAdapter(model, keys.cursor, systemPrompt, messages, tools, onChunk, context);
+    } else if (provider === 'groq') {
+        return await openaiAdapter(model, keys.groq, 'https://api.groq.com/openai/v1', systemPrompt, messages, tools, onChunk);
     } else {
         throw new Error("Unsupported provider: " + provider);
     }
