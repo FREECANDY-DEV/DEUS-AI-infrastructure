@@ -59,4 +59,7 @@ readme = replaceBlock(readme, galleryStart, galleryEnd, fragments.gallery.trim()
 readme = replaceBlock(readme, footerStart, footerEnd, fragments.footer);
 
 fs.writeFileSync(path.join(root, 'README.md'), readme, 'utf8');
+try {
+    fs.unlinkSync(path.join(root, 'readme-ascii-fragments.json'));
+} catch (_) {}
 console.log('README ASCII blocks updated from Chat_Fonts.txt');
