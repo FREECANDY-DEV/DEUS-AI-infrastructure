@@ -943,6 +943,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         let stickyLayout = deusStorage.getItem('deus_sticky_layout') || 'docked';
         let draggedNoteId = null;
         let deusStickyUiReady = false;
+        // Notes/history are hidden on the main screen and only revealed when the
+        // user opens the history window via the History toggle button.
+        let deusHistoryOpen = deusStorage.getItem('deus_history_open') === '1';
         
         let userSelectedMode = deusStorage.getItem('deus_eye_mode') || "disconnected";
         if (userSelectedMode === "thinking") userSelectedMode = "normal";
@@ -4871,7 +4874,7 @@ const loadStickyNotesFromStorage = () => {
             }
             const hasActiveNotes = stickyNotes.some(n => !n.isArchived);
             const isMainView = !document.body.classList.contains('chat-scrolled-down');
-            floatBtn.style.display = (!docked && hasActiveNotes && isMainView) ? 'inline-flex' : 'none';
+            floatBtn.style.display = (!docked && hasActiveNotes && isMainView && deusHistoryOpen) ? 'inline-flex' : 'none';
 
             if (docked) {
                 const panelHeader = document.createElement('div');
@@ -4879,13 +4882,17 @@ const loadStickyNotesFromStorage = () => {
                 const panelTitle = document.createElement('span');
                 panelTitle.className = 'sticky-panel-title';
                 panelTitle.innerText = 'History';
-                const panelToggle = document.createElement('button');
-                panelToggle.className = 'sticky-panel-toggle';
-                panelToggle.innerText = 'Free layout';
-                panelToggle.title = 'Let notes float freely on the canvas';
-                panelToggle.addEventListener('click', () => setStickyLayout('free'));
+                const panelClose = document.createElement('button');
+                panelClose.className = 'sticky-panel-toggle';
+                panelClose.innerText = '✕';
+                panelClose.title = 'Close history';
+                panelClose.addEventListener('click', () => {
+                    deusHistoryOpen = false;
+                    deusStorage.setItem('deus_history_open', '0');
+                    updateStickyNotesVisibility();
+                });
                 panelHeader.appendChild(panelTitle);
-                panelHeader.appendChild(panelToggle);
+                panelHeader.appendChild(panelClose);
                 container.appendChild(panelHeader);
 
                 // Reorder-by-drag handlers on the panel itself.
@@ -5200,13 +5207,45 @@ const loadStickyNotesFromStorage = () => {
             // Chat can be used in windowed mode without automatically scrolling down
         };
 
+        function ensureHistoryToggle() {
+            let btn = document.getElementById('historyToggleBtn');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.id = 'historyToggleBtn';
+                btn.title = 'Toggle history / notes';
+                btn.style.cssText = 'position:fixed;bottom:80px;left:24px;z-index:9901;width:46px;height:46px;'
+                    + 'display:flex;align-items:center;justify-content:center;border-radius:12px;cursor:pointer;'
+                    + 'border:1px solid rgba(255,255,255,0.14);background:rgba(20,20,26,0.92);color:#a1a1aa;'
+                    + 'box-shadow:0 6px 20px rgba(0,0,0,0.4);transition:all 0.2s ease;';
+                btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l4 2"></path></svg>';
+                btn.addEventListener('click', () => {
+                    deusHistoryOpen = !deusHistoryOpen;
+                    deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
+                    updateStickyNotesVisibility();
+                });
+                document.body.appendChild(btn);
+            }
+            return btn;
+        }
+
         function updateStickyNotesVisibility() {
             const container = document.getElementById('stickyNotesContainer');
             const archiveBox = document.getElementById('archiveBox');
             const archivePanel = document.getElementById('archivePanel');
             const floatBtn = document.getElementById('stickyLayoutFloatBtn');
+            const toggleBtn = ensureHistoryToggle();
             const isMainView = !document.body.classList.contains('chat-scrolled-down');
-            const showHistory = isMainView;
+            // Notes only appear when the history window is explicitly opened.
+            const showHistory = deusHistoryOpen;
+
+            // The toggle is always available so history can be opened/closed anytime.
+            if (toggleBtn) {
+                toggleBtn.style.display = 'flex';
+                toggleBtn.style.color = deusHistoryOpen ? '#60a5fa' : '#a1a1aa';
+                toggleBtn.style.borderColor = deusHistoryOpen ? 'rgba(96,165,250,0.5)' : 'rgba(255,255,255,0.14)';
+                toggleBtn.style.background = deusHistoryOpen ? 'rgba(96,165,250,0.16)' : 'rgba(20,20,26,0.92)';
+            }
+            void isMainView;
             if (container) {
                 container.style.display = showHistory ? '' : 'none';
             }
@@ -5649,6 +5688,7 @@ const loadStickyNotesFromStorage = () => {
 
         loadStickyNotesFromStorage();
         deusStickyUiReady = true;
+        ensureHistoryToggle();
         renderStickyNotes();
         renderRecentConversations();
         updateStickyNotesVisibility();
