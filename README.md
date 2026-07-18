@@ -156,6 +156,7 @@ every chat → own folder under `backend/data/projects/`
 - 🗃️ **archive box** — drag & drop to archive notes  
 - 💥 **self-destruct** — clear active session traces  
 - 🧠 **multi-brain** — select any AI provider (Gemini, Claude, etc.)  
+- 🧩 **plugins menu** — toggle extensions like live Finance graphs  
 
 </td>
 <td valign="top">
@@ -169,6 +170,7 @@ every chat → own folder under `backend/data/projects/`
 - 🕵️ **incognito mode** — chat without saving to history  
 - 📎 **file attachments** — attach files to context  
 - 📷 **camera vision** — enable camera for visual context  
+- 🧟 **self-healing** — auto-kills zombie servers & background tasks  
 
 </td>
 </tr>
