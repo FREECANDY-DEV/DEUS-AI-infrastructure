@@ -2623,3 +2623,14 @@ body.chat-scrolled-down .chat-pattern-bg {
     transform-origin: center center;
     will-change: transform;
 }
+
+/* Full-screen chat refinements */
+body.chat-scrolled-down #pluginsToggleBtn,
+body.chat-scrolled-down #historyToggleBtn,
+body.chat-scrolled-down .plugins-btn,
+body.chat-scrolled-down .history-btn { display: none !important; }
+body.chat-scrolled-down .controls-wrapper { padding-top: 12px !important; padding-bottom: 6px !important; }
+body.chat-scrolled-down .chat-input-row { background: transparent !important; border: none !important; padding-top: 4px !important; padding-bottom: 8px !important; }
+body.chat-scrolled-down .chat-input-row .icon-btn,
+body.chat-scrolled-down .chat-input-row #sendBtn { background: transparent !important; border: 1px solid rgba(255, 255, 255, 0.05) !important; box-shadow: none !important; }
+body.chat-scrolled-down .chat-input-row .icon-btn:hover { background: rgba(255, 255, 255, 0.05) !important; }
