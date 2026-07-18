@@ -2776,26 +2776,8 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                       const previewBtn = document.createElement('button');
                       previewBtn.className = 'code-header-btn run-code-btn';
                       previewBtn.innerText = isScript ? 'Run' : 'Preview';
-                      
-                      const openIdeBtn = document.createElement('button');
-                      openIdeBtn.className = 'code-header-btn ide-code-btn';
-                      openIdeBtn.innerText = 'PRO IDE';
-                      openIdeBtn.title = 'Open this chat in Pro IDE Mode';
-                      openIdeBtn.style.color = '#a78bfa';
-                      openIdeBtn.style.textTransform = 'uppercase';
-                      openIdeBtn.style.fontFamily = 'monospace';
-                      openIdeBtn.style.transition = 'all 0.2s';
-                      
-                      openIdeBtn.addEventListener('click', async (e) => {
-                          e.stopPropagation();
-                          if (window.syncChatsToProIde) await window.syncChatsToProIde();
-                          window.location.href = '/pro';
-                      });
-                      
-                      // add next to previewBtn
-                      header.appendChild(openIdeBtn);
-                      
-                      previewBtn.addEventListener('click', async (e) => {
+                    
+                    previewBtn.addEventListener('click', async (e) => {
                         e.stopPropagation();
                         if (isScript) {
                             if (previewBtn.dataset.runningTaskId) {
@@ -4900,8 +4882,17 @@ const loadStickyNotesFromStorage = () => {
                 const panelTitle = document.createElement('span');
                 panelTitle.className = 'sticky-panel-title';
                 panelTitle.innerText = 'History';
-                
+                const panelClose = document.createElement('button');
+                panelClose.className = 'sticky-panel-toggle';
+                panelClose.innerText = '✕';
+                panelClose.title = 'Close history';
+                panelClose.addEventListener('click', () => {
+                    deusHistoryOpen = false;
+                    deusStorage.setItem('deus_history_open', '0');
+                    updateStickyNotesVisibility();
+                });
                 panelHeader.appendChild(panelTitle);
+                panelHeader.appendChild(panelClose);
                 container.appendChild(panelHeader);
 
                 // Reorder-by-drag handlers on the panel itself.
@@ -5217,10 +5208,24 @@ const loadStickyNotesFromStorage = () => {
         };
 
         function ensureHistoryToggle() {
-            // Button removed per user request: "במסך הראשי אני לא רוצה את הכפתור הזה... אני רוצה שהם יוצגו תמיד"
-            const btn = document.getElementById('historyToggleBtn');
-            if (btn) btn.remove();
-            return null;
+            let btn = document.getElementById('historyToggleBtn');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.id = 'historyToggleBtn';
+                btn.title = 'Toggle history / notes';
+                btn.style.cssText = 'position:fixed;bottom:80px;left:24px;z-index:9901;width:46px;height:46px;'
+                    + 'display:flex;align-items:center;justify-content:center;border-radius:12px;cursor:pointer;'
+                    + 'border:1px solid rgba(255,255,255,0.14);background:rgba(20,20,26,0.92);color:#a1a1aa;'
+                    + 'box-shadow:0 6px 20px rgba(0,0,0,0.4);transition:all 0.2s ease;';
+                btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l4 2"></path></svg>';
+                btn.addEventListener('click', () => {
+                    deusHistoryOpen = !deusHistoryOpen;
+                    deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
+                    updateStickyNotesVisibility();
+                });
+                document.body.appendChild(btn);
+            }
+            return btn;
         }
 
         function updateStickyNotesVisibility() {
@@ -5228,11 +5233,22 @@ const loadStickyNotesFromStorage = () => {
             const archiveBox = document.getElementById('archiveBox');
             const archivePanel = document.getElementById('archivePanel');
             const floatBtn = document.getElementById('stickyLayoutFloatBtn');
-            ensureHistoryToggle(); // removes it if exists
+            const toggleBtn = ensureHistoryToggle();
             const isMainView = !document.body.classList.contains('chat-scrolled-down');
-            // Permanently show history
-            const showHistory = true;
+            // Notes only appear when the history window is explicitly opened.
+            const showHistory = deusHistoryOpen;
 
+            // The toggle is always available so history can be opened/closed anytime.
+            if (toggleBtn) {
+                if (isMainView) {
+                    toggleBtn.style.display = 'none';
+                } else {
+                    toggleBtn.style.display = 'flex';
+                    toggleBtn.style.color = deusHistoryOpen ? '#60a5fa' : '#a1a1aa';
+                    toggleBtn.style.borderColor = deusHistoryOpen ? 'rgba(96,165,250,0.5)' : 'rgba(255,255,255,0.14)';
+                    toggleBtn.style.background = deusHistoryOpen ? 'rgba(96,165,250,0.16)' : 'rgba(20,20,26,0.92)';
+                }
+            }
             void isMainView;
             if (container) {
                 container.style.display = showHistory ? '' : 'none';
@@ -6859,41 +6875,3 @@ setTimeout(() => {
         window.deusInitAsciiBackgrounds();
     }
 }, 100);
-
-// --- Fetch Workspace Path ---
-async function fetchLandingWorkspace() {
-    try {
-        const targetChatId = typeof activeNoteID !== 'undefined' ? (activeNoteID || 'default') : 'default';
-        const res = await fetch(`/api/workspace?chatId=${targetChatId}`);
-        if (res.ok) {
-            const data = await res.json();
-            if (data.workspaceRoot) {
-                const wsDiv = document.getElementById('landingWorkspacePath');
-                const wsText = document.getElementById('landingWorkspacePathText');
-                const wsBtn = document.getElementById('openLandingWorkspaceBtn');
-                if (wsDiv && wsText && wsBtn) {
-                    wsText.innerText = data.workspaceRoot;
-                    wsDiv.style.display = 'flex';
-                    
-                    // Recreate listener
-                    const newBtn = wsBtn.cloneNode(true);
-                    wsBtn.parentNode.replaceChild(newBtn, wsBtn);
-                    
-                    newBtn.addEventListener('click', async () => {
-                        try {
-                            await fetch(`/api/open-folder`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ path: data.workspaceRoot })
-                            });
-                        } catch(e) { console.error('Failed to open folder', e); }
-                    });
-                }
-            }
-        }
-    } catch(e) {}
-}
-
-// Fetch initially and periodically or when activeNoteID changes
-setTimeout(fetchLandingWorkspace, 1000);
-setInterval(fetchLandingWorkspace, 5000);
