@@ -3368,6 +3368,8 @@ exec(code)
                 
                 const rawData = await res.json();
                 
+                if (!rawData || rawData.length === 0) throw new Error('No data returned from API.');
+                
                 const data = rawData.map(d => ({
                     time: d[0] / 1000,
                     open: parseFloat(d[1]),
@@ -3378,10 +3380,14 @@ exec(code)
 
                 document.getElementById('loading').style.display = 'none';
                 
+                if (typeof LightweightCharts === 'undefined') {
+                    throw new Error('LightweightCharts library failed to load (CDN blocked).');
+                }
+                
                 const container = document.getElementById('chart-container');
                 const chartOptions = { 
-                    width: container.clientWidth,
-                    height: container.clientHeight,
+                    width: container.clientWidth || 600,
+                    height: container.clientHeight || 400,
                     layout: { textColor: '#d1d4dc', background: { type: 'solid', color: 'transparent' } },
                     grid: { vertLines: { color: '#2a2e39', style: 1 }, horzLines: { color: '#2a2e39', style: 1 } },
                     timeScale: { borderColor: '#2a2e39', timeVisible: true, rightOffset: 12 },
@@ -3401,14 +3407,16 @@ exec(code)
                 const lines = config.lines || [];
                 if (lines.length > 0) {
                     lines.forEach(line => {
-                        candlestickSeries.createPriceLine({
-                            price: line.price,
-                            color: line.color || '#2962ff',
-                            lineWidth: 2,
-                            lineStyle: LightweightCharts.LineStyle.Solid,
-                            axisLabelVisible: true,
-                            title: line.title || '',
-                        });
+                        if (line.price !== undefined) {
+                            candlestickSeries.createPriceLine({
+                                price: parseFloat(line.price),
+                                color: line.color || '#2962ff',
+                                lineWidth: 2,
+                                lineStyle: LightweightCharts.LineStyle.Solid,
+                                axisLabelVisible: true,
+                                title: line.title || '',
+                            });
+                        }
                     });
                 }
                 
@@ -3428,14 +3436,14 @@ exec(code)
                     const h = document.getElementById('val-h');
                     const l = document.getElementById('val-l');
                     const c = document.getElementById('val-c');
-                    if (param.time && param.seriesData.get(candlestickSeries)) {
+                    if (param && param.time && param.seriesData && param.seriesData.get(candlestickSeries)) {
                         const price = param.seriesData.get(candlestickSeries);
                         o.innerText = price.open.toFixed(2);
                         h.innerText = price.high.toFixed(2);
                         l.innerText = price.low.toFixed(2);
                         c.innerText = price.close.toFixed(2);
                         c.className = price.close >= price.open ? 'val-up' : 'val-down';
-                    } else {
+                    } else if (data.length > 0) {
                         const last = data[data.length - 1];
                         o.innerText = last.open.toFixed(2);
                         h.innerText = last.high.toFixed(2);
@@ -3448,10 +3456,12 @@ exec(code)
                 updateLegend({}); // Init legend
                 
                 window.addEventListener('resize', () => {
-                    chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+                    chart.applyOptions({ width: container.clientWidth || 600, height: container.clientHeight || 400 });
                 });
             } catch(e) {
-                document.getElementById('loading').innerHTML = '<div style="color:#f23645; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
+                const loader = document.getElementById('loading');
+                loader.style.display = 'flex';
+                loader.innerHTML = '<div style="color:#f23645; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
             }
         }
         loadChart();
