@@ -2,60 +2,57 @@
      DEUS · README · monochrome glass energy · 👁️
      ═══════════════════════════════════════════════════════════════ -->
 
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:0f172a,100:1e293b&height=180&section=header&text=DEUS&fontSize=72&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=18&descAlignY=72&descAlign=62&descColor=94a3b8"/>
+<div align="center">
+  <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:4c1d95,100:1e293b&height=180&section=header&text=DEUS&fontSize=80&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=20&descAlignY=75&descAlign=62&descColor=c4b5fd"/>
+</div>
 
 <div align="center">
 
+<p align="center">
+  <img src="frontend/src/assets/hero.png" width="180" style="border-radius: 50%; box-shadow: 0 0 20px rgba(139, 92, 246, 0.5);" alt="DEUS Avatar"/>
+</p>
+
 <!-- intro eye · sourced from Chat_Fonts.txt · same as chat background -->
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=16&duration=3000&pause=1000&color=8B5CF6&center=true&vCenter=true&multiline=true&repeat=true&width=500&height=60&lines=%F0%9F%91%81%EF%B8%8F+watching+your+repo...;Liquid+AI+%E2%80%A2+Glass+UI+%E2%80%A2+Absolute+Chaos;Advanced+Agentic+Workflow;zero+cringe+guaranteed"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&duration=3000&pause=1000&color=8B5CF6&center=true&vCenter=true&multiline=true&repeat=true&width=500&height=60&lines=%F0%9F%91%81%EF%B8%8F+watching+your+repo...;Liquid+AI+%E2%80%A2+Glass+UI+%E2%80%A2+Absolute+Chaos;Advanced+Agentic+Workflow;zero+cringe+guaranteed"/>
 
 <br/>
 
 <!-- DEUS_ASCII_HERO -->
-<div align="center">
-
-<img width="280" alt="DEUS eye ASCII from Chat_Fonts.txt" src="readme-assets/pattern-1-eye.svg"/>
-
+<img width="100%" style="max-width: 300px" alt="DEUS eye ASCII from Chat_Fonts.txt" src="readme-assets/pattern-1-eye.svg"/>
+<br/>
 <sub>👁 <b>Chat_Fonts.txt</b> · pattern 1 · full art · scales to screen</sub>
-
-</div>
 <!-- /DEUS_ASCII_HERO -->
 
 <br/><br/>
 
 [![Node 18+](https://img.shields.io/badge/node-%3E%3D18-000000?style=for-the-badge&logo=nodedotjs&logoColor=5FD068)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-1e293b?style=for-the-badge&logo=express&logoColor=94a3b8)](https://expressjs.com/)
-[![MIT](https://img.shields.io/badge/license-MIT-334155?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/blob/main/README.md)
-[![AI Ready](https://img.shields.io/badge/AI-8%20providers-0ea5e9?style=for-the-badge&logo=openai&logoColor=white)](#-plug-in-your-brain-api-keys)
+[![React](https://img.shields.io/badge/React-18-000000?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![AI Ready](https://img.shields.io/badge/AI-8%20providers-0ea5e9?style=for-the-badge&logo=openai&logoColor=white)](#plug-in-your-brain-api-keys)
 [![Vibes](https://img.shields.io/badge/vibes-immaculate-8b5cf6?style=for-the-badge&logo=discord&logoColor=white)](#)
 
 <br/>
 
-<img src="https://readme-typing-svg.demolab.com?font=Inter&weight=500&size=18&duration=4000&pause=500&color=94A3B8&center=true&vCenter=true&width=600&height=40&lines=%E2%9A%AB%EF%B8%8F+monochrome+glass+%C2%B7+%F0%9F%91%81%EF%B8%8F+liquid+eye+%C2%B7+%F0%9F%93%A6+isolated+workspaces;%E2%9A%A1%EF%B8%8F+one-click+chaos+%C2%B7+%F0%9F%A7%A0+multi-brain+AI"/>
+<img src="https://readme-typing-svg.demolab.com?font=Inter&weight=500&size=18&duration=4000&pause=500&color=94A3B8&center=true&vCenter=true&width=700&height=40&lines=%E2%9A%AB%EF%B8%8F+monochrome+glass+%C2%B7+%F0%9F%91%81%EF%B8%8F+liquid+eye+%C2%B7+%F0%9F%93%A6+isolated+workspaces;%E2%9A%A1%EF%B8%8F+one-click+chaos+%C2%B7+%F0%9F%A7%A0+multi-brain+AI"/>
 
 <br/>
 
-🚀 [**Boot it**](#-boot-sequence-3-commands) · ✨ [**Features**](#-feature-drop) · 🗺 [**Routes**](#-surface-map) · 🔐 [**Secrets**](#-security-no-keys-in-git-pls) · 🧱 [**Stack**](#-stack-pills)
+🚀 [**Boot it**](#boot-sequence) · ✨ [**Features**](#feature-drop) · 🗺 [**Routes**](#surface-map) · 🔐 [**Secrets**](#security) · 🧱 [**Stack**](#stack-pills)
 
 <br/>
 
 <!-- ascii wallpaper strip -->
 <!-- DEUS_ASCII_GRID -->
-<div align="center">
-
-<table>
+<table width="100%">
 <tr>
-<td align="center" width="20%"><img width="100%" alt="Eye" src="readme-assets/pattern-1-eye.svg"/></td>
-<td align="center" width="20%"><img width="100%" alt="Wave" src="readme-assets/pattern-2-wave.svg"/></td>
-<td align="center" width="20%"><img width="100%" alt="Figure" src="readme-assets/pattern-3-figure.svg"/></td>
-<td align="center" width="20%"><img width="100%" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/></td>
-<td align="center" width="20%"><img width="100%" alt="Orb" src="readme-assets/pattern-5-orb.svg"/></td>
+<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Eye" src="readme-assets/pattern-1-eye.svg"/></td>
+<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Wave" src="readme-assets/pattern-2-wave.svg"/></td>
+<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Figure" src="readme-assets/pattern-3-figure.svg"/></td>
+<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/></td>
+<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Orb" src="readme-assets/pattern-5-orb.svg"/></td>
 </tr>
 </table>
-
 <sub>chat wallpaper · all 5 patterns · <code>landing/Chat_Fonts.txt</code></sub>
-
-</div>
 <!-- /DEUS_ASCII_GRID -->
 
 </div>
@@ -75,13 +72,14 @@
 
 ---
 
+<a name="what-is-deus"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:000000,100:334155&height=48&section=header&text=%F0%9F%91%81%EF%B8%8F%20What%20is%20DEUS%3F&fontSize=22&fontColor=f1f5f9&animation=scaleIn"/>
 
 > **DEUS** = your AI dev HQ dressed in a tux made of **black glass** and **ASCII ghosts**.  
 > Landing chat with a **WebGL eye** that actually blinks at you. Sticky-note sessions. Markdown web search.  
 > Inline **script runner**. Monaco **Pro IDE**. Bounty **recon terminals**. One Express backend. Zero fluff.
 
-<table>
+<table width="100%">
 <tr>
 <td align="center" width="33%">
 
@@ -112,55 +110,47 @@ every chat → own folder under `backend/data/projects/`
 **👁 Eye** · pattern 1
 
 <div align="center">
-
-<img width="320" alt="Eye ASCII" src="readme-assets/pattern-1-eye.svg"/>
-
+<img width="100%" style="max-width: 320px" alt="Eye ASCII" src="readme-assets/pattern-1-eye.svg"/>
 </div>
 
 **🌊 Wave** · pattern 2
 
 <div align="center">
-
-<img width="320" alt="Wave ASCII" src="readme-assets/pattern-2-wave.svg"/>
-
+<img width="100%" style="max-width: 320px" alt="Wave ASCII" src="readme-assets/pattern-2-wave.svg"/>
 </div>
 
 **🎭 Figure** · pattern 3
 
 <div align="center">
-
-<img width="320" alt="Figure ASCII" src="readme-assets/pattern-3-figure.svg"/>
-
+<img width="100%" style="max-width: 320px" alt="Figure ASCII" src="readme-assets/pattern-3-figure.svg"/>
 </div>
 
 **🖼 Portrait** · pattern 4
 
 <div align="center">
-
-<img width="320" alt="Portrait ASCII" src="readme-assets/pattern-4-portrait.svg"/>
-
+<img width="100%" style="max-width: 320px" alt="Portrait ASCII" src="readme-assets/pattern-4-portrait.svg"/>
 </div>
 
 **🌑 Orb** · pattern 5
 
 <div align="center">
-
-<img width="320" alt="Orb ASCII" src="readme-assets/pattern-5-orb.svg"/>
-
+<img width="100%" style="max-width: 320px" alt="Orb ASCII" src="readme-assets/pattern-5-orb.svg"/>
 </div>
 <!-- /DEUS_ASCII_GALLERY -->
+<div align="center">
 <sub>same file as chat <code>#chatPatternBg</code> · 6×5 grid · low opacity · random rotation</sub>
-
+</div>
 </details>
 
 ---
 
+<a name="feature-drop"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:0f172a,100:000000&height=48&section=header&text=%E2%9C%A8%20Feature%20Drop&fontSize=22&fontColor=86efac&animation=fadeIn"/>
 
-<table>
+<table width="100%">
 <tr>
-<th>💬 Landing Chat</th>
-<th>⚡ Pro & Tools</th>
+<th width="50%">💬 Landing Chat</th>
+<th width="50%">⚡ Pro & Tools</th>
 </tr>
 <tr>
 <td valign="top">
@@ -189,13 +179,12 @@ every chat → own folder under `backend/data/projects/`
 <br/>
 
 <div align="center">
-
-<img src="https://skillicons.dev/icons?i=js,nodejs,express,react,python,bash,git&theme=dark&perline=7"/>
-
+<img src="https://skillicons.dev/icons?i=js,nodejs,express,react,python,bash,git,docker&theme=dark&perline=8"/>
 </div>
 
 ---
 
+<a name="surface-map"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:000000,100:1e293b&height=48&section=header&text=%F0%9F%97%BA%20Surface%20Map&fontSize=22&fontColor=60a5fa&animation=scaleIn"/>
 
 | 🧭 Surface | 🔗 Route | 🎮 What you do there |
@@ -208,6 +197,7 @@ every chat → own folder under `backend/data/projects/`
 
 ---
 
+<a name="boot-sequence"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:14532d,100:000000&height=48&section=header&text=%F0%9F%9A%80%20Boot%20Sequence%20%283%20commands%29&fontSize=22&fontColor=4ade80&animation=fadeIn"/>
 
 ### 📋 you need
@@ -255,6 +245,7 @@ run.bat
 
 ---
 
+<a name="plug-in-your-brain-api-keys"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:4c1d95,100:000000&height=48&section=header&text=%F0%9F%A7%A0%20Plug%20In%20Your%20Brain%20%28API%20Keys%29&fontSize=20&fontColor=c4b5fd&animation=scaleIn"/>
 
 | 🤖 Provider | 🔑 Key vibe | 📍 Where |
@@ -278,6 +269,7 @@ template:
 
 ---
 
+<a name="security"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:7f1d1d,100:000000&height=48&section=header&text=%F0%9F%94%90%20Security%20%28no%20keys%20in%20git%20pls%29&fontSize=20&fontColor=fca5a5&animation=fadeIn"/>
 
 ```diff
@@ -289,6 +281,7 @@ template:
 
 ---
 
+<a name="repo-layout"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:000000,100:334155&height=48&section=header&text=%F0%9F%93%81%20Repo%20Layout&fontSize=22&fontColor=94a3b8&animation=fadeIn"/>
 
 ```text
@@ -306,6 +299,7 @@ DEUS-AI-infrastructure/
 
 ---
 
+<a name="stack-pills"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:0c4a6e,100:000000&height=48&section=header&text=%F0%9F%A7%B1%20Stack%20Pills&fontSize=22&fontColor=7dd3fc&animation=fadeIn"/>
 
 <div align="center">
@@ -319,12 +313,10 @@ DEUS-AI-infrastructure/
 <br/>
 
 <!-- DEUS_ASCII_FOOTER -->
-<div align="center">
-
-<img width="220" alt="DEUS eye ASCII footer" src="readme-assets/pattern-1-eye.svg"/>
-
-</div>
+<img width="100%" style="max-width: 220px" alt="DEUS eye ASCII footer" src="readme-assets/pattern-1-eye.svg"/>
 <!-- /DEUS_ASCII_FOOTER -->
+
+<br/>
 
 **👁 built for agents that see, think, and ship.**
 
