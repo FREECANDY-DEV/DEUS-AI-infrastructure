@@ -766,6 +766,33 @@ router.post('/', async (req, res) => {
                 chatOptions.tools = activeTools;
             }
             const toolNames = activeTools.map(t => t.function.name).join(', ');
+
+            // Tell the model which terminal shell is active so it generates commands in the
+            // right dialect (the frontend syncs the user's open shell). PowerShell 5.1, in
+            // particular, does NOT support && / || — using them there is a hard error.
+            const rawShell = String(req.body.terminalShell || req.body.shell || 'default').toLowerCase();
+            const shellNorm = rawShell === 'default'
+                ? (process.platform === 'win32' ? 'powershell' : 'bash')
+                : (rawShell === 'git-bash' ? 'gitbash' : rawShell);
+            const SHELL_GUIDANCE = {
+                powershell: `ACTIVE TERMINAL SHELL: PowerShell (Windows).
+- Chain commands with ';' — NEVER use '&&' or '||' (they are invalid in PowerShell 5.1 and cause a parser error).
+- Run only if the previous step succeeded: "cmd1; if ($?) { cmd2 }".
+- Use PowerShell/Windows syntax: $env:VAR (not export), Remove-Item (not rm -rf), New-Item, Copy-Item. Paths use backslashes or quotes.
+- To activate a venv: .\\.venv\\Scripts\\Activate.ps1 . Prefer 'py -3 script.py' or 'python script.py'.`,
+                cmd: `ACTIVE TERMINAL SHELL: CMD (Windows cmd.exe).
+- Chain with '&&' (run on success) or '&' (always). Use CMD syntax: set VAR=val, del, rmdir /s /q, copy, move.
+- To activate a venv: .venv\\Scripts\\activate.bat . Use 'python script.py'.`,
+                wsl: `ACTIVE TERMINAL SHELL: WSL (Linux bash).
+- Use Linux/bash syntax: '&&', '||', export VAR=val, rm -rf, cp, mv. Forward-slash paths.
+- Python: 'python3 script.py'. Activate venv: source .venv/bin/activate.`,
+                bash: `ACTIVE TERMINAL SHELL: Bash.
+- Use bash syntax: '&&', '||', export, rm -rf, cp, mv. Forward-slash paths. 'python3' or 'python'.`,
+                gitbash: `ACTIVE TERMINAL SHELL: Git Bash (Windows).
+- Use bash syntax: '&&', '||', export, rm -rf. Forward-slash paths. Windows drives appear as /c/Users/... .`,
+            };
+            systemPrompt += `\n\n${SHELL_GUIDANCE[shellNorm] || SHELL_GUIDANCE.bash}\nAlways write terminal commands in the dialect of the ACTIVE shell above. If a command fails with a shell-syntax error (e.g. "The token '&&' is not a valid statement separator"), rewrite it for the active shell and try again.`;
+
             systemPrompt += `\n\nCRITICAL TOOL INSTRUCTION:
 You act on the user's computer using these tools: ${toolNames}.
 - You MUST explain what you are doing and your thought process BEFORE using a tool.

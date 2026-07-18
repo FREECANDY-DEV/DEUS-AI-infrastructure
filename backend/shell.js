@@ -44,6 +44,63 @@ function findGitBash() {
     return null;
 }
 
+/**
+ * Split a command on top-level && / || (ignoring separators inside quotes),
+ * returning [{ op: '&&'|'||'|null, cmd }]. op describes how this segment
+ * connects to the PREVIOUS one.
+ */
+function splitOnChainOperators(command) {
+    const segments = [];
+    let buf = '';
+    let quote = null;
+    let pendingOp = null;
+    for (let i = 0; i < command.length; i++) {
+        const c = command[i];
+        const next = command[i + 1];
+        if (quote) {
+            buf += c;
+            if (c === quote) quote = null;
+            continue;
+        }
+        if (c === '"' || c === "'" || c === '`') { quote = c; buf += c; continue; }
+        if ((c === '&' && next === '&') || (c === '|' && next === '|')) {
+            segments.push({ op: pendingOp, cmd: buf.trim() });
+            pendingOp = c === '&' ? '&&' : '||';
+            buf = '';
+            i++; // skip the second char
+            continue;
+        }
+        buf += c;
+    }
+    segments.push({ op: pendingOp, cmd: buf.trim() });
+    return segments.filter(s => s.cmd.length > 0);
+}
+
+/**
+ * PowerShell 5.1 has no && / || operators. Rewrite chained commands into
+ * nested conditional blocks that preserve the "run only if previous
+ * succeeded/failed" semantics:  A && B  ->  A; if ($?) { B }
+ */
+function translateForPowerShell(command) {
+    if (!/(&&|\|\|)/.test(command)) return command;
+    const segments = splitOnChainOperators(command);
+    if (segments.length <= 1) return command;
+
+    // Build from the end so each operator wraps the remainder.
+    let acc = segments[segments.length - 1].cmd;
+    for (let i = segments.length - 1; i >= 1; i--) {
+        const connector = segments[i].op; // how segment i attaches to i-1
+        const prev = segments[i - 1].cmd;
+        if (connector === '||') {
+            acc = `${prev}; if (-not $?) { ${acc} }`;
+        } else {
+            // treat && (and any stray operator) as run-on-success
+            acc = `${prev}; if ($?) { ${acc} }`;
+        }
+    }
+    return acc;
+}
+
 function buildShellSpawn(command, cwd, shellType) {
     const platform = os.platform();
     const shell = normalizeShellType(shellType);
@@ -82,7 +139,8 @@ function buildShellSpawn(command, cwd, shellType) {
                     file: process.env.SystemRoot
                         ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
                         : 'powershell.exe',
-                    args: ['-ExecutionPolicy', 'Bypass', '-NoProfile', '-NonInteractive', '-Command', command],
+                    // PowerShell 5.1 rejects && / || — translate to conditional blocks.
+                    args: ['-ExecutionPolicy', 'Bypass', '-NoProfile', '-NonInteractive', '-Command', translateForPowerShell(command)],
                     options: baseOptions,
                 };
         }
@@ -106,4 +164,6 @@ module.exports = {
     normalizeShellType,
     buildShellSpawn,
     spawnShellCommand,
+    translateForPowerShell,
+    splitOnChainOperators,
 };
