@@ -54,12 +54,18 @@ router.get('/list', safePath, async (req, res) => {
         try {
             const { listPendingCreatesInDir, listPendingUnderDir, findPendingByPath } = require('../utils/pending-writes');
 
-            // Mark existing files that have a pending edit (red) or create (green)
+            // Mark existing files/folders: pending delete (red), edit (red) or create (green)
             for (const item of result) {
-                if (item.isDirectory) continue;
                 const abs = path.resolve(req.targetPath, item.name);
                 const hit = findPendingByPath(abs, chatId);
-                if (hit && !hit.deleteRequested) {
+                if (!hit) continue;
+                if (hit.deleteRequested) {
+                    // File/folder awaiting a delete approval — still on disk until approved
+                    item.pending = true;
+                    item.pendingId = hit.id;
+                    item.existed = true;
+                    item.pendingKind = 'delete';
+                } else if (!item.isDirectory) {
                     item.pending = true;
                     item.pendingId = hit.id;
                     item.existed = !!hit.existed;

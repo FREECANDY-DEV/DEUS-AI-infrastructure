@@ -13,6 +13,7 @@ const FileChangeReview = ({
     maxHeight = 280,
     hideHeader = false,
     bare = false,
+    maxRows = 500,
 }) => {
     const fileName = String(filePath).split(/[/\\]/).pop() || 'file';
     const ext = (fileName.split('.').pop() || '').toLowerCase();
@@ -91,7 +92,7 @@ const FileChangeReview = ({
                 {rows.length === 0 ? (
                     <div style={{ padding: '12px 14px', color: '#71717a' }}>No changes</div>
                 ) : (
-                    rows.slice(0, 500).map((row, idx) => {
+                    rows.slice(0, maxRows).map((row, idx) => {
                         const bg =
                             row.type === 'add'
                                 ? 'rgba(34, 197, 94, 0.14)'

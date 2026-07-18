@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { FileCode2 } from 'lucide-react';
+import { FileCode2, Maximize2, X } from 'lucide-react';
 import FileChangeReview from './FileChangeReview';
 import ApprovalActionBar from './ApprovalActionBar';
 
@@ -90,12 +90,21 @@ const PendingFileWriteCard = ({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [resolvedId, setResolvedId] = useState(pendingId || null);
+    const [expanded, setExpanded] = useState(false);
     const mountedRef = useRef(true);
 
     useEffect(() => {
         mountedRef.current = true;
         return () => { mountedRef.current = false; };
     }, []);
+
+    // Esc closes the fullscreen view
+    useEffect(() => {
+        if (!expanded) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') setExpanded(false); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [expanded]);
 
     const fileName = String(filePath || 'file').split(/[/\\]/).pop() || 'file';
     const headerVerb = deleteRequested ? 'Will delete file' : (original ? 'Will edit file' : 'Will create file');
@@ -256,6 +265,7 @@ const PendingFileWriteCard = ({
     };
 
     return (
+        <>
         <div
             style={{
                 border: '1px solid rgba(255,255,255,0.12)',
@@ -310,6 +320,18 @@ const PendingFileWriteCard = ({
                 {queueLabel && (
                     <span style={{ fontSize: 10, color: '#a1a1aa', flexShrink: 0 }}>{queueLabel}</span>
                 )}
+                <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setExpanded(true); }}
+                    title="Expand — view full file"
+                    style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)',
+                        borderRadius: 6, padding: '3px 6px', cursor: 'pointer', color: '#fbbf24', flexShrink: 0,
+                    }}
+                >
+                    <Maximize2 size={12} />
+                </button>
             </div>
 
             <FileChangeReview
@@ -332,6 +354,68 @@ const PendingFileWriteCard = ({
                 onApprove={approve}
             />
         </div>
+
+        {expanded && (
+            <div
+                onClick={() => setExpanded(false)}
+                style={{
+                    position: 'fixed', inset: 0, zIndex: 9999,
+                    background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(4px)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    padding: 24,
+                }}
+                dir="ltr"
+            >
+                <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                        width: 'min(1100px, 96vw)', height: '90vh',
+                        display: 'flex', flexDirection: 'column',
+                        border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12,
+                        overflow: 'hidden', background: 'rgba(18,18,22,0.99)',
+                        boxShadow: '0 24px 80px rgba(0,0,0,0.6)',
+                    }}
+                >
+                    <div style={{
+                        display: 'flex', alignItems: 'center', gap: 8, padding: '12px 14px',
+                        borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)',
+                    }}>
+                        <FileCode2 size={15} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 650, color: '#fbbf24', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {headerVerb}: {filePath || fileName}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setExpanded(false)}
+                            title="Close (Esc)"
+                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 6, padding: '4px 7px', cursor: 'pointer', color: '#e4e4e7' }}
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+                    <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                        <FileChangeReview
+                            filePath={filePath}
+                            originalContent={original}
+                            modifiedContent={content}
+                            diffParts={diffParts}
+                            maxHeight={100000}
+                            maxRows={100000}
+                            hideHeader
+                            bare
+                        />
+                    </div>
+                    <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                        <ApprovalActionBar
+                            busy={busy}
+                            onReject={async () => { await reject(); setExpanded(false); }}
+                            onApprove={async () => { await approve(); setExpanded(false); }}
+                        />
+                    </div>
+                </div>
+            </div>
+        )}
+        </>
     );
 };
 

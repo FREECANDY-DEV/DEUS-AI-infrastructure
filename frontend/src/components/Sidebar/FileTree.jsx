@@ -243,9 +243,10 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
       } catch(err) { console.error(err); }
   };
 
-  const isCreate = item.pending && (item.pendingKind === 'create' || item.existed === false);
-  const isEdit = item.pending && (item.pendingKind === 'edit' || (item.existed === true && item.pendingKind !== 'create'));
-  const accent = isCreate ? '#4ade80' : isEdit ? '#f87171' : undefined;
+  const isDelete = item.pending && item.pendingKind === 'delete';
+  const isCreate = item.pending && !isDelete && (item.pendingKind === 'create' || item.existed === false);
+  const isEdit = item.pending && !isDelete && (item.pendingKind === 'edit' || (item.existed === true && item.pendingKind !== 'create'));
+  const accent = isCreate ? '#4ade80' : (isEdit || isDelete) ? '#f87171' : undefined;
 
   return (
     <div style={{ position: 'relative' }}>
@@ -306,13 +307,16 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
                 textOverflow: 'ellipsis',
                 color: accent,
                 fontWeight: accent ? 650 : undefined,
+                textDecoration: isDelete ? 'line-through' : undefined,
               }}
               title={
-                isCreate
-                  ? (item.isDirectory ? 'New folder — contains pending creates' : 'New file — pending approval')
-                  : isEdit
-                    ? (item.isDirectory ? 'Folder has pending edits' : 'Modified — pending approval')
-                    : item.name
+                isDelete
+                  ? (item.isDirectory ? 'Folder will be deleted — pending approval' : 'Will be deleted — pending approval')
+                  : isCreate
+                    ? (item.isDirectory ? 'New folder — contains pending creates' : 'New file — pending approval')
+                    : isEdit
+                      ? (item.isDirectory ? 'Folder has pending edits' : 'Modified — pending approval')
+                      : item.name
               }
             >
               {item.name}
@@ -322,6 +326,9 @@ const TreeNode = ({ item, onOpenFile, fetchFiles, currentChatId }) => {
             )}
             {isEdit && (
               <span style={{ fontSize: 9, fontWeight: 700, color: '#f87171', flexShrink: 0 }}>edit</span>
+            )}
+            {isDelete && (
+              <span style={{ fontSize: 9, fontWeight: 700, color: '#f87171', flexShrink: 0 }}>del</span>
             )}
             {isDragOver && <span style={{ fontSize: '10px', color: 'var(--accent-primary)', marginLeft: '4px', fontStyle: 'italic' }}>Drop here</span>}
         </div>
