@@ -611,11 +611,26 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         .settings-gear-btn { position: fixed; top: 18px; right: 18px; z-index: 20; width: 46px; height: 46px; min-width: 46px; padding: 0; border-radius: 50%; font-size: 20px; display: flex; align-items: center; justify-content: center; background: none; border: none; color: #888; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
         .settings-gear-btn:hover { color: #fff; background: none; }
         .settings-gear-btn.active { color: #777; transform: rotate(75deg); }
+        .plugins-btn { position: fixed; top: 18px; right: 70px; z-index: 20; width: 46px; height: 46px; min-width: 46px; padding: 0; border-radius: 50%; font-size: 20px; display: flex; align-items: center; justify-content: center; background: none; border: none; color: #888; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+        .plugins-btn:hover { color: #fff; background: none; }
+        .plugins-btn.active { color: #777; transform: scale(0.9); }
         .settings-panel { position: fixed; top: 72px; right: 18px; z-index: 19; width: min(300px, calc(100vw - 36px)); display: flex; flex-direction: column; gap: 20px; background: rgba(12, 12, 14, 0.85); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 16px; padding: 24px; backdrop-filter: blur(20px); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.05); box-sizing: border-box; transform: translateY(-10px) scale(0.97); opacity: 0; pointer-events: none; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); font-family: "Inter", system-ui, sans-serif; }
         .settings-panel.open { transform: translateY(0) scale(1); opacity: 1; pointer-events: auto; }
         .settings-panel-header { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; color: rgba(255, 255, 255, 0.9); padding-bottom: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); margin-bottom: 4px; }
         .settings-close-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; color: rgba(255, 255, 255, 0.6); font-size: 12px; cursor: pointer; padding: 6px 8px; line-height: 1; transition: all 0.2s ease; }
         .settings-close-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.1); }
+        .plugin-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 12px; transition: background 0.2s; }
+        .plugin-item:hover { background: rgba(255, 255, 255, 0.06); }
+        .plugin-info { display: flex; flex-direction: column; gap: 4px; }
+        .plugin-title { font-size: 14px; font-weight: 600; color: #fff; }
+        .plugin-desc { font-size: 12px; color: #aaa; line-height: 1.4; }
+        .plugin-switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; margin-left: 12px; }
+        .plugin-switch input { opacity: 0; width: 0; height: 0; }
+        .plugin-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255, 255, 255, 0.2); transition: .4s; border-radius: 22px; }
+        .plugin-slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: #fff; transition: .4s; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .plugin-switch input:checked + .plugin-slider { background-color: #4CAF50; }
+        .plugin-switch input:focus + .plugin-slider { box-shadow: 0 0 1px #4CAF50; }
+        .plugin-switch input:checked + .plugin-slider:before { transform: translateX(18px); }
         .controls-wrapper { display: flex; flex-direction: column; align-items: center; gap: 15px; background: rgba(15, 15, 20, 0.4); padding: 20px 30px; border-radius: 30px; border: 1px solid rgba(255, 255, 255, 0.05); backdrop-filter: blur(12px); width: 100%; max-height: 420px; overflow: visible; box-sizing: border-box; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); pointer-events: auto !important; transition: all 0.85s cubic-bezier(0.16, 1, 0.3, 1) !important; position: relative; z-index: 20; }
         .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; width: 100%; }
         .controls button { flex: 1 1 calc(50% - 8px); padding: 10px 12px; font-size: 11px; border-radius: 8px; }

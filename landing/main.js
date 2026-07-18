@@ -502,16 +502,57 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const settingsToggleBtn = document.getElementById('settingsToggleBtn');
         const settingsPanel = document.getElementById('settingsPanel');
         const settingsCloseBtn = document.getElementById('settingsCloseBtn');
+        
+        const pluginsToggleBtn = document.getElementById('pluginsToggleBtn');
+        const pluginsPanel = document.getElementById('pluginsPanel');
+        const pluginsCloseBtn = document.getElementById('pluginsCloseBtn');
+        const pluginFinanceToggle = document.getElementById('pluginFinanceToggle');
+
+        // Load plugin states
+        let enabledPlugins = [];
+        try {
+            const savedPlugins = localStorage.getItem('deus_plugins');
+            if (savedPlugins) {
+                enabledPlugins = JSON.parse(savedPlugins);
+                if (enabledPlugins.includes('finance')) {
+                    pluginFinanceToggle.checked = true;
+                }
+            }
+        } catch (e) { console.error('Error loading plugins state', e); }
+
+        pluginFinanceToggle.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                if (!enabledPlugins.includes('finance')) enabledPlugins.push('finance');
+            } else {
+                enabledPlugins = enabledPlugins.filter(p => p !== 'finance');
+            }
+            localStorage.setItem('deus_plugins', JSON.stringify(enabledPlugins));
+        });
+
         const toggleSettingsPanel = (forceState) => {
             const shouldOpen = forceState !== undefined ? forceState : !settingsPanel.classList.contains('open');
+            if (shouldOpen) togglePluginsPanel(false); // close plugins if opening settings
             settingsPanel.classList.toggle('open', shouldOpen);
             settingsToggleBtn.classList.toggle('active', shouldOpen);
         };
         settingsToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleSettingsPanel(); });
         settingsCloseBtn.addEventListener('click', () => toggleSettingsPanel(false));
+        
+        const togglePluginsPanel = (forceState) => {
+            const shouldOpen = forceState !== undefined ? forceState : !pluginsPanel.classList.contains('open');
+            if (shouldOpen) toggleSettingsPanel(false); // close settings if opening plugins
+            pluginsPanel.classList.toggle('open', shouldOpen);
+            pluginsToggleBtn.classList.toggle('active', shouldOpen);
+        };
+        pluginsToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePluginsPanel(); });
+        pluginsCloseBtn.addEventListener('click', () => togglePluginsPanel(false));
+
         document.addEventListener('click', (e) => {
             if (settingsPanel.classList.contains('open') && !settingsPanel.contains(e.target) && e.target !== settingsToggleBtn) {
                 toggleSettingsPanel(false);
+            }
+            if (pluginsPanel.classList.contains('open') && !pluginsPanel.contains(e.target) && e.target !== pluginsToggleBtn) {
+                togglePluginsPanel(false);
             }
         });
 
@@ -3633,7 +3674,11 @@ Always be aware of these capabilities if the user asks what you can do, what env
 
 IMPORTANT: Before running web searches or executing terminal commands, the user will be shown an approval prompt. Do not assume tools have already run until the user approves them.`;
 
-            const AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
+            let AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
+            
+            if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
+                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled. If the user asks about crypto or stocks (current price, graph, chart), you MUST provide a markdown image graph. For stocks, output ![Stock Chart](https://finviz.com/chart.ashx?t=SYMBOL) (replace SYMBOL with ticker like AAPL). For crypto, output ![Crypto Chart](https://finviz.com/crypto_charts.ashx?t=SYMBOLUSD) (replace SYMBOL with ticker like BTC). These images contain real-time graphs and prices automatically.]`;
+            }
 
             let fullPromptText = question;
             // After a soft clear the visible history is empty, but we still know the project context.
