@@ -1484,11 +1484,30 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             font-size: 13px;
             line-height: 1.65;
             color: rgba(255, 255, 255, 0.88);
+            font-size: 14px;
+            color: #e2e8f0;
+            line-height: 1.6;
+            word-wrap: break-word;
+            unicode-bidi: plaintext;
+            text-align: start;
         }
         .chat-message.ai .markdown-body > :first-child,
         .chat-response .markdown-body > :first-child { margin-top: 0; }
         .chat-message.ai .markdown-body > :last-child,
         .chat-response .markdown-body > :last-child { margin-bottom: 0; }
+        .chat-message.ai .markdown-body p,
+        .chat-response .markdown-body p,
+        .chat-message.ai .markdown-body h1,
+        .chat-response .markdown-body h1,
+        .chat-message.ai .markdown-body h2,
+        .chat-response .markdown-body h2,
+        .chat-message.ai .markdown-body h3,
+        .chat-response .markdown-body h3,
+        .chat-message.ai .markdown-body li,
+        .chat-response .markdown-body li {
+            unicode-bidi: plaintext;
+            text-align: start;
+        }
         .chat-message.ai .markdown-body h2,
         .chat-response .markdown-body h2 {
             font-size: 15px;
