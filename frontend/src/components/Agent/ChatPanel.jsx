@@ -2694,7 +2694,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             </button>
 
                             <button 
-                                onClick={() => setEnableTools(!enableTools)}
+                                onClick={() => setShowToolConfig(!showToolConfig)}
                                 style={{ 
                                     padding: '6px', borderRadius: 'var(--radius-sm)', 
                                     background: enableTools ? 'var(--accent-primary)' : 'transparent', 
@@ -2702,29 +2702,28 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     border: `1px solid ${enableTools ? 'var(--accent-primary)' : 'var(--border-color)'}`,
                                     transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center'
                                 }}
-                                title={enableTools ? "Tools Enabled" : "Enable Tools"}
+                                title="Configure Tools"
                             >
                                 <Wrench size={14} />
                             </button>
 
-                            {enableTools && (
-                                <button 
-                                    onClick={() => setShowToolConfig(!showToolConfig)}
-                                    style={{ padding: '4px', color: 'var(--text-muted)' }}
-                                    title="Configure Tools"
-                                >
-                                    <Settings size={14} />
-                                </button>
-                            )}
-                            {showToolConfig && enableTools && (
+                            {showToolConfig && (
                                 <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '200px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px', marginBottom: '4px' }}>
-                                        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>Tool Configuration</span>
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 600, color: enableTools ? 'var(--success)' : 'var(--text-secondary)', cursor: 'pointer' }}>
+                                            <input 
+                                                type="checkbox" 
+                                                checked={enableTools}
+                                                onChange={() => setEnableTools(!enableTools)}
+                                                style={{ accentColor: 'var(--success)' }}
+                                            />
+                                            Enable Tools
+                                        </label>
                                         <button onClick={() => setShowToolConfig(false)} style={{ color: 'var(--text-muted)' }}><X size={14}/></button>
                                     </div>
 
                                     {/* Allowed Tools */}
-                                    <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px' }}>Allowed Tools</div>
+                                    <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', marginTop: '4px' }}>Allowed Tools</div>
                                     {['search_web', 'read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file'].map(t => (
                                         <label key={t} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-secondary)', cursor: 'pointer' }}>
                                             <input 
