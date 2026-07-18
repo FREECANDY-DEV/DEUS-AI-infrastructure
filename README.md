@@ -2,11 +2,9 @@
      DEUS · README · monochrome glass energy · 👁️
      ═══════════════════════════════════════════════════════════════ -->
 
-<p align="center">
-  <img align="left" width="80%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:4c1d95,100:1e293b&height=180&section=header&text=DEUS&fontSize=80&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=20&descAlignY=75&descAlign=62&descColor=c4b5fd"/>
-  <img align="right" src="frontend/public/eye.png" width="15%" style="max-width: 150px; border-radius: 50%; box-shadow: 0 0 20px rgba(96, 165, 250, 0.5); margin-top: 15px;" alt="Liquid Eye Avatar"/>
-  <br clear="all" />
-</p>
+<div align="center">
+  <img width="100%" src="readme-assets/deus-header.svg" alt="DEUS Header"/>
+</div>
 
 <div align="center">
 
