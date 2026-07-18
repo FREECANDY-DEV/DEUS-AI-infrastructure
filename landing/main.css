@@ -384,12 +384,12 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             flex-direction: column !important;
             justify-content: flex-start !important;
             gap: 0px !important;
-            max-width: 850px !important;
+            max-width: 100% !important;
             width: 100% !important;
             margin-left: auto !important;
             margin-right: auto !important;
-            padding-left: 16px !important;
-            padding-right: 16px !important;
+            padding-left: 20px !important;
+            padding-right: 20px !important;
             box-sizing: border-box !important;
         }
         body.chat-scrolled-down .ai-connection-alert {
@@ -1464,6 +1464,13 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         .chat-message { padding: 10px 14px; border-radius: 14px; max-width: min(92%, 720px); word-break: normal; overflow-wrap: break-word; hyphens: none; unicode-bidi: plaintext; text-align: start; line-height: 1.55; }
         .chat-message.user { align-self: flex-end; background: rgba(59, 130, 246, 0.18); border: 1px solid rgba(59, 130, 246, 0.28); border-bottom-right-radius: 4px; white-space: pre-wrap; min-width: 48px; }
         .chat-message.ai { align-self: flex-start; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-bottom-left-radius: 4px; max-width: min(94%, 780px); }
+        
+        body.chat-scrolled-down .chat-message,
+        body.chat-scrolled-down .chat-message.ai,
+        body.chat-scrolled-down .user-message-wrapper,
+        body.chat-scrolled-down .ai-message-wrapper {
+            max-width: 100% !important;
+        }
         .chat-response { font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.85); min-height: 20px; max-height: 130px; overflow-y: auto; padding: 0 6px; text-align: start; unicode-bidi: plaintext; transition: max-height 0.85s cubic-bezier(0.16, 1, 0.3, 1), padding 0.85s cubic-bezier(0.16, 1, 0.3, 1) !important; }
         .chat-response.empty { display: none; }
         .chat-history::-webkit-scrollbar { width: 4px; }

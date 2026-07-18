@@ -16,7 +16,7 @@ const FALLBACK_PATTERNS = [
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`,
 ];
 
-const GRID = { cols: 6, rows: 5, padX: 10, padY: 12, jitter: 0.08 };
+const GRID = { cols: 12, rows: 9, padX: 4, padY: 4, jitter: 0.35 };
 
 async function loadChatFontPatterns() {
     try {
@@ -42,7 +42,7 @@ function populatePatternGrid(container, patterns, itemClass) {
     const cellW = innerW / cols;
     const cellH = innerH / rows;
     const vw = Math.max(window.innerWidth || 1200, 320);
-    const baseFont = Math.max(5.2, Math.min(7.5, vw * 0.0055));
+    const baseFont = Math.max(4.0, Math.min(6.5, vw * 0.0045));
 
     for (let i = 0; i < total; i++) {
         const col = i % cols;
@@ -56,8 +56,8 @@ function populatePatternGrid(container, patterns, itemClass) {
         el.className = itemClass;
         el.textContent = patterns[Math.floor(Math.random() * patterns.length)];
 
-        const fontSize = (baseFont + Math.random() * 1.4).toFixed(2);
-        const scale = (0.52 + Math.random() * 0.16).toFixed(2);
+        const fontSize = (baseFont + Math.random() * 1.0).toFixed(2);
+        const scale = (0.2 + Math.random() * 0.25).toFixed(2);
         const rot = ((Math.random() - 0.5) * 14).toFixed(1);
         el.style.left = `${left}%`;
         el.style.top = `${top}%`;
