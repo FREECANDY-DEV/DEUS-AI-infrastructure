@@ -26,6 +26,10 @@ backend/data/ovpn/*
 .env
 .env.local
 backend/data/config.local.json
+backend/data/config.json
+
+# Backend runtime PID files (never commit)
+backend/data/*.pid
 
 # Ignore any IDE specific files
 .vscode/
