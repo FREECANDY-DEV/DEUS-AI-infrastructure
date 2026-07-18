@@ -31,7 +31,28 @@ async function cancelCursorRun(chatKey) {
 
 const loadCursorSdk = async () => import('@cursor/sdk');
 
-const flattenMessagesForCursor = (systemPrompt, messages) => {
+/** Detect whether the user's latest message explicitly asks to run/execute something. */
+const userAskedToRun = (messages) => {
+    const lastUser = [...(messages || [])].reverse().find((m) => m && m.role === 'user');
+    const text = String(lastUser?.content || '').toLowerCase();
+    if (!text) return false;
+    // English + Hebrew run/execute/launch/test/install/build intent
+    return /\b(run|execute|launch|start|serve|test|install|build|compile|deploy|npm start|npm run|pip install)\b/i.test(text)
+        || /(תריץ|להריץ|הרץ|תרוץ|תפעיל|להפעיל|הפעל|תתקין|להתקין|התקן|תבדוק|לבדוק|בדוק את|תשיק|תעלה שרת|הרם שרת|תבנה ותריץ)/.test(text);
+};
+
+/** Short, sharp execution policy placed LAST so composer weights it above the big system blob. */
+const buildExecutionPolicy = (wantsRun) => {
+    if (wantsRun) {
+        return 'EXECUTION POLICY: The user asked you to run something. You may use the shell/terminal, '
+            + 'but do ONLY what was requested — do not add extra commands or unrelated steps.';
+    }
+    return 'EXECUTION POLICY (STRICT): Do NOT run, execute, test, compile, launch, or start anything. '
+        + 'Do NOT use the shell/terminal tool at all. ONLY create or edit the exact files the user asked for, then stop. '
+        + 'Creating a file is NOT permission to run it. If you think something should be run, do not run it — just say the user can ask you to run it.';
+};
+
+const flattenMessagesForCursor = (systemPrompt, messages, executionPolicy = '') => {
     const parts = [];
     if (systemPrompt) parts.push(`System:\n${systemPrompt}`);
     for (const m of messages || []) {
@@ -54,6 +75,8 @@ const flattenMessagesForCursor = (systemPrompt, messages) => {
         }
         parts.push(`User:\n${m.content || ''}`);
     }
+    // Placed right before the assistant turn = most recent, highest-weight instruction.
+    if (executionPolicy) parts.push(`System (highest priority):\n${executionPolicy}`);
     parts.push('Assistant:');
     return parts.join('\n\n');
 };
@@ -77,7 +100,9 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
     const cwd = context.cwd || path.resolve(__dirname, '../../data/projects/default/code');
     const chatKey = context.chatId || 'default';
     const modelId = (!model || model === 'default') ? 'composer-2.5' : String(model);
-    const prompt = flattenMessagesForCursor(systemPrompt, messages);
+    const wantsRun = userAskedToRun(messages);
+    const executionPolicy = buildExecutionPolicy(wantsRun);
+    const prompt = flattenMessagesForCursor(systemPrompt, messages, executionPolicy);
 
     const isMissing = (err) => /not found|AgentNotFound|unknown agent/i.test(err?.message || String(err || ''));
 
@@ -135,7 +160,7 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
         status: 'starting',
     });
     try {
-        run = await agent.send(prompt);
+        run = await agent.send(prompt, { mode: 'agent' });
     } catch (sendErr) {
         if (!isMissing(sendErr)) {
             cursorActiveRuns.delete(chatKey);
@@ -143,7 +168,7 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
         }
         cursorAgents.delete(chatKey);
         agent = await createAgent();
-        run = await agent.send(prompt);
+        run = await agent.send(prompt, { mode: 'agent' });
     }
 
     if (isChatCancelled(chatKey)) {
@@ -395,7 +420,7 @@ function getEventArgsSafe(event) {
     return {};
 }
 
-const openaiAdapter = async (model, apiKey, baseURL, systemPrompt, messages, tools) => {
+const openaiAdapter = async (model, apiKey, baseURL, systemPrompt, messages, tools, onChunk) => {
     const client = new OpenAI({ apiKey, baseURL });
     const formattedMsgs = [{ role: 'system', content: systemPrompt }, ...messages.map(m => {
         const msg = { role: m.role, content: m.content || '' };
