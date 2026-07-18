@@ -1449,6 +1449,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             try { controller.abort(); } catch (_) { /* ignore */ }
         }, STREAM_TIMEOUT_MS);
 
+        let actualProvider = provider;
+        if (actualProvider !== 'ollama' && availableModels.some(m => m.name === model)) {
+            const knownCloud = ['gpt-', 'claude-', 'gemini-', 'composer', 'deepseek'];
+            if (!knownCloud.some(k => model.toLowerCase().includes(k))) {
+                actualProvider = 'ollama';
+            }
+        }
+
         try {
             const response = await fetch('http://localhost:3001/api/chat', {
                 method: 'POST',
@@ -1459,7 +1467,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 body: JSON.stringify({
                     messages: prepareMessagesForChatApi(msgsArray),
                     model,
-                    provider,
+                    provider: actualProvider,
                     apiKeys: {
                         openai: localStorage.getItem('deus_api_key_openai') || '',
                         anthropic: localStorage.getItem('deus_api_key_anthropic') || '',
@@ -1469,7 +1477,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         groq: localStorage.getItem('deus_api_key_groq') || '',
                     },
                     role,
-                    enableTools: provider === 'cursor' ? false : enableTools,
+                    enableTools: actualProvider === 'cursor' ? false : enableTools,
                     allowedTools,
                     permissions: systemAccess ? 'system' : 'workspace',
                     autoApprove,
