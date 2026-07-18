@@ -1035,6 +1035,8 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                     return [];
                 }
             }
+            subscribe(symbol, period, callback) {}
+            unsubscribe(symbol, period) {}
         }
 
         async function loadChart() {

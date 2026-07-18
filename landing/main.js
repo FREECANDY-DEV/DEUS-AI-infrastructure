@@ -3316,6 +3316,8 @@ exec(code)
                     return [];
                 }
             }
+            subscribe(symbol, period, callback) {}
+            unsubscribe(symbol, period) {}
         }
 
         async function loadChart() {
