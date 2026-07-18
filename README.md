@@ -2,15 +2,13 @@
      DEUS · README · monochrome glass energy · 👁️
      ═══════════════════════════════════════════════════════════════ -->
 
-<div align="center">
-  <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:4c1d95,100:1e293b&height=180&section=header&text=DEUS&fontSize=80&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=20&descAlignY=75&descAlign=62&descColor=c4b5fd"/>
-</div>
-
-<div align="center">
-
 <p align="center">
-  <img src="frontend/public/eye.png" width="180" style="border-radius: 50%; box-shadow: 0 0 20px rgba(96, 165, 250, 0.5);" alt="Liquid Eye Avatar"/>
+  <img align="left" width="80%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:4c1d95,100:1e293b&height=180&section=header&text=DEUS&fontSize=80&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=20&descAlignY=75&descAlign=62&descColor=c4b5fd"/>
+  <img align="right" src="frontend/public/eye.png" width="15%" style="max-width: 150px; border-radius: 50%; box-shadow: 0 0 20px rgba(96, 165, 250, 0.5); margin-top: 15px;" alt="Liquid Eye Avatar"/>
+  <br clear="all" />
 </p>
+
+<div align="center">
 
 <!-- intro eye · sourced from Chat_Fonts.txt · same as chat background -->
 <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=18&duration=3000&pause=1000&color=8B5CF6&center=true&vCenter=true&multiline=true&repeat=true&width=500&height=60&lines=%F0%9F%91%81%EF%B8%8F+watching+your+repo...;Liquid+AI+%E2%80%A2+Glass+UI+%E2%80%A2+Absolute+Chaos;Advanced+Agentic+Workflow;zero+cringe+guaranteed"/>
