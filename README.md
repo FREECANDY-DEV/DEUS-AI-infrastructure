@@ -157,6 +157,9 @@ every chat → own folder under `backend/data/projects/`
 - 🌐 **web search** — markdown reports, not ASCII database dumps  
 - ▶️ **`Run` button** — approve once → script executes instantly  
 - 📊 **quota meter** — track usage per API key shape  
+- 🗃️ **archive box** — drag & drop to archive notes  
+- 💥 **self-destruct** — clear active session traces  
+- 🧠 **multi-brain** — select any AI provider (Gemini, Claude, etc.)  
 
 </td>
 <td valign="top">
@@ -167,6 +170,9 @@ every chat → own folder under `backend/data/projects/`
 - 📄 **Docs** — person blueprints & dossiers  
 - 🎯 **Bounty** — kill-chain checklist · nmap · xterm panes  
 - 🔒 **VPN-aware** routing for recon shells  
+- 🕵️ **incognito mode** — chat without saving to history  
+- 📎 **file attachments** — attach files to context  
+- 📷 **camera vision** — enable camera for visual context  
 
 </td>
 </tr>
