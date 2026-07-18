@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes } from 'lucide-react';
+import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import RunningTasks from './RunningTasks';
@@ -1006,7 +1006,19 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     const [allowedTools, setAllowedTools] = useState(['read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file']);
     const [systemAccess, setSystemAccess] = useState(true);
     const [showRoleMenu, setShowRoleMenu] = useState(false);
-    const [showModelMenu, setShowModelMenu] = useState(false);
+    
+    const promptIdeas = [
+        "Build a Python script that organizes files in a directory by extension",
+        "Create a React Pomodoro timer application with customizable intervals",
+        "Write a shell script to automate backing up a PostgreSQL database",
+        "Develop a Chrome extension that summarizes long articles using AI",
+        "Build a real-time chat application using Node.js, Socket.io, and React",
+        "Create a CLI tool in Go to fetch and display the local weather forecast",
+        "Write a script that monitors a website for changes and sends an email alert",
+        "Develop a markdown to HTML converter tool in Python",
+        "Create a personal finance dashboard app with React and Chart.js",
+        "Build an AI-powered code reviewer using the OpenAI API"
+    ];
     const [showShellMenu, setShowShellMenu] = useState(false);
     const [terminalShell, setTerminalShell] = useState(() => safeStorage.getItem(TERMINAL_SHELL_STORAGE_KEY) || 'default');
     const [availableModels, setAvailableModels] = useState([]);
@@ -2679,6 +2691,18 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 title={allowedTools.includes('search_web') ? "Web Search Enabled" : "Enable Web Search"}
                             >
                                 <Globe size={14} />
+                            </button>
+                            <button 
+                                onClick={() => setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)])}
+                                style={{ 
+                                    padding: '6px', borderRadius: 'var(--radius-sm)', 
+                                    background: 'transparent', color: 'var(--text-secondary)',
+                                    border: '1px solid var(--border-color)',
+                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                }}
+                                title="Random Idea Prompt"
+                            >
+                                <Sparkles size={14} />
                             </button>
                             <button 
                                 onClick={() => setEnableTools(!enableTools)}

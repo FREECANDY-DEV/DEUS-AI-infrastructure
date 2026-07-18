@@ -2025,6 +2025,25 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             }
         };
 
+        if (randomIdeaBtn && chatInput) {
+            const promptIdeas = [
+                "Build a Python script that organizes files in a directory by extension",
+                "Create a React Pomodoro timer application with customizable intervals",
+                "Write a shell script to automate backing up a PostgreSQL database",
+                "Develop a Chrome extension that summarizes long articles using AI",
+                "Build a real-time chat application using Node.js, Socket.io, and React",
+                "Create a CLI tool in Go to fetch and display the local weather forecast",
+                "Write a script that monitors a website for changes and sends an email alert",
+                "Develop a markdown to HTML converter tool in Python",
+                "Create a personal finance dashboard app with React and Chart.js",
+                "Build an AI-powered code reviewer using the OpenAI API"
+            ];
+            randomIdeaBtn.addEventListener('click', () => {
+                chatInput.value = promptIdeas[Math.floor(Math.random() * promptIdeas.length)];
+                adjustTextareaHeight(chatInput);
+            });
+        }
+
         sendBtn.addEventListener('click', handleSendChat);
 
         // Format bytes utility
