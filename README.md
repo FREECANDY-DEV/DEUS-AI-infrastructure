@@ -135,6 +135,10 @@ every chat → own folder under `backend/data/projects/`
 <a name="feature-drop"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:0f172a,100:000000&height=48&section=header&text=%E2%9C%A8%20Feature%20Drop&fontSize=22&fontColor=86efac&animation=fadeIn"/>
 
+<div align="center">
+  <img src="readme-assets/feature_drop.png" width="400" alt="Feature Drop Illustration"/>
+</div>
+
 <table width="100%">
 <tr>
 <th width="50%">💬 Landing Chat</th>
@@ -181,6 +185,10 @@ every chat → own folder under `backend/data/projects/`
 <a name="surface-map"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:000000,100:1e293b&height=48&section=header&text=%F0%9F%97%BA%20Surface%20Map&fontSize=22&fontColor=60a5fa&animation=scaleIn"/>
 
+<div align="center">
+  <img src="readme-assets/surface_map.png" width="400" alt="Surface Map Illustration"/>
+</div>
+
 | 🧭 Surface | 🔗 Route | 🎮 What you do there |
 |:---:|:---:|:---|
 | 🏠 **Landing** | `/` | chat · settings · inline code run · eye candy |
@@ -193,6 +201,10 @@ every chat → own folder under `backend/data/projects/`
 
 <a name="boot-sequence"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:14532d,100:000000&height=48&section=header&text=%F0%9F%9A%80%20Boot%20Sequence%20%283%20commands%29&fontSize=22&fontColor=4ade80&animation=fadeIn"/>
+
+<div align="center">
+  <img src="readme-assets/boot_sequence.png" width="400" alt="Boot Sequence Illustration"/>
+</div>
 
 ### 📋 you need
 
@@ -242,6 +254,10 @@ run.bat
 <a name="plug-in-your-brain-api-keys"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:4c1d95,100:000000&height=48&section=header&text=%F0%9F%A7%A0%20Plug%20In%20Your%20Brain%20%28API%20Keys%29&fontSize=20&fontColor=c4b5fd&animation=scaleIn"/>
 
+<div align="center">
+  <img src="readme-assets/brain_plugin.png" width="400" alt="Brain Plugin Illustration"/>
+</div>
+
 | 🤖 Provider | 🔑 Key vibe | 📍 Where |
 |:---:|:---|:---|
 | 🖱 **Cursor** | `crsr_…` / `key_…` | [cursor.com/dashboard](https://cursor.com/dashboard) |
@@ -266,6 +282,10 @@ template:
 <a name="security"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:7f1d1d,100:000000&height=48&section=header&text=%F0%9F%94%90%20Security%20%28no%20keys%20in%20git%20pls%29&fontSize=20&fontColor=fca5a5&animation=fadeIn"/>
 
+<div align="center">
+  <img src="readme-assets/security_lock.png" width="400" alt="Security Illustration"/>
+</div>
+
 ```diff
 - NEVER commit API keys, .ovpn profiles, or backend/data/projects/
 + DO use Settings UI or config.local.json
@@ -277,6 +297,10 @@ template:
 
 <a name="repo-layout"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:000000,100:334155&height=48&section=header&text=%F0%9F%93%81%20Repo%20Layout&fontSize=22&fontColor=94a3b8&animation=fadeIn"/>
+
+<div align="center">
+  <img src="readme-assets/repo_layout.png" width="400" alt="Repo Layout Illustration"/>
+</div>
 
 ```text
 DEUS-AI-infrastructure/
@@ -295,6 +319,10 @@ DEUS-AI-infrastructure/
 
 <a name="stack-pills"></a>
 <img src="https://capsule-render.vercel.app/api?type=soft&color=0:0c4a6e,100:000000&height=48&section=header&text=%F0%9F%A7%B1%20Stack%20Pills&fontSize=22&fontColor=7dd3fc&animation=fadeIn"/>
+
+<div align="center">
+  <img src="readme-assets/stack_pills.png" width="400" alt="Stack Pills Illustration"/>
+</div>
 
 <div align="center">
 
