@@ -515,9 +515,22 @@ const availableFunctions = {
           cwd = resolved.targetPath;
       }
 
-      if (args.is_background) {
+      // Servers / watchers must run as tracked background tasks — otherwise they
+      // block the turn and get swept as orphans when it ends (the "server dies /
+      // can't be stopped" bug). Auto-promote long-running commands unless the
+      // caller explicitly asked for a foreground run (is_background === false).
+      let runInBackground = args.is_background === true;
+      if (!runInBackground && args.is_background !== false) {
+          try {
+              const { looksLikeLongRunningCommand } = require('../utils/cursor-shell-tracker');
+              if (looksLikeLongRunningCommand(args.command)) runInBackground = true;
+          } catch (_) { /* ignore */ }
+      }
+      if (runInBackground) {
           const taskId = spawnBackgroundTask(args.command, cwd, null, shellType, 'agent', chatId);
-          return `Running task started with ID: ${taskId}\nUse the manage_running_tasks tool to list or kill it.`;
+          return `Server/long-running process started as a background task (ID: ${taskId}).\n`
+              + `It keeps running after this turn and is listed under Running Tasks.\n`
+              + `To stop it, use manage_running_tasks with action "kill" and this taskId, or the Running Tasks panel / stop button in the UI.`;
       }
 
       return new Promise((resolve) => {
@@ -792,6 +805,12 @@ router.post('/', async (req, res) => {
 - Use bash syntax: '&&', '||', export, rm -rf. Forward-slash paths. Windows drives appear as /c/Users/... .`,
             };
             systemPrompt += `\n\n${SHELL_GUIDANCE[shellNorm] || SHELL_GUIDANCE.bash}\nAlways write terminal commands in the dialect of the ACTIVE shell above. If a command fails with a shell-syntax error (e.g. "The token '&&' is not a valid statement separator"), rewrite it for the active shell and try again.`;
+
+            systemPrompt += `\n\nSERVERS & LONG-RUNNING PROCESSES:
+- To start a server or any long-running process (flask run, python app.py, npm start/run dev, uvicorn, node server, http.server, watchers), call run_terminal_command with is_background: true. It then keeps running after your turn and appears under "Running Tasks".
+- You CAN stop it yourself: call manage_running_tasks with action "list" to see running tasks, then action "kill" with the taskId. You are NOT powerless here — never tell the user you cannot stop a process; use manage_running_tasks.
+- To check whether a server is up, prefer curl/Invoke-WebRequest against its URL rather than running the blocking server again. Do NOT re-run the same check command many times — run it once and report the result.
+- The user can also stop any process from the Running Tasks panel (list-checks icon) in the toolbar.`;
 
             systemPrompt += `\n\nCRITICAL TOOL INSTRUCTION:
 You act on the user's computer using these tools: ${toolNames}.

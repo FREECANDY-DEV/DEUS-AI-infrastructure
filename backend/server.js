@@ -266,6 +266,65 @@ app.get(/.*/, (req, res) => {
 
 const PORT = process.env.PORT || 3001;
 
-app.listen(PORT, () => {
+// --- Zombie prevention: single-instance PID lock ---------------------------
+// Every start records its PID. A new start kills a still-alive previous DEUS
+// server (leftover from a crash/restart) before binding the port, so old
+// instances can never pile up as memory-eating zombies. Only touches our own
+// recorded PID — never other node/Cursor processes, chats, or data.
+const pidLockFile = path.join(__dirname, 'data', '.deus-server.pid');
+function reapPreviousInstance() {
+    try {
+        const fsSync = require('fs');
+        if (!fsSync.existsSync(pidLockFile)) return;
+        const prev = parseInt(fsSync.readFileSync(pidLockFile, 'utf8').trim(), 10);
+        if (Number.isFinite(prev) && prev > 0 && prev !== process.pid) {
+            try { process.kill(prev, 0); } catch (_) { return; } // not alive → nothing to do
+            try {
+                if (process.platform === 'win32') {
+                    require('child_process').execSync(`taskkill /PID ${prev} /T /F`, { stdio: 'ignore', windowsHide: true });
+                } else {
+                    process.kill(prev, 'SIGKILL');
+                }
+                console.log(`[deus] reaped previous server instance PID ${prev}`);
+            } catch (_) { /* ignore */ }
+        }
+    } catch (_) { /* ignore */ }
+}
+function writePidLock() {
+    try {
+        const fsSync = require('fs');
+        fsSync.mkdirSync(path.dirname(pidLockFile), { recursive: true });
+        fsSync.writeFileSync(pidLockFile, String(process.pid), 'utf8');
+    } catch (_) { /* ignore */ }
+}
+function clearPidLock() {
+    try {
+        const fsSync = require('fs');
+        if (fsSync.existsSync(pidLockFile)) {
+            const cur = parseInt(fsSync.readFileSync(pidLockFile, 'utf8').trim(), 10);
+            if (cur === process.pid) fsSync.unlinkSync(pidLockFile);
+        }
+    } catch (_) { /* ignore */ }
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    try { process.on(sig, () => { clearPidLock(); process.exit(0); }); } catch (_) {}
+}
+process.on('exit', clearPidLock);
+
+reapPreviousInstance();
+writePidLock();
+
+const server = app.listen(PORT, () => {
   console.log(`Backend server running on http://localhost:${PORT}`);
+});
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`[deus] port ${PORT} still in use — retrying once after reaping...`);
+    reapPreviousInstance();
+    setTimeout(() => {
+      try { server.listen(PORT); } catch (_) {}
+    }, 800);
+  } else {
+    console.error('[deus] server listen error:', err);
+  }
 });
