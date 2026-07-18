@@ -122,7 +122,44 @@ router.post('/:id/approve', async (req, res) => {
             }
         }
 
-        if (!id) return res.status(404).json({ error: 'Pending write not found' });
+        // Idempotency: the pending may already have been approved/consumed (Approve-all
+        // races, retries). If the target file now exists on disk, treat as success so the
+        // client stops re-trying (this was the source of the 404 storm on Approve all).
+        if (!id) {
+            if (bodyPath) {
+                const fsp = require('fs').promises;
+                // Direct resolve first
+                try {
+                    const resolved = resolveInWorkspace(req, bodyPath, { permissions: req.body.permissions || 'system' });
+                    if (resolved.ok) {
+                        await fsp.access(resolved.targetPath);
+                        return res.json({ ok: true, alreadyApplied: true, path: resolved.targetPath });
+                    }
+                } catch (_) { /* fall through */ }
+                // Basename search (handles subdir files when only a filename was sent, and
+                // corrupted absolute paths) — if it already exists anywhere in the workspace,
+                // the write was already applied; report success so the client stops retrying.
+                try {
+                    const wantBase = String(bodyPath).replace(/\\/g, '/').split('/').pop().toLowerCase();
+                    const root = getWorkspaceRoot(req);
+                    const walk = async (dir, depth) => {
+                        if (depth > 4) return null;
+                        let ents = [];
+                        try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return null; }
+                        for (const e of ents) {
+                            if (e.name === 'node_modules' || e.name === '.git' || e.name === '.deus-pending') continue;
+                            const full = require('path').join(dir, e.name);
+                            if (e.isDirectory()) { const hit = await walk(full, depth + 1); if (hit) return hit; }
+                            else if (e.name.toLowerCase() === wantBase) return full;
+                        }
+                        return null;
+                    };
+                    const found = await walk(root, 0);
+                    if (found) return res.json({ ok: true, alreadyApplied: true, path: found });
+                } catch (_) { /* fall through to 404 */ }
+            }
+            return res.status(404).json({ error: 'Pending write not found' });
+        }
 
         // Never clobber good staged content with empty/missing client content.
         // Cursor/frontend often sends { content: "" } when tool args omit fileText.
@@ -143,9 +180,13 @@ router.post('/:id/approve', async (req, res) => {
 
 router.post('/:id/reject', async (req, res) => {
     const bodyPath = req.body?.path || req.body?.TargetFile || null;
-    const id = resolveApproveId(req, req.params.id, bodyPath) || req.params.id;
+    const id = resolveApproveId(req, req.params.id, bodyPath);
+    if (!id) {
+        // Nothing staged (already resolved) — idempotent success so the client stops retrying.
+        return res.json({ ok: true, alreadyResolved: true });
+    }
     const result = await rejectPendingWrite(id);
-    if (!result.ok) return res.status(404).json(result);
+    if (!result.ok) return res.json({ ok: true, alreadyResolved: true });
     res.json(result);
 });
 

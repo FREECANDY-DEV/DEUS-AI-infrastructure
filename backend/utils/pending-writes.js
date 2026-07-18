@@ -200,9 +200,26 @@ function findPendingByPath(targetPath, chatId = null) {
         if (p.status !== 'pending') continue;
         if (chatId && String(p.chatId || '') !== String(chatId)) continue;
         const rel = String(p.relPath || '').replace(/\\/g, '/').toLowerCase();
+        const tgt = String(p.targetPath || '').replace(/\\/g, '/').toLowerCase();
         if (rel && (rel === want || rel.endsWith('/' + want) || want.endsWith('/' + rel))) {
             return publicPending(p);
         }
+        if (tgt && (tgt === want || tgt.endsWith('/' + want) || want.endsWith('/' + tgt))) {
+            return publicPending(p);
+        }
+    }
+    // Last resort: unambiguous basename match within the chat (handles corrupted/duplicated
+    // absolute paths and relative-vs-absolute mismatches, e.g. C:/Users/USER/USER/...).
+    const wantBase = want.split('/').pop();
+    if (wantBase) {
+        const matches = [];
+        for (const p of pendingWrites.values()) {
+            if (p.status !== 'pending') continue;
+            if (chatId && String(p.chatId || '') !== String(chatId)) continue;
+            const base = String(p.targetPath || p.relPath || '').replace(/\\/g, '/').toLowerCase().split('/').pop();
+            if (base && base === wantBase) matches.push(p);
+        }
+        if (matches.length === 1) return publicPending(matches[0]);
     }
     return null;
 }
