@@ -35,15 +35,9 @@
 
 <!-- ascii wallpaper strip -->
 <!-- DEUS_ASCII_GRID -->
-<table width="100%">
-<tr>
-<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Eye" src="readme-assets/pattern-1-eye.svg"/></td>
-<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Wave" src="readme-assets/pattern-2-wave.svg"/></td>
-<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Figure" src="readme-assets/pattern-3-figure.svg"/></td>
-<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/></td>
-<td align="center" width="20%"><img width="100%" style="max-width: 150px" alt="Orb" src="readme-assets/pattern-5-orb.svg"/></td>
-</tr>
-</table>
+<p align="center">
+<img width="6.5%" alt="Eye" src="readme-assets/pattern-1-eye.svg"/><img width="6.5%" alt="Wave" src="readme-assets/pattern-2-wave.svg"/><img width="6.5%" alt="Figure" src="readme-assets/pattern-3-figure.svg"/><img width="6.5%" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/><img width="6.5%" alt="Orb" src="readme-assets/pattern-5-orb.svg"/><img width="6.5%" alt="Eye" src="readme-assets/pattern-1-eye.svg"/><img width="6.5%" alt="Wave" src="readme-assets/pattern-2-wave.svg"/><img width="6.5%" alt="Figure" src="readme-assets/pattern-3-figure.svg"/><img width="6.5%" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/><img width="6.5%" alt="Orb" src="readme-assets/pattern-5-orb.svg"/><img width="6.5%" alt="Eye" src="readme-assets/pattern-1-eye.svg"/><img width="6.5%" alt="Wave" src="readme-assets/pattern-2-wave.svg"/><img width="6.5%" alt="Figure" src="readme-assets/pattern-3-figure.svg"/><img width="6.5%" alt="Portrait" src="readme-assets/pattern-4-portrait.svg"/><img width="6.5%" alt="Orb" src="readme-assets/pattern-5-orb.svg"/>
+</p>
 <sub>chat wallpaper · all 5 patterns · <code>landing/Chat_Fonts.txt</code></sub>
 <!-- /DEUS_ASCII_GRID -->
 
