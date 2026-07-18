@@ -77,6 +77,10 @@
 > Landing chat with a **WebGL eye** that actually blinks at you. Sticky-note sessions. Markdown web search.  
 > Inline **script runner**. Monaco **Pro IDE**. Bounty **recon terminals**. One Express backend. Zero fluff.
 
+<div align="center">
+  <img src="readme-assets/architecture-isometric.png" width="400" alt="DEUS Architecture Blueprint"/>
+</div>
+
 <table width="100%">
 <tr>
 <td align="center" width="33%">
