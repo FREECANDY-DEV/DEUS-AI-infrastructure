@@ -3947,7 +3947,10 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
                 AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines), you MUST output a code block with language \`trading\` containing a JSON payload to render the DEUS Advanced Chart.
+You are an expert technical analyst and professional trader. When the user asks for chart analysis, you must proactively apply advanced trading techniques (Support/Resistance, Fibonacci Retracements, Breakouts, Trendlines) and explain your reasoning.
+1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines or Fibonacci), you MUST output a code block with language \`trading\` containing a JSON payload to render the DEUS Advanced Chart.
+2. If the user asks for Fibonacci retracements, or if it fits the analysis, automatically generate multiple lines in the \`lines\` array representing the standard Fibonacci levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%) calculated between the relevant high and low prices. Label them in the \`title\` field (e.g. "Fib 0.618" or "Fib 0.618 (Support)").
+3. If the user asks you to analyze based on "current price" or "how you think is right", make an educated estimate of the current major support/resistance levels or swing highs/lows for the given asset, and plot them.
 Example for Bitcoin with lines and markers:
 \`\`\`trading
 { "symbol": "BTCUSDT", "exchange": "BINANCE", "lines": [ { "price": 65000, "color": "#f23645", "title": "Resistance" }, { "price": 60000, "color": "#089981", "title": "Support" } ], "markers": [ { "time": 1700000000, "position": "belowBar", "color": "#089981", "shape": "arrowUp", "text": "Buy" } ] }
@@ -3956,8 +3959,8 @@ Example for Apple (stock):
 \`\`\`trading
 { "symbol": "AAPL", "exchange": "NASDAQ", "lines": [] }
 \`\`\`
-2. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted.
-3. Act as an expert trading assistant.]`;
+4. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted.
+5. Act as an expert trading assistant.]`;
             }
 
             let fullPromptText = question;
