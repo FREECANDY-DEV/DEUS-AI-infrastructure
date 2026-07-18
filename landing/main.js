@@ -3265,199 +3265,97 @@ exec(code)
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
-    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.umd.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.min.css">
     <style>
         body { margin: 0; padding: 0; background: #131722; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
-        
-        /* Top Toolbar */
-        .tv-top-toolbar { height: 38px; border-bottom: 1px solid #2a2e39; display: flex; align-items: center; padding: 0 16px; gap: 16px; font-size: 14px; background: #131722; flex-shrink: 0; }
-        .tv-symbol-wrap { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #d1d4dc; }
-        .tv-symbol-exchange { color: #787b86; font-size: 12px; font-weight: 400; }
-        .tv-divider { width: 1px; height: 20px; background: #2a2e39; }
-        .tv-timeframes { display: flex; gap: 12px; color: #787b86; font-weight: 500; }
-        .tv-timeframes span.active { color: #2962ff; }
-        .tv-indicators { color: #d1d4dc; display: flex; align-items: center; gap: 6px; }
-        
-        /* Main Area */
-        .tv-main { display: flex; flex: 1; min-height: 0; }
-        
-        /* Left Toolbar */
-        .tv-left-toolbar { width: 52px; border-right: 1px solid #2a2e39; background: #131722; display: flex; flex-direction: column; align-items: center; padding-top: 8px; gap: 16px; flex-shrink: 0; }
-        .tv-tool-icon { width: 24px; height: 24px; fill: #787b86; opacity: 0.8; }
-        .tv-tool-icon.active { fill: #2962ff; opacity: 1; }
-        
-        /* Chart Container */
-        .tv-chart-wrapper { flex: 1; position: relative; }
-        #chart-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
-        
+        #chart-container { width: 100%; height: 100%; }
         .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #2962ff; font-weight: 500; font-size: 14px; z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 10px; }
         .spinner { width: 24px; height: 24px; border: 2px solid rgba(41, 98, 255, 0.3); border-top-color: #2962ff; border-radius: 50%; animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
-        
-        .watermark { position: absolute; bottom: 20px; left: 20px; z-index: 2; font-size: 40px; font-weight: 900; color: rgba(255, 255, 255, 0.04); pointer-events: none; letter-spacing: 2px; }
-        
-        /* Legend Overlay */
-        .legend { position: absolute; top: 12px; left: 16px; z-index: 2; pointer-events: none; }
-        .legend-title { font-size: 18px; font-weight: 700; color: #d1d4dc; display: flex; align-items: center; gap: 8px; }
-        .legend-price { font-size: 14px; display: flex; gap: 8px; margin-top: 4px; font-family: monospace; }
-        .val-up { color: #089981; }
-        .val-down { color: #f23645; }
     </style>
 </head>
 <body>
-    <div class="tv-top-toolbar">
-        <div class="tv-symbol-wrap">
-            <span id="header-symbol">BTCUSDT</span>
-            <span class="tv-symbol-exchange" id="header-exchange">BINANCE</span>
-        </div>
-        <div class="tv-divider"></div>
-        <div class="tv-timeframes">
-            <span>1m</span><span>15m</span><span>1H</span><span class="active">1D</span><span>1W</span>
-        </div>
-        <div class="tv-divider"></div>
-        <div class="tv-indicators">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-            Indicators
-        </div>
-    </div>
-    
-    <div class="tv-main">
-        <div class="tv-left-toolbar">
-            <svg class="tv-tool-icon" viewBox="0 0 28 28"><path fill-rule="evenodd" clip-rule="evenodd" d="M14 6a1 1 0 0 0-1 1v6H7a1 1 0 1 0 0 2h6v6a1 1 0 1 0 2 0v-6h6a1 1 0 1 0 0-2h-6V7a1 1 0 0 0-1-1z"/></svg>
-            <svg class="tv-tool-icon active" viewBox="0 0 28 28"><path d="M7.5 13h13v2h-13z"/></svg>
-            <svg class="tv-tool-icon" viewBox="0 0 28 28"><path d="M14 21a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm0 2a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"/></svg>
-            <svg class="tv-tool-icon" viewBox="0 0 28 28"><path d="M10 7.5h8v2h-8zM10 13h8v2h-8zM10 18.5h8v2h-8z"/></svg>
-        </div>
-        <div class="tv-chart-wrapper">
-            <div id="loading" class="loading"><div class="spinner"></div><span>Loading chart data...</span></div>
-            <div class="legend">
-                <div class="legend-title" id="legend-title">BTCUSDT</div>
-                <div class="legend-price" id="legend-price">
-                    <span>O <span id="val-o">--</span></span>
-                    <span>H <span id="val-h">--</span></span>
-                    <span>L <span id="val-l">--</span></span>
-                    <span>C <span id="val-c">--</span></span>
-                </div>
-            </div>
-            <div class="watermark">DEUS Trading Engine</div>
-            <div id="chart-container"></div>
-        </div>
-    </div>
-    
+    <div id="loading" class="loading"><div class="spinner"></div><span>Loading chart data...</span></div>
+    <div id="chart-container"></div>
     <script>
+        class BinanceDatafeed {
+            searchSymbols(search) {
+                return Promise.resolve([]);
+            }
+            async getHistoryKLineData(symbol, period, from, to) {
+                let interval = '1d';
+                if (period.timespan === 'minute') {
+                    interval = period.multiplier + 'm';
+                } else if (period.timespan === 'hour') {
+                    interval = period.multiplier + 'h';
+                } else if (period.timespan === 'day') {
+                    interval = period.multiplier + 'd';
+                } else if (period.timespan === 'week') {
+                    interval = period.multiplier + 'w';
+                } else if (period.timespan === 'month') {
+                    interval = period.multiplier + 'M';
+                }
+                
+                const url = \`https://api.binance.com/api/v3/klines?symbol=\${symbol.ticker.replace(/[^A-Z0-9]/g, '')}&interval=\${interval}&limit=500\`;
+                try {
+                    const res = await fetch(url);
+                    if (!res.ok) return [];
+                    const rawData = await res.json();
+                    return rawData.map(d => ({
+                        timestamp: d[0],
+                        open: parseFloat(d[1]),
+                        high: parseFloat(d[2]),
+                        low: parseFloat(d[3]),
+                        close: parseFloat(d[4]),
+                        volume: parseFloat(d[5]),
+                        turnover: parseFloat(d[7])
+                    }));
+                } catch(e) {
+                    return [];
+                }
+            }
+        }
+
         async function loadChart() {
             try {
                 const config = JSON.parse('${safeConfigStr}');
                 const symbol = config.symbol || 'BTCUSDT';
                 const exchange = config.exchange || 'BINANCE';
                 
-                document.getElementById('header-symbol').innerText = symbol;
-                document.getElementById('header-exchange').innerText = exchange;
-                document.getElementById('legend-title').innerText = symbol + ' • 1D • ' + exchange;
-                
-                let url = \`https://api.binance.com/api/v3/klines?symbol=\${symbol.replace(/[^A-Z0-9]/g, '')}&interval=1d&limit=300\`;
-                
-                let res;
-                try {
-                    res = await fetch(url);
-                } catch(e) {
-                    throw new Error('CORS or Network Blocked. Disable Adblock or use a VPN.');
-                }
-                
-                if (!res.ok) throw new Error('Symbol not found on Binance API.');
-                
-                const rawData = await res.json();
-                
-                if (!rawData || rawData.length === 0) throw new Error('No data returned from API.');
-                
-                const data = rawData.map(d => ({
-                    time: d[0] / 1000,
-                    open: parseFloat(d[1]),
-                    high: parseFloat(d[2]),
-                    low: parseFloat(d[3]),
-                    close: parseFloat(d[4])
-                }));
-
                 document.getElementById('loading').style.display = 'none';
-                
-                if (typeof LightweightCharts === 'undefined') {
-                    throw new Error('LightweightCharts library failed to load (CDN blocked).');
-                }
-                
-                const container = document.getElementById('chart-container');
-                const chartOptions = { 
-                    width: container.clientWidth || 600,
-                    height: container.clientHeight || 400,
-                    layout: { textColor: '#d1d4dc', background: { type: 'solid', color: 'transparent' } },
-                    grid: { vertLines: { color: '#2a2e39', style: 1 }, horzLines: { color: '#2a2e39', style: 1 } },
-                    timeScale: { borderColor: '#2a2e39', timeVisible: true, rightOffset: 12 },
-                    crosshair: { mode: 1, vertLine: { color: '#758696', labelBackgroundColor: '#131722' }, horzLine: { color: '#758696', labelBackgroundColor: '#131722' } },
-                    rightPriceScale: { borderColor: '#2a2e39' }
-                };
-                
-                const chart = LightweightCharts.createChart(container, chartOptions);
-                const candlestickSeries = chart.addCandlestickSeries({
-                    upColor: '#089981', downColor: '#f23645', borderVisible: false, wickUpColor: '#089981', wickDownColor: '#f23645',
-                    priceFormat: { type: 'price', precision: 6, minMove: 0.000001 }
-                });
-                
-                candlestickSeries.setData(data);
 
-                // Add Support/Resistance lines
+                const chart = new KLineChartPro.KLineChartPro({
+                    container: document.getElementById('chart-container'),
+                    theme: 'dark',
+                    symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
+                    period: { multiplier: 1, timespan: 'day', text: '1D' },
+                    datafeed: new BinanceDatafeed()
+                });
+
                 const lines = config.lines || [];
-                if (lines.length > 0) {
-                    lines.forEach(line => {
-                        if (line.price !== undefined) {
-                            candlestickSeries.createPriceLine({
-                                price: parseFloat(line.price),
-                                color: line.color || '#2962ff',
-                                lineWidth: 2,
-                                lineStyle: LightweightCharts.LineStyle.Solid,
-                                axisLabelVisible: true,
-                                title: line.title || '',
+                const overlays = config.overlays || [];
+                const allOverlays = [...lines, ...overlays];
+                
+                if (allOverlays.length > 0) {
+                    const klineChart = chart.getWidget().getChart();
+                    allOverlays.forEach(overlay => {
+                        if (overlay.price !== undefined) {
+                            klineChart.createOverlay({
+                                name: 'horizontalStraightLine',
+                                extendData: overlay.title,
+                                points: [{ value: parseFloat(overlay.price) }],
+                                styles: {
+                                    line: {
+                                        color: overlay.color || '#2962ff'
+                                    }
+                                }
                             });
+                        } else if (overlay.name) {
+                            klineChart.createOverlay(overlay);
                         }
                     });
                 }
-                
-                // Add Markers (Buy/Sell signals)
-                const markers = config.markers || [];
-                if (markers.length > 0) {
-                    // Match marker times to available data times to avoid errors
-                    const validMarkers = markers.filter(m => data.some(d => d.time === m.time)).sort((a,b) => a.time - b.time);
-                    if(validMarkers.length > 0) candlestickSeries.setMarkers(validMarkers);
-                }
-                
-                chart.timeScale().fitContent();
-                
-                // Update Legend on crosshair move
-                function updateLegend(param) {
-                    const o = document.getElementById('val-o');
-                    const h = document.getElementById('val-h');
-                    const l = document.getElementById('val-l');
-                    const c = document.getElementById('val-c');
-                    if (param && param.time && param.seriesData && param.seriesData.get(candlestickSeries)) {
-                        const price = param.seriesData.get(candlestickSeries);
-                        o.innerText = price.open.toFixed(2);
-                        h.innerText = price.high.toFixed(2);
-                        l.innerText = price.low.toFixed(2);
-                        c.innerText = price.close.toFixed(2);
-                        c.className = price.close >= price.open ? 'val-up' : 'val-down';
-                    } else if (data.length > 0) {
-                        const last = data[data.length - 1];
-                        o.innerText = last.open.toFixed(2);
-                        h.innerText = last.high.toFixed(2);
-                        l.innerText = last.low.toFixed(2);
-                        c.innerText = last.close.toFixed(2);
-                        c.className = last.close >= last.open ? 'val-up' : 'val-down';
-                    }
-                }
-                chart.subscribeCrosshairMove(updateLegend);
-                updateLegend({}); // Init legend
-                
-                window.addEventListener('resize', () => {
-                    chart.applyOptions({ width: container.clientWidth || 600, height: container.clientHeight || 400 });
-                });
             } catch(e) {
                 const loader = document.getElementById('loading');
                 loader.style.display = 'flex';
