@@ -3317,7 +3317,7 @@ exec(code)
                             const iframe = document.createElement('iframe');
                             iframe.src = src;
                             iframe.style.width = '100%';
-                            iframe.style.height = '400px';
+                            iframe.style.height = '500px';
                             iframe.style.border = 'none';
                             iframe.style.borderRadius = '8px';
                             iframe.style.margin = '10px 0';
@@ -3720,7 +3720,12 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             let AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
-                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled. If the user asks about crypto or stocks (current price, graph, chart), you MUST provide a markdown image graph. For stocks, output ![Stock Chart](https://s.tradingview.com/widgetembed/?symbol=SYMBOL&interval=D&theme=dark) (replace SYMBOL with ticker like AAPL). For crypto, output ![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:SYMBOLUSDT&interval=D&theme=dark) (replace SYMBOL with ticker like BTC). These images will automatically convert to live interactive charts.]`;
+                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
+1. If asked about crypto or stocks (current price, graph, chart), you MUST provide a markdown image graph. For stocks: ![Stock Chart](https://s.tradingview.com/widgetembed/?symbol=SYMBOL&interval=D&theme=dark&hidesidetoolbar=0) (replace SYMBOL with ticker like AAPL). For crypto: ![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:SYMBOLUSDT&interval=D&theme=dark&hidesidetoolbar=0) (replace SYMBOL).
+2. These images will automatically convert to LIVE interactive TradingView charts in the UI. DO NOT say you are providing a static image.
+3. You CANNOT programmatically draw custom lines (support/resistance) on this chart via URL. If the user asks you to draw lines or do complex technical analysis, you MUST provide the exact price levels in your text response, and instruct the user to use the drawing tools located on the left toolbar of the interactive chart to draw the lines themselves.
+4. You CAN add built-in indicators by appending to the URL, e.g., &studies=RSI@tv-basicstudies,MACD@tv-basicstudies.
+5. Act as an expert trading assistant.]`;
             }
 
             let fullPromptText = question;

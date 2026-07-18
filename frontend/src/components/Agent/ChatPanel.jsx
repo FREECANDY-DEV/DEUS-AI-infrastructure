@@ -954,6 +954,13 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                     pre({node, children}) {
                                         return <>{children}</>;
                                     },
+                                    img({node, src, alt, ...props}) {
+                                        if (src && src.includes('tradingview.com/widgetembed')) {
+                                            return <iframe src={src} style={{width:'100%', height:'500px', border:'none', borderRadius:'8px', margin:'10px 0'}} title={alt} />;
+                                        }
+                                        if (!src || src.trim() === '' || src === window.location.href) return null;
+                                        return <img src={src} alt={alt} {...props} style={{ maxWidth: '100%', borderRadius: 'var(--radius-sm)', margin:'10px 0' }} onError={(e) => e.target.style.display = 'none'} />;
+                                    },
                                     code({node, inline, className, children, ...props}) {
                                         const text = String(children).replace(/\n$/, '');
                                         const match = /language-(\w+)/.exec(className || '');
