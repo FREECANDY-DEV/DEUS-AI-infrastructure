@@ -3249,8 +3249,90 @@ exec(code)
   </script>
 </body>
 </html>`;
-                                } else {
+                                } else if (l === 'html') {
                                     iframe.srcdoc = `<!DOCTYPE html><html><body><pre style="white-space: pre-wrap; font-family: system-ui; padding: 20px;">${codeText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`;
+                                } else if (l === 'trading') {
+                                    // Parse the trading JSON and generate lightweight chart code
+                                    try {
+                                        const config = JSON.parse(codeText);
+                                        const symbol = config.symbol || 'BTCUSDT';
+                                        
+                                        const chartHtml = `
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
+    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #0f172a; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; }
+        #chart-container { width: 100vw; height: 100vh; }
+        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading">Loading market data...</div>
+    <div id="chart-container"></div>
+    <script>
+        async function loadChart() {
+            try {
+                // Fetch historical data from Binance
+                const res = await fetch('https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1d&limit=200');
+                if (!res.ok) throw new Error('Network error');
+                const rawData = await res.json();
+                
+                const data = rawData.map(d => ({
+                    time: d[0] / 1000,
+                    open: parseFloat(d[1]),
+                    high: parseFloat(d[2]),
+                    low: parseFloat(d[3]),
+                    close: parseFloat(d[4])
+                }));
+
+                document.getElementById('loading').style.display = 'none';
+
+                const chartOptions = { 
+                    layout: { textColor: '#d1d5db', background: { type: 'solid', color: '#0f172a' } },
+                    grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
+                    timeScale: { borderColor: '#334155', timeVisible: true }
+                };
+                const chart = LightweightCharts.createChart(document.getElementById('chart-container'), chartOptions);
+                const candlestickSeries = chart.addCandlestickSeries({
+                    upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+                });
+                
+                candlestickSeries.setData(data);
+
+                // Add AI generated price lines
+                const lines = ${JSON.stringify(config.lines || [])};
+                lines.forEach(line => {
+                    candlestickSeries.createPriceLine({
+                        price: line.price,
+                        color: line.color || '#3b82f6',
+                        lineWidth: 2,
+                        lineStyle: 2,
+                        axisLabelVisible: true,
+                        title: line.title || '',
+                    });
+                });
+                
+                chart.timeScale().fitContent();
+                
+                window.addEventListener('resize', () => {
+                    chart.applyOptions({ width: window.innerWidth, height: window.innerHeight });
+                });
+            } catch(e) {
+                document.getElementById('loading').innerText = 'Error loading data: ' + e.message;
+            }
+        }
+        loadChart();
+    </script>
+</body>
+</html>`;
+                                        iframe.srcdoc = chartHtml;
+                                    } catch(e) {
+                                        iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:red; font-family:system-ui; padding:20px;">Failed to parse Trading Chart data: ${e.message}</div></body></html>`;
+                                    }
                                 }
                                 
                                 codePre.style.display = 'none';
@@ -3721,11 +3803,13 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
                 AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-1. If asked about crypto or stocks (current price, graph, chart), you MUST provide a markdown image graph. For stocks: ![Stock Chart](https://s.tradingview.com/widgetembed/?symbol=SYMBOL&interval=D&theme=dark&hidesidetoolbar=0) (replace SYMBOL with ticker like AAPL). For crypto: ![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:SYMBOLUSDT&interval=D&theme=dark&hidesidetoolbar=0) (replace SYMBOL).
-2. These images will automatically convert to LIVE interactive TradingView charts in the UI. DO NOT say you are providing a static image.
-3. You CANNOT programmatically draw custom lines (support/resistance) on this chart via URL. If the user asks you to draw lines or do complex technical analysis, you MUST provide the exact price levels in your text response, and instruct the user to use the drawing tools located on the left toolbar of the interactive chart to draw the lines themselves.
-4. You CAN add built-in indicators by appending to the URL, e.g., &studies=RSI@tv-basicstudies,MACD@tv-basicstudies.
-5. Act as an expert trading assistant.]`;
+1. If the user asks for crypto charts, current prices, or complex technical analysis (like support/resistance lines), you MUST output a code block with language \`trading\` containing a JSON payload. Example:
+\`\`\`trading
+{ "symbol": "BTCUSDT", "exchange": "BINANCE", "lines": [ { "price": 65000, "color": "#ef5350", "title": "Resistance" }, { "price": 60000, "color": "#26a69a", "title": "Support" } ] }
+\`\`\`
+2. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted. DO NOT provide markdown images for crypto.
+3. For stocks (non-crypto), output a markdown image: ![Stock Chart](https://s.tradingview.com/widgetembed/?symbol=AAPL&interval=D&theme=dark&hidesidetoolbar=0)
+4. Act as an expert trading assistant.]`;
             }
 
             let fullPromptText = question;

@@ -969,6 +969,66 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                         if (!isBlock) {
                                             return <code style={{ background: 'var(--bg-tertiary)', padding: '2px 4px', borderRadius: '4px', fontSize: '12px', fontFamily: 'var(--font-mono)' }} {...props}>{children}</code>;
                                         }
+
+                                        if (lang === 'trading') {
+                                            let chartHtml = '';
+                                            try {
+                                                const config = JSON.parse(text);
+                                                const symbol = config.symbol || 'BTCUSDT';
+                                                chartHtml = `
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
+    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #0f172a; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; }
+        #chart-container { width: 100vw; height: 100vh; }
+        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading">Loading market data...</div>
+    <div id="chart-container"></div>
+    <script>
+        async function loadChart() {
+            try {
+                const res = await fetch('https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1d&limit=200');
+                if (!res.ok) throw new Error('Network error');
+                const rawData = await res.json();
+                const data = rawData.map(d => ({
+                    time: d[0] / 1000, open: parseFloat(d[1]), high: parseFloat(d[2]), low: parseFloat(d[3]), close: parseFloat(d[4])
+                }));
+                document.getElementById('loading').style.display = 'none';
+                const chart = LightweightCharts.createChart(document.getElementById('chart-container'), { 
+                    layout: { textColor: '#d1d5db', background: { type: 'solid', color: '#0f172a' } },
+                    grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
+                    timeScale: { borderColor: '#334155', timeVisible: true }
+                });
+                const series = chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
+                series.setData(data);
+                const lines = ${JSON.stringify(JSON.parse(text).lines || [])};
+                lines.forEach(line => {
+                    series.createPriceLine({ price: line.price, color: line.color || '#3b82f6', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: line.title || '' });
+                });
+                chart.timeScale().fitContent();
+                window.addEventListener('resize', () => chart.applyOptions({ width: window.innerWidth, height: window.innerHeight }));
+            } catch(e) { document.getElementById('loading').innerText = 'Error loading data: ' + e.message; }
+        }
+        loadChart();
+    </script>
+</body>
+</html>`;
+                                            } catch(e) {
+                                                chartHtml = `<!DOCTYPE html><html><body><div style="color:red; font-family:system-ui; padding:20px;">Failed to parse Trading Chart data: ${e.message}</div></body></html>`;
+                                            }
+                                            return (
+                                                <div style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden', margin: '12px 0', border: '1px solid var(--border-color)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
+                                                    <iframe srcDoc={chartHtml} style={{ width: '100%', height: '400px', border: 'none', display: 'block' }} title="Trading Chart" />
+                                                </div>
+                                            );
+                                        }
                                         return (
                                             <div style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden', margin: '12px 0', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
                                                 <div style={{ padding: '8px 12px', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
