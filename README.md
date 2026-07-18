@@ -9,8 +9,6 @@
 <div align="center">
 
 <p align="center">
-  <img src="frontend/src/assets/hero.png" width="180" style="border-radius: 50%; box-shadow: 0 0 20px rgba(139, 92, 246, 0.5);" alt="DEUS Avatar"/>
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <img src="frontend/public/eye.png" width="180" style="border-radius: 50%; box-shadow: 0 0 20px rgba(96, 165, 250, 0.5);" alt="Liquid Eye Avatar"/>
 </p>
 
