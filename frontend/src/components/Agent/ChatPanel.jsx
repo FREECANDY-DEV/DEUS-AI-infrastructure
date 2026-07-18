@@ -975,6 +975,8 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                             try {
                                                 const config = JSON.parse(text);
                                                 const symbol = config.symbol || 'BTCUSDT';
+                                                const exchange = config.exchange || 'BINANCE';
+                                                
                                                 chartHtml = `
 <!DOCTYPE html>
 <html>
@@ -983,49 +985,117 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
     <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
-        body { margin: 0; padding: 0; background: #0f172a; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; }
-        #chart-container { width: 100vw; height: 100vh; }
-        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; }
+        body { margin: 0; padding: 0; background: #0a0a0c; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; }
+        #chart-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #3b82f6; font-weight: 500; font-size: 14px; z-index: 10; font-family: monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .spinner { width: 24px; height: 24px; border: 2px solid rgba(59, 130, 246, 0.3); border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .deus-overlay { position: absolute; top: 12px; left: 16px; z-index: 2; pointer-events: none; }
+        .deus-brand { font-size: 10px; font-weight: 800; letter-spacing: 2px; color: #3b82f6; text-transform: uppercase; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+        .deus-brand::before { content: ''; display: block; width: 6px; height: 6px; background: #3b82f6; border-radius: 50%; box-shadow: 0 0 8px #3b82f6; }
+        .deus-symbol { font-size: 24px; font-weight: 700; color: #f8fafc; letter-spacing: -0.5px; margin: 0; display: flex; align-items: baseline; gap: 8px; }
+        .deus-exchange { font-size: 12px; font-weight: 500; color: #64748b; }
+        .deus-price { font-size: 18px; font-weight: 600; font-family: monospace; margin-top: 4px; }
+        .deus-price.up { color: #26a69a; }
+        .deus-price.down { color: #ef5350; }
+        
+        .watermark { position: absolute; bottom: 16px; right: 20px; z-index: 2; font-size: 28px; font-weight: 900; color: rgba(255, 255, 255, 0.03); pointer-events: none; letter-spacing: 4px; }
     </style>
 </head>
 <body>
-    <div id="loading" class="loading">Loading market data...</div>
+    <div id="loading" class="loading"><div class="spinner"></div><span>INITIALIZING DEUS ENGINE...</span></div>
+    
+    <div class="deus-overlay">
+        <div class="deus-brand">DEUS Trading Engine</div>
+        <div class="deus-symbol">${symbol} <span class="deus-exchange">${exchange}</span></div>
+        <div id="current-price" class="deus-price">---</div>
+    </div>
+    
+    <div class="watermark">DEUS AI</div>
     <div id="chart-container"></div>
+    
     <script>
         async function loadChart() {
             try {
-                const res = await fetch('https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1d&limit=200');
-                if (!res.ok) throw new Error('Network error');
+                let url = \`https://api.binance.com/api/v3/klines?symbol=\${'${symbol}'.replace(/[^A-Z0-9]/g, '')}&interval=1d&limit=300\`;
+                
+                let res;
+                try {
+                    res = await fetch(url);
+                } catch(e) {
+                    throw new Error('CORS or Network Blocked. Try disabling adblocker or using a VPN.');
+                }
+                
+                if (!res.ok) throw new Error('Asset not found on Binance API. Only major Crypto pairs supported natively in this view.');
+                
                 const rawData = await res.json();
+                
                 const data = rawData.map(d => ({
-                    time: d[0] / 1000, open: parseFloat(d[1]), high: parseFloat(d[2]), low: parseFloat(d[3]), close: parseFloat(d[4])
+                    time: d[0] / 1000,
+                    open: parseFloat(d[1]),
+                    high: parseFloat(d[2]),
+                    low: parseFloat(d[3]),
+                    close: parseFloat(d[4])
                 }));
+
                 document.getElementById('loading').style.display = 'none';
-                const chart = LightweightCharts.createChart(document.getElementById('chart-container'), { 
-                    layout: { textColor: '#d1d5db', background: { type: 'solid', color: '#0f172a' } },
-                    grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
-                    timeScale: { borderColor: '#334155', timeVisible: true }
+                
+                const last = data[data.length - 1];
+                const prev = data[data.length - 2] || last;
+                const priceEl = document.getElementById('current-price');
+                priceEl.innerText = '$' + last.close.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 6});
+                priceEl.className = 'deus-price ' + (last.close >= prev.close ? 'up' : 'down');
+
+                const chartOptions = { 
+                    layout: { textColor: '#94a3b8', background: { type: 'solid', color: 'transparent' } },
+                    grid: { vertLines: { color: 'rgba(30, 41, 59, 0.4)' }, horzLines: { color: 'rgba(30, 41, 59, 0.4)' } },
+                    timeScale: { borderColor: 'rgba(51, 65, 85, 0.5)', timeVisible: true, rightOffset: 12 },
+                    crosshair: { mode: 0, vertLine: { color: '#475569', labelBackgroundColor: '#334155' }, horzLine: { color: '#475569', labelBackgroundColor: '#334155' } },
+                    rightPriceScale: { borderColor: 'rgba(51, 65, 85, 0.5)' }
+                };
+                
+                const chart = LightweightCharts.createChart(document.getElementById('chart-container'), chartOptions);
+                const candlestickSeries = chart.addCandlestickSeries({
+                    upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+                    priceFormat: { type: 'price', precision: 6, minMove: 0.000001 }
                 });
-                const series = chart.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350' });
-                series.setData(data);
-                const lines = ${JSON.stringify(JSON.parse(text).lines || [])};
-                lines.forEach(line => {
-                    series.createPriceLine({ price: line.price, color: line.color || '#3b82f6', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: line.title || '' });
-                });
+                
+                candlestickSeries.setData(data);
+
+                const lines = ${JSON.stringify(config.lines || [])};
+                if (lines && lines.length > 0) {
+                    lines.forEach(line => {
+                        candlestickSeries.createPriceLine({
+                            price: line.price,
+                            color: line.color || '#3b82f6',
+                            lineWidth: 2,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: true,
+                            title: line.title || '',
+                        });
+                    });
+                }
+                
                 chart.timeScale().fitContent();
-                window.addEventListener('resize', () => chart.applyOptions({ width: window.innerWidth, height: window.innerHeight }));
-            } catch(e) { document.getElementById('loading').innerText = 'Error loading data: ' + e.message; }
+                
+                window.addEventListener('resize', () => {
+                    chart.applyOptions({ width: window.innerWidth, height: window.innerHeight });
+                });
+            } catch(e) {
+                document.getElementById('loading').innerHTML = '<div style="color:#ef5350; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
+            }
         }
         loadChart();
     </script>
 </body>
 </html>`;
                                             } catch(e) {
-                                                chartHtml = `<!DOCTYPE html><html><body><div style="color:red; font-family:system-ui; padding:20px;">Failed to parse Trading Chart data: ${e.message}</div></body></html>`;
+                                                chartHtml = `<!DOCTYPE html><html><body><div style="color:#ef5350; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
                                             }
                                             return (
-                                                <div style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden', margin: '12px 0', border: '1px solid var(--border-color)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
-                                                    <iframe srcDoc={chartHtml} style={{ width: '100%', height: '400px', border: 'none', display: 'block' }} title="Trading Chart" />
+                                                <div style={{ borderRadius: '12px', overflow: 'hidden', margin: '16px 0', border: '1px solid rgba(255,255,255,0.05)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
+                                                    <iframe srcDoc={chartHtml} style={{ width: '100%', height: '450px', border: 'none', display: 'block' }} title="DEUS Trading Engine" />
                                                 </div>
                                             );
                                         }

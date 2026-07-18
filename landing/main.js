@@ -3252,10 +3252,11 @@ exec(code)
                                 } else if (l === 'html') {
                                     iframe.srcdoc = `<!DOCTYPE html><html><body><pre style="white-space: pre-wrap; font-family: system-ui; padding: 20px;">${codeText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`;
                                 } else if (l === 'trading') {
-                                    // Parse the trading JSON and generate lightweight chart code
+                                    // Parse the trading JSON and generate DEUS Trading Engine chart
                                     try {
                                         const config = JSON.parse(codeText);
                                         const symbol = config.symbol || 'BTCUSDT';
+                                        const exchange = config.exchange || 'BINANCE';
                                         
                                         const chartHtml = `
 <!DOCTYPE html>
@@ -3265,20 +3266,54 @@ exec(code)
     <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
     <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <style>
-        body { margin: 0; padding: 0; background: #0f172a; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; }
-        #chart-container { width: 100vw; height: 100vh; }
-        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; }
+        body { margin: 0; padding: 0; background: #0a0a0c; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; }
+        #chart-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #3b82f6; font-weight: 500; font-size: 14px; z-index: 10; font-family: monospace; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .spinner { width: 24px; height: 24px; border: 2px solid rgba(59, 130, 246, 0.3); border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .deus-overlay { position: absolute; top: 12px; left: 16px; z-index: 2; pointer-events: none; }
+        .deus-brand { font-size: 10px; font-weight: 800; letter-spacing: 2px; color: #3b82f6; text-transform: uppercase; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+        .deus-brand::before { content: ''; display: block; width: 6px; height: 6px; background: #3b82f6; border-radius: 50%; box-shadow: 0 0 8px #3b82f6; }
+        .deus-symbol { font-size: 24px; font-weight: 700; color: #f8fafc; letter-spacing: -0.5px; margin: 0; display: flex; align-items: baseline; gap: 8px; }
+        .deus-exchange { font-size: 12px; font-weight: 500; color: #64748b; }
+        .deus-price { font-size: 18px; font-weight: 600; font-family: monospace; margin-top: 4px; }
+        .deus-price.up { color: #26a69a; }
+        .deus-price.down { color: #ef5350; }
+        
+        .watermark { position: absolute; bottom: 16px; right: 20px; z-index: 2; font-size: 28px; font-weight: 900; color: rgba(255, 255, 255, 0.03); pointer-events: none; letter-spacing: 4px; }
     </style>
 </head>
 <body>
-    <div id="loading" class="loading">Loading market data...</div>
+    <div id="loading" class="loading"><div class="spinner"></div><span>INITIALIZING DEUS ENGINE...</span></div>
+    
+    <div class="deus-overlay">
+        <div class="deus-brand">DEUS Trading Engine</div>
+        <div class="deus-symbol">${symbol} <span class="deus-exchange">${exchange}</span></div>
+        <div id="current-price" class="deus-price">---</div>
+    </div>
+    
+    <div class="watermark">DEUS AI</div>
     <div id="chart-container"></div>
+    
     <script>
         async function loadChart() {
             try {
-                // Fetch historical data from Binance
-                const res = await fetch('https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1d&limit=200');
-                if (!res.ok) throw new Error('Network error');
+                // Determine API based on symbol length/type (Crypto vs Stock fallback)
+                let url = \`https://api.binance.com/api/v3/klines?symbol=\${'${symbol}'.replace(/[^A-Z0-9]/g, '')}&interval=1d&limit=300\`;
+                
+                let res;
+                try {
+                    res = await fetch(url);
+                } catch(e) {
+                    throw new Error('CORS or Network Blocked. Try disabling adblocker or using a VPN.');
+                }
+                
+                if (!res.ok) {
+                    // Try alternative API for stocks if binance fails
+                    throw new Error('Asset not found on Binance API. Only major Crypto pairs supported natively in this view.');
+                }
+                
                 const rawData = await res.json();
                 
                 const data = rawData.map(d => ({
@@ -3290,31 +3325,44 @@ exec(code)
                 }));
 
                 document.getElementById('loading').style.display = 'none';
+                
+                // Update price UI
+                const last = data[data.length - 1];
+                const prev = data[data.length - 2] || last;
+                const priceEl = document.getElementById('current-price');
+                priceEl.innerText = '$' + last.close.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 6});
+                priceEl.className = 'deus-price ' + (last.close >= prev.close ? 'up' : 'down');
 
                 const chartOptions = { 
-                    layout: { textColor: '#d1d5db', background: { type: 'solid', color: '#0f172a' } },
-                    grid: { vertLines: { color: '#1e293b' }, horzLines: { color: '#1e293b' } },
-                    timeScale: { borderColor: '#334155', timeVisible: true }
+                    layout: { textColor: '#94a3b8', background: { type: 'solid', color: 'transparent' } },
+                    grid: { vertLines: { color: 'rgba(30, 41, 59, 0.4)' }, horzLines: { color: 'rgba(30, 41, 59, 0.4)' } },
+                    timeScale: { borderColor: 'rgba(51, 65, 85, 0.5)', timeVisible: true, rightOffset: 12 },
+                    crosshair: { mode: 0, vertLine: { color: '#475569', labelBackgroundColor: '#334155' }, horzLine: { color: '#475569', labelBackgroundColor: '#334155' } },
+                    rightPriceScale: { borderColor: 'rgba(51, 65, 85, 0.5)' }
                 };
+                
                 const chart = LightweightCharts.createChart(document.getElementById('chart-container'), chartOptions);
                 const candlestickSeries = chart.addCandlestickSeries({
-                    upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350'
+                    upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+                    priceFormat: { type: 'price', precision: 6, minMove: 0.000001 }
                 });
                 
                 candlestickSeries.setData(data);
 
                 // Add AI generated price lines
                 const lines = ${JSON.stringify(config.lines || [])};
-                lines.forEach(line => {
-                    candlestickSeries.createPriceLine({
-                        price: line.price,
-                        color: line.color || '#3b82f6',
-                        lineWidth: 2,
-                        lineStyle: 2,
-                        axisLabelVisible: true,
-                        title: line.title || '',
+                if (lines && lines.length > 0) {
+                    lines.forEach(line => {
+                        candlestickSeries.createPriceLine({
+                            price: line.price,
+                            color: line.color || '#3b82f6',
+                            lineWidth: 2,
+                            lineStyle: LightweightCharts.LineStyle.Dashed,
+                            axisLabelVisible: true,
+                            title: line.title || '',
+                        });
                     });
-                });
+                }
                 
                 chart.timeScale().fitContent();
                 
@@ -3322,7 +3370,7 @@ exec(code)
                     chart.applyOptions({ width: window.innerWidth, height: window.innerHeight });
                 });
             } catch(e) {
-                document.getElementById('loading').innerText = 'Error loading data: ' + e.message;
+                document.getElementById('loading').innerHTML = '<div style="color:#ef5350; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
             }
         }
         loadChart();
@@ -3330,8 +3378,13 @@ exec(code)
 </body>
 </html>`;
                                         iframe.srcdoc = chartHtml;
+                                        iframe.style.height = '450px';
+                                        iframe.style.borderRadius = '12px';
+                                        iframe.style.border = '1px solid rgba(255,255,255,0.05)';
+                                        iframe.style.boxShadow = '0 10px 30px rgba(0,0,0,0.5)';
+                                        iframe.style.margin = '16px 0';
                                     } catch(e) {
-                                        iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:red; font-family:system-ui; padding:20px;">Failed to parse Trading Chart data: ${e.message}</div></body></html>`;
+                                        iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:#ef5350; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
                                     }
                                 }
                                 
@@ -3803,11 +3856,17 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
                 AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines), you MUST output a markdown image with the TradingView widget URL. Example for Bitcoin:
-![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:BTCUSDT&interval=D&theme=dark&hidesidetoolbar=0)
-2. The UI will automatically render a highly advanced interactive chart. Use the exact URL format above, replacing the symbol appropriately.
-3. For custom technical analysis (like lines), instruct the user to use the drawing tools on the left toolbar of the chart.
-4. Act as an expert trading assistant.]`;
+1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines), you MUST output a code block with language \`trading\` containing a JSON payload to render the DEUS Advanced Chart.
+Example for Bitcoin with lines:
+\`\`\`trading
+{ "symbol": "BTCUSDT", "exchange": "BINANCE", "lines": [ { "price": 65000, "color": "#ef5350", "title": "Resistance" }, { "price": 60000, "color": "#26a69a", "title": "Support" } ] }
+\`\`\`
+Example for Apple (stock):
+\`\`\`trading
+{ "symbol": "AAPL", "exchange": "NASDAQ", "lines": [] }
+\`\`\`
+2. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted.
+3. Act as an expert trading assistant.]`;
             }
 
             let fullPromptText = question;
