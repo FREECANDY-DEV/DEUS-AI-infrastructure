@@ -310,9 +310,7 @@ DEUS-AI-infrastructure/
 
 <br/>
 
-<!-- DEUS_ASCII_FOOTER -->
-<img width="100%" style="max-width: 220px" alt="DEUS eye ASCII footer" src="readme-assets/pattern-1-eye.svg"/>
-<!-- /DEUS_ASCII_FOOTER -->
+
 
 <br/>
 
