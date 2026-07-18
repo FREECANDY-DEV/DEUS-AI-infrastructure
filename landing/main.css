@@ -2561,12 +2561,12 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             .deus-tool-approval-actions { width: 100%; }
         }
 
-/* Friend merge: ASCII / chat pattern backgrounds */
 #asciiBackgroundPattern {
     position: fixed;
     top: 0;
     left: 0;
     width: 100vw;
+    width: 100dvw;
     height: 100vh;
     height: 100dvh;
     pointer-events: none;
@@ -2574,6 +2574,8 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
     overflow: hidden;
     opacity: 0;
     transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
 }
 body.chat-scrolled-down #asciiBackgroundPattern {
     opacity: 1;

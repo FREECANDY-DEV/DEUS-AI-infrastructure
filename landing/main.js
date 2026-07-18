@@ -3856,17 +3856,11 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
                 AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines), you MUST output a code block with language \`trading\` containing a JSON payload to render the DEUS Advanced Chart.
-Example for Bitcoin with lines:
-\`\`\`trading
-{ "symbol": "BTCUSDT", "exchange": "BINANCE", "lines": [ { "price": 65000, "color": "#ef5350", "title": "Resistance" }, { "price": 60000, "color": "#26a69a", "title": "Support" } ] }
-\`\`\`
-Example for Apple (stock):
-\`\`\`trading
-{ "symbol": "AAPL", "exchange": "NASDAQ", "lines": [] }
-\`\`\`
-2. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted.
-3. Act as an expert trading assistant.]`;
+1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines), you MUST output a markdown image with the TradingView widget URL. Example for Bitcoin:
+![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:BTCUSDT&interval=D&theme=dark&hidesidetoolbar=0)
+2. The UI will automatically render a highly advanced interactive chart. Use the exact URL format above, replacing the symbol appropriately.
+3. For custom technical analysis (like lines), instruct the user to use the drawing tools on the left toolbar of the chart.
+4. Act as an expert trading assistant.]`;
             }
 
             let fullPromptText = question;
