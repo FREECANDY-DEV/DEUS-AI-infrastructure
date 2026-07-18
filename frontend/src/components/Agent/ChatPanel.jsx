@@ -3,6 +3,7 @@ import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import RunningTasks from './RunningTasks';
+import PlanChecklist from './PlanChecklist';
 import PendingFileWriteCard from './PendingFileWriteCard';
 import PendingCommandCard from './PendingCommandCard';
 
@@ -559,6 +560,15 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                             <span title="Total AI response time">· {msg.responseTime}s total</span>
                         )}
                     </div>
+                )}
+
+                {/* Cursor-style plan / todo checklist synthesised from the agent's steps */}
+                {toolCalls.length > 1 && (
+                    <PlanChecklist
+                        toolCalls={toolCalls}
+                        pendingApproval={msg.pendingApproval}
+                        toolStatuses={toolStatuses}
+                    />
                 )}
 
                 {/* Tool calls expandable — in AI emission order */}
