@@ -18,11 +18,6 @@ function sourceLabel(source, kind) {
     return 'Task';
 }
 
-function runningTasksLabel(count) {
-    if (count === 1) return '1 running task';
-    return `${count} running tasks`;
-}
-
 /**
  * Unified activity panel above the chat prompt: AI process + running tasks.
  * Hidden entirely when idle (no AI run, no running tasks).
@@ -148,16 +143,16 @@ const RunningTasks = ({
 
     const headerLabel = showAi && count === 0
         ? (aiStatusText || 'AI is working…')
-        : runningTasksLabel(count || (showAi ? 1 : 0));
+        : 'Running';
 
     return (
         <div
             data-testid="running-tasks"
             className="deus-running-tasks"
             style={{
-                border: '1px solid rgba(255,255,255,0.08)',
-                borderRadius: 8,
-                background: 'rgba(0,0,0,0.35)',
+                border: '1px solid rgba(255,255,255,0.07)',
+                borderRadius: 7,
+                background: 'rgba(0,0,0,0.3)',
                 overflow: 'hidden',
                 flexShrink: 0,
             }}
@@ -172,24 +167,21 @@ const RunningTasks = ({
                 style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
+                    gap: 7,
+                    padding: '5px 8px',
                     cursor: 'pointer',
                     userSelect: 'none',
                     color: 'var(--text-secondary, #a1a1aa)',
-                    fontSize: 11,
-                    fontWeight: 650,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    letterSpacing: '0.02em',
                 }}
             >
-                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                 {showAi && count === 0
-                    ? <Loader size={13} style={{ color: '#22d3ee', animation: 'spin 1.5s linear infinite' }} />
-                    : <Activity size={13} color="#60a5fa" style={{ animation: count ? 'deusPulse 1.6s infinite' : 'none' }} />}
+                    ? <Loader size={12} style={{ color: '#22d3ee', animation: 'spin 1.5s linear infinite' }} />
+                    : <Activity size={12} color="#60a5fa" style={{ animation: count ? 'deusPulse 1.6s infinite' : 'none' }} />}
                 <span style={{
-                    flex: 1,
-                    minWidth: 0,
                     color: 'var(--text-primary, #e4e4e7)',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -198,6 +190,16 @@ const RunningTasks = ({
                 }}>
                     {headerLabel}
                 </span>
+                {count > 0 && (
+                    <span style={{
+                        fontSize: 9.5, fontWeight: 700, color: '#60a5fa',
+                        background: 'rgba(96,165,250,0.14)', borderRadius: 20,
+                        padding: '0px 6px', lineHeight: '15px', minWidth: 16, textAlign: 'center',
+                    }}>
+                        {count}
+                    </span>
+                )}
+                <span style={{ flex: 1 }} />
                 {(showAi || count > 0) && (
                     <button
                         type="button"
@@ -210,20 +212,19 @@ const RunningTasks = ({
                         style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: 4,
-                            padding: '2px 7px',
+                            gap: 3,
+                            padding: '1px 6px',
                             borderRadius: 4,
-                            border: '1px solid rgba(248,113,113,0.35)',
+                            border: '1px solid rgba(248,113,113,0.3)',
                             background: 'transparent',
                             color: '#f87171',
-                            fontSize: 10,
+                            fontSize: 9.5,
                             fontWeight: 650,
                             cursor: 'pointer',
-                            textTransform: 'none',
                             letterSpacing: 0,
                         }}
                     >
-                        <Ban size={11} />
+                        <Ban size={10} />
                         {showAi && count === 0 ? 'Stop' : 'Stop all'}
                     </button>
                 )}
