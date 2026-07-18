@@ -5249,11 +5249,11 @@ const loadStickyNotesFromStorage = () => {
                 btn = document.createElement('button');
                 btn.id = 'historyToggleBtn';
                 btn.title = 'Toggle history / notes';
-                btn.style.cssText = 'position:fixed;top:18px;right:124px;z-index:9901;width:46px;height:46px;'
+                btn.style.cssText = 'position:fixed;top:18px;right:18px;z-index:9901;width:46px;height:46px;'
                     + 'display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;'
                     + 'border:none;background:none;color:#888;'
                     + 'transition:all 0.3s ease;';
-                btn.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l4 2"></path></svg>';
+                btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"></path><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path><path d="M12 7v5l4 2"></path></svg>';
                 btn.addEventListener('click', () => {
                     deusHistoryOpen = !deusHistoryOpen;
                     deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
