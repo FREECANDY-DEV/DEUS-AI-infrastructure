@@ -1006,6 +1006,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     const [allowedTools, setAllowedTools] = useState(['read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file']);
     const [systemAccess, setSystemAccess] = useState(true);
     const [showRoleMenu, setShowRoleMenu] = useState(false);
+    const [showModelMenu, setShowModelMenu] = useState(false);
     
     const promptIdeas = [
         "Build a Python script that organizes files in a directory by extension",
