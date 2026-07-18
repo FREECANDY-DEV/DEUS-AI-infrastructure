@@ -3311,8 +3311,22 @@ exec(code)
                     const images = tempDiv.querySelectorAll('img');
                     for (let i = 0; i < images.length; i++) {
                         const img = images[i];
+                        const src = img.getAttribute('src');
+                        
+                        if (src && src.includes('tradingview.com/widgetembed')) {
+                            const iframe = document.createElement('iframe');
+                            iframe.src = src;
+                            iframe.style.width = '100%';
+                            iframe.style.height = '400px';
+                            iframe.style.border = 'none';
+                            iframe.style.borderRadius = '8px';
+                            iframe.style.margin = '10px 0';
+                            img.parentNode.replaceChild(iframe, img);
+                            continue;
+                        }
+                        
                         img.onerror = function() { this.style.display = 'none'; };
-                        if (!img.getAttribute('src') || img.getAttribute('src') === '') {
+                        if (!src || src === '') {
                             img.style.display = 'none';
                         }
                     }
@@ -3706,7 +3720,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             let AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
-                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled. If the user asks about crypto or stocks (current price, graph, chart), use the web search tool to find the latest real-time price and display it clearly. DO NOT embed image charts (like finviz) because they will not render correctly. Instead, provide a nice text summary or data table.]`;
+                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled. If the user asks about crypto or stocks (current price, graph, chart), you MUST provide a markdown image graph. For stocks, output ![Stock Chart](https://s.tradingview.com/widgetembed/?symbol=SYMBOL&interval=D&theme=dark) (replace SYMBOL with ticker like AAPL). For crypto, output ![Crypto Chart](https://s.tradingview.com/widgetembed/?symbol=BINANCE:SYMBOLUSDT&interval=D&theme=dark) (replace SYMBOL with ticker like BTC). These images will automatically convert to live interactive charts.]`;
             }
 
             let fullPromptText = question;
