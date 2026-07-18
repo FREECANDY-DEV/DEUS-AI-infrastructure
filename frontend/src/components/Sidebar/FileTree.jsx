@@ -444,6 +444,16 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
       }
   };
 
+  if (!currentChatId) {
+    return (
+      <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <Folder size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
+        <div style={{ fontSize: '14px', fontWeight: 500, marginBottom: '6px' }}>No Chat Selected</div>
+        <div style={{ fontSize: '12px', lineHeight: '1.4' }}>Select a conversation from the History tab to view and edit its workspace files.</div>
+      </div>
+    );
+  }
+
   return (
     <div
         onDragOver={handleRootDragOver}

@@ -81,6 +81,36 @@ router.get('/', async (req, res) => {
     res.json(data);
 });
 
+router.get('/:id/commands', async (req, res) => {
+    const { id } = req.params;
+    const safeId = path.basename(id);
+    const chatPath = path.join(projectsDir, safeId, 'chat.json');
+    try {
+        const chat = JSON.parse(await fs.readFile(chatPath, 'utf8'));
+        const commands = [];
+        for (const msg of chat.messages || []) {
+            if (msg.role === 'assistant' && msg.tool_calls) {
+                for (const tool of msg.tool_calls) {
+                    if (tool.function && tool.function.name === 'run_command') {
+                        let args = {};
+                        try { args = JSON.parse(tool.function.arguments); } catch(e){}
+                        if (args.CommandLine || args.command) {
+                            commands.push({
+                                command: args.CommandLine || args.command,
+                                time: msg.timestamp || msg.createdAt || chat.createdAt || null
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        res.json({ commands });
+    } catch(e) {
+        res.json({ commands: [] });
+    }
+});
+
+
 router.post('/', async (req, res) => {
     const { title, folderId } = req.body;
     const timestampId = new Date().toISOString().replace(/[:.]/g, '-');

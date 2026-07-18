@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import FileTree from './FileTree';
 import ModelManager from './ModelManager';
 import ChatHistory from './ChatHistory';
+import CommandHistory from './CommandHistory';
 import DeusLiquidEyeCanvas from './DeusLiquidEyeCanvas';
 import AsciiBackground from './AsciiBackground';
 import NoiseBackground from './NoiseBackground';
-import { FolderGit2, Cpu, Clock, FolderOpen, Brain, PanelLeftClose, MessageSquare, FolderSync } from 'lucide-react';
+import { FolderGit2, Cpu, Clock, FolderOpen, Brain, PanelLeftClose, MessageSquare, FolderSync, Terminal } from 'lucide-react';
 
 const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, currentChatId, onOpenSettings, onCloseSidebar }) => {
   const [activeTab, setActiveTab] = useState('explorer');
@@ -140,6 +141,7 @@ const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, c
         {[
           { id: 'explorer', icon: FolderGit2, label: 'Files' },
           { id: 'chats', icon: Clock, label: 'History' },
+          { id: 'commands', icon: Terminal, label: 'Cmds' },
           { id: 'models', icon: Cpu, label: 'Models' }
         ].map(tab => (
            <button 
@@ -163,6 +165,7 @@ const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, c
       >
         {activeTab === 'explorer' && <FileTree onOpenFile={onOpenFile} currentChatId={currentChatId} />}
         {activeTab === 'chats' && <ChatHistory onSelectChat={onSelectChat} currentChatId={currentChatId} />}
+        {activeTab === 'commands' && <CommandHistory currentChatId={currentChatId} />}
         {activeTab === 'models' && <ModelManager />}
       </div>
     </div>
