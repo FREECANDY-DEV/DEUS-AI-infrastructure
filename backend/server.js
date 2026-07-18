@@ -114,6 +114,24 @@ app.get('/api/workspace', (req, res) => {
     });
 });
 
+app.post('/api/open-folder', (req, res) => {
+    const { path } = req.body;
+    if (!path) return res.status(400).json({ error: 'Path required' });
+    const { exec } = require('child_process');
+    let command;
+    if (process.platform === 'win32') {
+        command = `start "" "${path}"`;
+    } else if (process.platform === 'darwin') {
+        command = `open "${path}"`;
+    } else {
+        command = `xdg-open "${path}"`;
+    }
+    exec(command, (err) => {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ success: true });
+    });
+});
+
 app.get('/api/providers/:provider/models', async (req, res) => {
     const provider = req.params.provider;
     const apiKeysHeader = req.headers['x-api-keys'];

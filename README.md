@@ -2,12 +2,12 @@
      DEUS · README · monochrome glass energy · 👁️
      ═══════════════════════════════════════════════════════════════ -->
 
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:0f172a,100:1e293b&height=180&section=header&text=DEUS&fontSize=72&fontColor=e2e8f0&animation=twinkling&desc=Agent%20Code%20Editor&descSize=16&descAlignY=72&descAlign=62&descColor=94a3b8"/>
+<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,50:0f172a,100:1e293b&height=180&section=header&text=DEUS&fontSize=72&fontColor=e2e8f0&animation=twinkling&desc=Advanced%20Agentic%20Coding%20HQ&descSize=18&descAlignY=72&descAlign=62&descColor=94a3b8"/>
 
 <div align="center">
 
 <!-- intro eye · sourced from Chat_Fonts.txt · same as chat background -->
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=500&size=14&duration=2800&pause=900&color=64748B&center=true&vCenter=true&multiline=true&repeat=false&width=420&height=56&lines=%F0%9F%91%81%EF%B8%8F+watching+your+repo...;liquid+AI+%E2%80%A2+glass+UI+%E2%80%A2+zero+cringe"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=16&duration=3000&pause=1000&color=8B5CF6&center=true&vCenter=true&multiline=true&repeat=true&width=500&height=60&lines=%F0%9F%91%81%EF%B8%8F+watching+your+repo...;Liquid+AI+%E2%80%A2+Glass+UI+%E2%80%A2+Absolute+Chaos;Advanced+Agentic+Workflow;zero+cringe+guaranteed"/>
 
 <br/>
 
@@ -31,7 +31,7 @@
 
 <br/>
 
-**🖤 monochrome glass · 👁 liquid eye · 📦 isolated workspaces · ⚡ one-click chaos**
+<img src="https://readme-typing-svg.demolab.com?font=Inter&weight=500&size=18&duration=4000&pause=500&color=94A3B8&center=true&vCenter=true&width=600&height=40&lines=%E2%9A%AB%EF%B8%8F+monochrome+glass+%C2%B7+%F0%9F%91%81%EF%B8%8F+liquid+eye+%C2%B7+%F0%9F%93%A6+isolated+workspaces;%E2%9A%A1%EF%B8%8F+one-click+chaos+%C2%B7+%F0%9F%A7%A0+multi-brain+AI"/>
 
 <br/>
 
@@ -64,12 +64,12 @@
 
 <div align="center">
 
-### 📡 connection status
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:1e293b,100:000000&height=56&section=header&text=%F0%9F%93%A1%20Connection%20Status&fontSize=24&fontColor=93c5fd&animation=twinkling"/>
 
 | | |
 |:---:|:---|
-| 🔴 **NO CONNECTION** | open ⚙️ settings → paste API key → become dangerous |
-| 🟢 **CONNECTED** | chat 💬 · run scripts ▶️ · open **PRO** 🧢 · hunt bugs 🎯 |
+| <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=16&color=EF4444&width=160&height=24&lines=%F0%9F%94%B4+NO+CONNECTION"/> | open ⚙️ settings → paste API key → become dangerous |
+| <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=16&color=10B981&width=160&height=24&lines=%F0%9F%9F%A2+CONNECTED"/> | chat 💬 · run scripts ▶️ · open **PRO** 🧢 · hunt bugs 🎯 |
 
 </div>
 

@@ -1869,7 +1869,8 @@
             resizeNoise();
 
             const renderNoise = () => {
-                const imgData = noiseCtx.createImageData(noiseCanvas.width, noiseCanvas.height);
+                if (!noiseCanvas.width || !noiseCanvas.height) { requestAnimationFrame(renderNoise); return; }
+            const imgData = noiseCtx.createImageData(noiseCanvas.width, noiseCanvas.height);
                 const data = imgData.data;
                 for (let i = 0; i < data.length; i += 4) {
                     const val = Math.random() * 255;

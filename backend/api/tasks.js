@@ -290,7 +290,9 @@ router.post('/run', (req, res) => {
             const interp = /powershell|pwsh/i.test(interpreter)
                 ? `${interpreter} -NoProfile -ExecutionPolicy Bypass -File`
                 : interpreter;
-            execCommand = `${interp} "${tempFile}"`;
+            // IMPORTANT: use forward slashes for the bash temp file path so Windows paths don't lose backslashes as escapes
+            const safeTempFile = tempFile.replace(/\\/g, '/');
+            execCommand = `${interp} "${safeTempFile}"`;
         }
     }
     
