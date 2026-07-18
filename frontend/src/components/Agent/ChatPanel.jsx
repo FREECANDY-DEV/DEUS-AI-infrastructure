@@ -2692,18 +2692,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             >
                                 <Globe size={14} />
                             </button>
-                            <button 
-                                onClick={() => setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)])}
-                                style={{ 
-                                    padding: '6px', borderRadius: 'var(--radius-sm)', 
-                                    background: 'transparent', color: 'var(--text-secondary)',
-                                    border: '1px solid var(--border-color)',
-                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                }}
-                                title="Random Idea Prompt"
-                            >
-                                <Sparkles size={14} />
-                            </button>
+
                             <button 
                                 onClick={() => setEnableTools(!enableTools)}
                                 style={{ 
@@ -2808,19 +2797,35 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     <Square size={16} fill="currentColor" />
                                 </button>
                             ) : (
-                                <button
-                                    onClick={handleSend}
-                                    disabled={!input.trim()}
-                                    style={{
-                                        padding: '6px', background: input.trim() ? 'var(--accent-primary)' : 'transparent',
-                                        color: input.trim() ? 'var(--bg-primary)' : 'var(--text-muted)',
-                                        borderRadius: 'var(--radius-sm)',
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        width: '28px', height: '28px', transition: 'all 0.2s ease'
-                                    }}
-                                >
-                                    <Send size={16} />
-                                </button>
+                                <div style={{ display: 'flex', gap: '8px' }}>
+                                    <button
+                                        onClick={() => setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)])}
+                                        style={{
+                                            padding: '6px', background: 'transparent',
+                                            color: 'var(--text-secondary)',
+                                            borderRadius: 'var(--radius-sm)',
+                                            border: '1px solid var(--border-color)',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            width: '28px', height: '28px', transition: 'all 0.2s ease'
+                                        }}
+                                        title="Random Idea Prompt"
+                                    >
+                                        <Sparkles size={16} />
+                                    </button>
+                                    <button
+                                        onClick={handleSend}
+                                        disabled={!input.trim()}
+                                        style={{
+                                            padding: '6px', background: input.trim() ? 'var(--accent-primary)' : 'transparent',
+                                            color: input.trim() ? 'var(--bg-primary)' : 'var(--text-muted)',
+                                            borderRadius: 'var(--radius-sm)',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            width: '28px', height: '28px', transition: 'all 0.2s ease'
+                                        }}
+                                    >
+                                        <Send size={16} />
+                                    </button>
+                                </div>
                             )}
                         </div>
                     </div>
