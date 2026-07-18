@@ -3325,7 +3325,7 @@ exec(code)
                 
                 document.getElementById('loading').style.display = 'none';
 
-                const chart = new KLineChartPro.KLineChartPro({
+                const chart = new klinechartspro.KLineChartPro({
                     container: document.getElementById('chart-container'),
                     theme: 'dark',
                     symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
