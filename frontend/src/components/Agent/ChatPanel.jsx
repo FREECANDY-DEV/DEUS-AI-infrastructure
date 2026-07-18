@@ -4,6 +4,7 @@ import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import RunningTasks from './RunningTasks';
 import PlanChecklist from './PlanChecklist';
+import GlobalTaskDock from '../GlobalTaskDock';
 import PendingFileWriteCard from './PendingFileWriteCard';
 import PendingCommandCard from './PendingCommandCard';
 
@@ -2615,6 +2616,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', position: 'relative' }}>
+                            {/* Running processes (global) — inline in the toolbar */}
+                            <GlobalTaskDock inline currentChatId={chatId} />
                             <div style={{ position: 'relative' }}>
                                 <button
                                     onClick={() => { setShowShellMenu(!showShellMenu); setShowToolConfig(false); setShowRoleMenu(false); setShowModelMenu(false); }}

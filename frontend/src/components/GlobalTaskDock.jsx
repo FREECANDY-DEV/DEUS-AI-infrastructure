@@ -23,7 +23,7 @@ function sourceLabel(source, kind) {
  * a compact management panel listing every running process across all chats,
  * labelled with which chat it belongs to, each stoppable individually.
  */
-const GlobalTaskDock = ({ currentChatId = null }) => {
+const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
     const [tasks, setTasks] = useState([]);
     const [open, setOpen] = useState(false);
     const [chatNames, setChatNames] = useState({});
@@ -120,13 +120,17 @@ const GlobalTaskDock = ({ currentChatId = null }) => {
         return acc;
     }, {});
 
+    const wrapperStyle = inline
+        ? { position: 'relative', display: 'inline-flex', zIndex: 100 }
+        : { position: 'fixed', right: 20, bottom: 20, zIndex: 3000 };
+
     return (
-        <div style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 3000 }} dir="ltr">
+        <div style={wrapperStyle} dir="ltr">
             {open && (
                 <div
                     style={{
                         position: 'absolute',
-                        bottom: 56,
+                        bottom: inline ? '130%' : 56,
                         right: 0,
                         width: 340,
                         maxHeight: 420,
@@ -251,7 +255,15 @@ const GlobalTaskDock = ({ currentChatId = null }) => {
                 type="button"
                 onClick={() => setOpen(v => !v)}
                 title={count ? `${count} running process${count === 1 ? '' : 'es'}` : 'Running processes'}
-                style={{
+                style={inline ? {
+                    position: 'relative',
+                    width: 28, height: 28, borderRadius: 'var(--radius-sm)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: open ? 'var(--accent-primary)' : 'transparent',
+                    border: `1px solid ${open ? 'var(--accent-primary)' : (count ? 'rgba(96,165,250,0.4)' : 'var(--border-color)')}`,
+                    color: open ? '#000' : (count ? '#60a5fa' : 'var(--text-secondary)'),
+                    cursor: 'pointer', transition: 'all 0.2s ease',
+                } : {
                     position: 'relative',
                     width: 46, height: 46, borderRadius: 14,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -264,13 +276,13 @@ const GlobalTaskDock = ({ currentChatId = null }) => {
                     transition: 'all 0.2s ease',
                 }}
             >
-                <ListChecks size={20} style={{ animation: count ? 'deusDockPulse 1.8s infinite' : 'none' }} />
+                <ListChecks size={inline ? 14 : 20} style={{ animation: count ? 'deusDockPulse 1.8s infinite' : 'none' }} />
                 {count > 0 && (
                     <span style={{
-                        position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, padding: '0 4px',
+                        position: 'absolute', top: -6, right: -6, minWidth: inline ? 15 : 18, height: inline ? 15 : 18, padding: '0 4px',
                         borderRadius: 10, background: '#3b82f6', color: '#fff',
-                        fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 0 0 2px rgba(16,16,20,0.95)',
+                        fontSize: inline ? 9 : 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        boxShadow: '0 0 0 2px var(--bg-primary, rgba(16,16,20,0.95))',
                     }}>
                         {count > 99 ? '99+' : count}
                     </span>

@@ -5,12 +5,33 @@ import ChatHistory from './ChatHistory';
 import DeusLiquidEyeCanvas from './DeusLiquidEyeCanvas';
 import AsciiBackground from './AsciiBackground';
 import NoiseBackground from './NoiseBackground';
-import { FolderGit2, Cpu, Clock, FolderOpen, Brain, PanelLeftClose, MessageSquare } from 'lucide-react';
+import { FolderGit2, Cpu, Clock, FolderOpen, Brain, PanelLeftClose, MessageSquare, FolderSync } from 'lucide-react';
 
 const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, currentChatId, onOpenSettings, onCloseSidebar }) => {
   const [activeTab, setActiveTab] = useState('explorer');
   const [chatTitle, setChatTitle] = useState('');
   const [scrollY, setScrollY] = useState(0);
+
+  // Open the current working folder in the OS file explorer.
+  const openWorkspaceInExplorer = async () => {
+    if (!workspacePath) {
+      alert('No workspace selected yet. Start or pick a chat first.');
+      return;
+    }
+    try {
+      const res = await fetch('http://localhost:3001/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-chat-id': currentChatId || '' },
+        body: JSON.stringify({ path: workspacePath }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Could not open the folder.');
+      }
+    } catch (e) {
+      alert('Could not open the folder: ' + e.message);
+    }
+  };
 
   useEffect(() => {
       if (currentChatId) {
@@ -89,9 +110,14 @@ const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, c
       <div style={{ padding: '16px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '12px', flexShrink: 0 }}>
          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
              <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px' }}>Workspace</span>
-             <button onClick={onChangeWorkspace} style={{ color: 'var(--text-secondary)', padding: '4px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }} title="Open Project Folder">
-                 <FolderOpen size={14} />
-             </button>
+             <div style={{ display: 'flex', gap: '6px' }}>
+                 <button onClick={openWorkspaceInExplorer} style={{ color: 'var(--text-secondary)', padding: '4px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }} title="Open working folder in file explorer">
+                     <FolderOpen size={14} />
+                 </button>
+                 <button onClick={onChangeWorkspace} style={{ color: 'var(--text-secondary)', padding: '4px', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }} title="Change / set project folder">
+                     <FolderSync size={14} />
+                 </button>
+             </div>
          </div>
          <div style={{ fontSize: '13px', color: 'var(--text-primary)', wordBreak: 'break-all', fontWeight: 500 }} className="animate-fade-in">
              {workspacePath || 'No Workspace Selected'}

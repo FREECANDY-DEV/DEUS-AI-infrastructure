@@ -7,7 +7,6 @@ import TerminalPanel from './components/Terminal/TerminalPanel';
 import SettingsModal from './components/SettingsModal';
 import SystemStats from './components/SystemStats';
 import FloatingEye from './components/FloatingEye';
-import GlobalTaskDock from './components/GlobalTaskDock';
 import { MessageSquare, Terminal, Settings, ChevronDown, Home, Eye } from 'lucide-react';
 import './index.css';
 
@@ -510,9 +509,6 @@ function App() {
       </div>
       
       {isSettingsOpen && <SettingsModal onClose={() => { setIsSettingsOpen(false); setSettingsSection(null); }} initialSection={settingsSection} />}
-
-      {/* Global running-process dock (bottom-right) */}
-      <GlobalTaskDock currentChatId={currentChatId} />
     </div>
   );
 }
