@@ -3331,20 +3331,22 @@ exec(code)
                 const chart = new klinechartspro.KLineChartPro({
                     container: document.getElementById('chart-container'),
                     theme: 'dark',
+                    locale: 'en-US',
                     symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
-                    period: { multiplier: 1, timespan: 'day', text: '1D' },
+                    period: { multiplier: 1, timespan: 'day', text: 'D' },
                     datafeed: new BinanceDatafeed()
                 });
+
+                window.tvWidget = chart;
 
                 const lines = config.lines || [];
                 const overlays = config.overlays || [];
                 const allOverlays = [...lines, ...overlays];
                 
                 if (allOverlays.length > 0) {
-                    const klineChart = chart.getWidget().getChart();
                     allOverlays.forEach(overlay => {
                         if (overlay.price !== undefined) {
-                            klineChart.createOverlay({
+                            chart.createOverlay({
                                 name: 'horizontalStraightLine',
                                 extendData: overlay.title,
                                 points: [{ value: parseFloat(overlay.price) }],
@@ -3355,7 +3357,7 @@ exec(code)
                                 }
                             });
                         } else if (overlay.name) {
-                            klineChart.createOverlay(overlay);
+                            chart.createOverlay(overlay);
                         }
                     });
                 }

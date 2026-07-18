@@ -1050,34 +1050,39 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 const chart = new klinechartspro.KLineChartPro({
                     container: document.getElementById('chart-container'),
                     theme: 'dark',
+                    locale: 'en-US',
                     symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
-                    period: { multiplier: 1, timespan: 'day', text: '1D' },
+                    period: { multiplier: 1, timespan: 'day', text: 'D' },
                     datafeed: new BinanceDatafeed()
                 });
 
-                const lines = config.lines || [];
-                const overlays = config.overlays || [];
-                const allOverlays = [...lines, ...overlays];
-                
-                if (allOverlays.length > 0) {
-                    const klineChart = chart.getWidget().getChart();
-                    allOverlays.forEach(overlay => {
-                        if (overlay.price !== undefined) {
-                            klineChart.createOverlay({
-                                name: 'horizontalStraightLine',
-                                extendData: overlay.title,
-                                points: [{ value: parseFloat(overlay.price) }],
-                                styles: {
-                                    line: {
-                                        color: overlay.color || '#2962ff'
-                                    }
+                window.tvWidget = chart;
+
+                try {
+                    // Try to parse the message as JSON for overlays
+                    const jsonMatch = liveToolOutput.match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        const parsed = JSON.parse(jsonMatch[0]);
+                        if (parsed.lines && Array.isArray(parsed.lines)) {
+                            parsed.lines.forEach(overlay => {
+                                if (overlay.price !== undefined) {
+                                    chart.createOverlay({
+                                        name: 'horizontalStraightLine',
+                                        extendData: overlay.title,
+                                        points: [{ value: parseFloat(overlay.price) }],
+                                        styles: {
+                                            line: { color: overlay.color || '#2962ff' }
+                                        }
+                                    });
+                                } else if (overlay.name) {
+                                    chart.createOverlay(overlay);
                                 }
                             });
-                        } else if (overlay.name) {
-                            klineChart.createOverlay(overlay);
                         }
-                    });
-                }
+                    }
+                } catch(e) {
+                    console.log("Could not parse overlays from AI output", e);
+                }          }
             } catch(e) {
                 const loader = document.getElementById('loading');
                 loader.style.display = 'flex';
