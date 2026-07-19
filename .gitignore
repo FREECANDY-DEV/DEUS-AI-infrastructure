@@ -41,6 +41,8 @@ backend/data/*.pid
 /kline.js
 /temp.js
 /server_test.js
+/*.py
+/capsule.svg
 
 # Ad-hoc backend scratch tests (use backend/tests/ instead)
 /backend/test-*.js
