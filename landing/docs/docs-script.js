@@ -4710,7 +4710,11 @@
                     store.createIndex('type', 'type', { unique: false });
                 }
             };
-            req.onsuccess = () => resolve(req.result);
+            req.onsuccess = () => {
+                const db = req.result;
+                db.onversionchange = () => db.close();
+                resolve(db);
+            };
             req.onerror = () => reject(req.error);
         });
 
