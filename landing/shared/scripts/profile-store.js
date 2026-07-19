@@ -6,9 +6,10 @@
     'use strict';
 
     const DB_NAME = 'deus_docs_import';
-    const DB_VERSION = 3;
+    const DB_VERSION = 4;
     const PROFILES_STORE = 'profiles';
     const ARCHIVE_STORE = 'archive';
+    const FILES_STORE = 'files';
     const META_KEY = 'profiles_meta_v3';
     const LEGACY_META_KEY = 'dossiers_meta';
     const LEGACY_KEY = 'dossiers';
@@ -24,8 +25,8 @@
             const req = indexedDB.open(DB_NAME, DB_VERSION);
             req.onupgradeneeded = (ev) => {
                 const db = ev.target.result;
-                if (!db.objectStoreNames.contains('files')) {
-                    db.createObjectStore('files');
+                if (!db.objectStoreNames.contains(FILES_STORE)) {
+                    db.createObjectStore(FILES_STORE);
                 }
                 if (!db.objectStoreNames.contains(ARCHIVE_STORE)) {
                     db.createObjectStore(ARCHIVE_STORE);

@@ -3916,9 +3916,10 @@
         const IMPORT_RUNNER_LOCK_KEY = 'deus_docs_import_runner_lock';
         const IS_BACKGROUND_IMPORT = new URLSearchParams(location.search).get('background') === '1';
         const IMPORT_IDB_NAME = 'deus_docs_import';
-        const IMPORT_IDB_VERSION = 3;
+        const IMPORT_IDB_VERSION = 4;
         const IMPORT_IDB_STORE = 'files';
         const DOCS_ARCHIVE_STORE = 'archive';
+        const PROFILES_STORE = 'profiles';
         const DOCS_ARCHIVE_KEY = 'dossiers';
         const DOCS_ARCHIVE_META_KEY = 'dossiers_meta';
         const DOCS_ARCHIVE_SHARD_SIZE = 8000;
@@ -4631,8 +4632,8 @@
                 if (!db.objectStoreNames.contains(DOCS_ARCHIVE_STORE)) {
                     db.createObjectStore(DOCS_ARCHIVE_STORE);
                 }
-                if (!db.objectStoreNames.contains('profiles')) {
-                    const store = db.createObjectStore('profiles', { keyPath: 'id' });
+                if (!db.objectStoreNames.contains(PROFILES_STORE)) {
+                    const store = db.createObjectStore(PROFILES_STORE, { keyPath: 'id' });
                     store.createIndex('createdAt', 'createdAt', { unique: false });
                     store.createIndex('nameLower', 'nameLower', { unique: false });
                     store.createIndex('type', 'type', { unique: false });
