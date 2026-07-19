@@ -174,8 +174,14 @@ router.delete('/:id', async (req, res) => {
     const { id } = req.params;
     const safeId = path.basename(id);
     const chatRoot = path.join(projectsDir, safeId);
+    const rootDataProjectsDir = path.join(__dirname, '../../data/projects', safeId);
+    
     try {
         await fs.rm(chatRoot, { recursive: true, force: true });
+    } catch(e) {}
+    
+    try {
+        await fs.rm(rootDataProjectsDir, { recursive: true, force: true });
     } catch(e) {}
     
     res.json({ success: true });
