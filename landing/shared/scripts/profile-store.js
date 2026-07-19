@@ -43,6 +43,16 @@
         return dbPromise;
     };
 
+    const closeDb = async () => {
+        if (dbPromise) {
+            try {
+                const db = await dbPromise;
+                db.close();
+            } catch (e) { /* ignore */ }
+            dbPromise = null;
+        }
+    };
+
     const txGet = (storeName, key) => openDb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, 'readonly');
         const req = tx.objectStore(storeName).get(key);
@@ -482,6 +492,7 @@
         PROFILES_STORE,
         META_KEY,
         openDb,
+        closeDb,
         getMeta,
         setMeta,
         count,

@@ -5047,6 +5047,9 @@
             try {
                 if (typeof DeusProfileStore !== 'undefined') {
                     await DeusProfileStore.clearAll();
+                    if (typeof DeusProfileStore.closeDb === 'function') {
+                        await DeusProfileStore.closeDb();
+                    }
                 }
             } catch (e) { /* ignore */ }
             try {
@@ -5054,7 +5057,10 @@
                     const req = indexedDB.deleteDatabase(IMPORT_IDB_NAME);
                     req.onsuccess = () => resolve();
                     req.onerror = () => reject(req.error);
-                    req.onblocked = () => resolve(); // continue if blocked
+                    req.onblocked = () => {
+                        console.warn('Database delete blocked');
+                        resolve(); // continue if blocked
+                    };
                 });
             } catch (e) { /* ignore */ }
         };
