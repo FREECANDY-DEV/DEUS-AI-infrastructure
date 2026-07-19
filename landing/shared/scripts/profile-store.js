@@ -60,6 +60,16 @@
         }
     };
 
+    const deleteDb = async () => {
+        await closeDb();
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.deleteDatabase(DB_NAME);
+            req.onsuccess = () => resolve();
+            req.onerror = () => reject(req.error);
+            req.onblocked = () => resolve(); // continue if blocked
+        });
+    };
+
     const txGet = (storeName, key) => openDb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, 'readonly');
         const req = tx.objectStore(storeName).get(key);

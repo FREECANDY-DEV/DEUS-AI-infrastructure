@@ -5061,9 +5061,13 @@
             try { localStorage.removeItem('deus_docs_data'); } catch (e) { /* ignore */ }
             try {
                 if (typeof DeusProfileStore !== 'undefined') {
-                    await DeusProfileStore.clearAll();
-                    if (typeof DeusProfileStore.closeDb === 'function') {
-                        await DeusProfileStore.closeDb();
+                    if (typeof DeusProfileStore.deleteDb === 'function') {
+                        await DeusProfileStore.deleteDb();
+                    } else {
+                        await DeusProfileStore.clearAll();
+                        if (typeof DeusProfileStore.closeDb === 'function') {
+                            await DeusProfileStore.closeDb();
+                        }
                     }
                 }
             } catch (e) { /* ignore */ }
