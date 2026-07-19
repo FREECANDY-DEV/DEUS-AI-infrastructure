@@ -157,6 +157,31 @@ const saveWorkspaces = (workspaces) => {
     }
 };
 
+const examplesDir = path.join(dataDir, 'examples');
+
+const seedExampleWorkspaces = () => {
+    try {
+        if (!fs.existsSync(examplesDir)) return;
+        if (!fs.existsSync(projectsDir)) fs.mkdirSync(projectsDir, { recursive: true });
+        const dirents = fs.readdirSync(examplesDir, { withFileTypes: true });
+        for (const dirent of dirents) {
+            if (!dirent.isDirectory()) continue;
+            const metaPath = path.join(examplesDir, dirent.name, 'metadata.json');
+            if (!fs.existsSync(metaPath)) continue;
+            try {
+                const ws = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                if (!ws?.id) continue;
+                const targetPath = path.join(projectsDir, ws.id, 'metadata.json');
+                if (!fs.existsSync(targetPath)) {
+                    saveWorkspaces([ws]);
+                }
+            } catch (e) { /* skip invalid example */ }
+        }
+    } catch (e) { /* no examples directory */ }
+};
+
+seedExampleWorkspaces();
+
 const loadFolders = () => {
     if (!fs.existsSync(foldersFile)) return [];
     try {

@@ -1,0 +1,30 @@
+{
+  "id": "example-tryhackme",
+  "type": "tryhackme",
+  "name": "TryHackMe · Basic Pentesting",
+  "description": "דוגמת workspace ל-TryHackMe — recon tools, Cyber Kill Chain ו-terminal מובנים.",
+  "imageFile": "",
+  "folderId": null,
+  "isExample": true,
+  "targets": [
+    {
+      "id": "target_basic_pentesting",
+      "name": "Basic Pentesting",
+      "roomName": "basicpentesting1",
+      "machineName": "",
+      "targetIp": "10.10.89.158",
+      "description": "THM room example — השתמש בכלי recon בשלב Reconnaissance וב-PEN+ terminal.",
+      "ovpnFile": "",
+      "notes": "",
+      "checklist": [
+        { "text": "Reconnaissance: Gathering information about the target.", "completed": false },
+        { "text": "Weaponization: Creating a malicious payload.", "completed": false },
+        { "text": "Delivery: Transmitting the payload to the target.", "completed": false },
+        { "text": "Exploitation: Executing the payload to exploit vulnerabilities.", "completed": false },
+        { "text": "Installation: Installing malware on the target system.", "completed": false },
+        { "text": "Command and Control (C2): Establishing a communication channel with the compromised system.", "completed": false },
+        { "text": "Actions on Objectives: Carrying out the intended actions, such as data theft or system damage", "completed": false }
+      ]
+    }
+  ]
+}

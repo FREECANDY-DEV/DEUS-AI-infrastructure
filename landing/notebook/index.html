@@ -16,9 +16,31 @@
     <script src="../shared/scripts/deus-nav.js"></script>
     <script src="../shared/scripts/deus_liquid_eye.js"></script>
     <script src="../shared/scripts/deus_web_search.js"></script>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="../shared/styles/deus-liquid-glass.css?v=1">
+    <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
+    <!-- SVG Liquid Glass filters (ekino / feDisplacementMap refraction) -->
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+        <defs>
+            <filter id="deus-liquid-glass" x="-18%" y="-18%" width="136%" height="136%" color-interpolation-filters="sRGB">
+                <feImage href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' fill='%23808080'/%3E%3Cdefs%3E%3CradialGradient id='x' cx='50%25' cy='50%25' r='72%25'%3E%3Cstop offset='62%25' stop-color='%23808080'/%3E%3Cstop offset='88%25' stop-color='%239A7070'/%3E%3Cstop offset='100%25' stop-color='%23704848'/%3E%3C/radialGradient%3E%3CradialGradient id='y' cx='50%25' cy='50%25' r='72%25'%3E%3Cstop offset='62%25' stop-color='%23808080'/%3E%3Cstop offset='88%25' stop-color='%23709A70'/%3E%3Cstop offset='100%25' stop-color='%23487048'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='256' height='256' fill='url(%23x)' style='mix-blend-mode:screen;opacity:.85'/%3E%3Crect width='256' height='256' fill='url(%23y)' style='mix-blend-mode:screen;opacity:.85'/%3E%3Crect x='6' y='6' width='244' height='244' rx='36' fill='%23FFF' style='filter:blur(10px)'/%3E%3C/svg%3E" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="dispMap"/>
+                <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="-20" xChannelSelector="R" yChannelSelector="G" result="dispRed"/>
+                <feColorMatrix in="dispRed" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red"/>
+                <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="-22" xChannelSelector="R" yChannelSelector="G" result="dispGreen"/>
+                <feColorMatrix in="dispGreen" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green"/>
+                <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="-24" xChannelSelector="R" yChannelSelector="G" result="dispBlue"/>
+                <feColorMatrix in="dispBlue" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue"/>
+                <feBlend in="red" in2="green" mode="screen" result="rg"/>
+                <feBlend in="rg" in2="blue" mode="screen"/>
+            </filter>
+            <filter id="deus-liquid-glass-lite" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+                <feImage href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' fill='%23808080'/%3E%3Cdefs%3E%3CradialGradient id='x' cx='50%25' cy='50%25' r='72%25'%3E%3Cstop offset='62%25' stop-color='%23808080'/%3E%3Cstop offset='88%25' stop-color='%239A7070'/%3E%3Cstop offset='100%25' stop-color='%23704848'/%3E%3C/radialGradient%3E%3CradialGradient id='y' cx='50%25' cy='50%25' r='72%25'%3E%3Cstop offset='62%25' stop-color='%23808080'/%3E%3Cstop offset='88%25' stop-color='%23709A70'/%3E%3Cstop offset='100%25' stop-color='%23487048'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='256' height='256' fill='url(%23x)' style='mix-blend-mode:screen;opacity:.85'/%3E%3Crect width='256' height='256' fill='url(%23y)' style='mix-blend-mode:screen;opacity:.85'/%3E%3Crect x='6' y='6' width='244' height='244' rx='36' fill='%23FFF' style='filter:blur(10px)'/%3E%3C/svg%3E" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="dispMap"/>
+                <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="-14" xChannelSelector="R" yChannelSelector="G"/>
+            </filter>
+        </defs>
+    </svg>
+
     <!-- Background Effects -->
     <div id="bgEyeCanvas"></div>
     <canvas id="noiseCanvas"></canvas>

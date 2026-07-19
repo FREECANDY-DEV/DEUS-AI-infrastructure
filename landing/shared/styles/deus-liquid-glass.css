@@ -1,0 +1,440 @@
+:root {
+            --bg-dark: #000000;
+            --bg-panel: #0d1117;
+            --bg-sidebar: #090b0f;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --accent: rgba(255, 255, 255, 0.6);
+            --accent-hover: rgba(255, 255, 255, 0.9);
+            --danger: #ef4444;
+            --accent-thm: #ef4444; /* TryHackMe Red */
+            --accent-htb: #9fe550; /* HackTheBox Green */
+            --accent-custom: #3b82f6; /* Custom Blue */
+            --accent-glow: rgba(16, 185, 129, 0.15);
+            --glass-blur: 16px;
+            --glass-saturate: 190%;
+            --glass-displace: url(#deus-liquid-glass);
+            --glass-displace-lite: url(#deus-liquid-glass-lite);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --glass-border-bright: rgba(255, 255, 255, 0.16);
+            --glass-fill-top: rgba(255, 255, 255, 0.028);
+            --glass-fill-mid: rgba(255, 255, 255, 0.01);
+            --glass-fill-bottom: rgba(255, 255, 255, 0.002);
+            --glass-tint: rgba(16, 185, 129, 0.018);
+            --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.16);
+            --liquid-flow-duration: 32s;
+            --liquid-wave-duration-a: 28s;
+            --liquid-wave-duration-b: 24s;
+            --liquid-delay: 0s;
+            --liquid-wave-blur-a: 18px;
+            --liquid-wave-blur-b: 24px;
+            --liquid-wave-ease: cubic-bezier(0.42, 0, 0.58, 1);
+            --liquid-blob-a: radial-gradient(
+                ellipse 54% 46% at 22% 28%,
+                rgba(255, 255, 255, 0.034) 0%,
+                rgba(255, 255, 255, 0.012) 38%,
+                transparent 72%
+            );
+            --liquid-blob-b: radial-gradient(
+                ellipse 48% 58% at 78% 72%,
+                rgba(16, 185, 129, 0.024) 0%,
+                rgba(16, 185, 129, 0.008) 40%,
+                transparent 74%
+            );
+            --liquid-blob-c: radial-gradient(
+                ellipse 42% 36% at 68% 24%,
+                rgba(255, 255, 255, 0.028) 0%,
+                transparent 68%
+            );
+            --liquid-blob-d: radial-gradient(
+                ellipse 36% 50% at 32% 68%,
+                rgba(255, 255, 255, 0.022) 0%,
+                transparent 66%
+            );
+            --liquid-blob-e: radial-gradient(
+                ellipse 60% 44% at 52% 48%,
+                rgba(16, 185, 129, 0.018) 0%,
+                transparent 70%
+            );
+            --liquid-blob-f: radial-gradient(
+                ellipse 32% 42% at 84% 58%,
+                rgba(255, 255, 255, 0.018) 0%,
+                transparent 62%
+            );
+        }
+
+        @keyframes liquid-glass-wave-drift {
+            0%, 100% {
+                transform: translate3d(-6%, -5%, 0) scale(1.1);
+            }
+            25% {
+                transform: translate3d(5%, -3%, 0) scale(1.12);
+            }
+            50% {
+                transform: translate3d(7%, 6%, 0) scale(1.09);
+            }
+            75% {
+                transform: translate3d(-4%, 5%, 0) scale(1.11);
+            }
+        }
+
+        @keyframes liquid-glass-wave-ripple {
+            0%, 100% {
+                transform: translate3d(4%, 3%, 0) scale(1.08);
+            }
+            33% {
+                transform: translate3d(-5%, 4%, 0) scale(1.1);
+            }
+            66% {
+                transform: translate3d(3%, -5%, 0) scale(1.07);
+            }
+        }
+
+        .liquid-glass-surface,.glass-box,.modal-box,.nb-agent-panel,.editor-header,.sort-controls-box,.search-container,
+        .liquid-glass,.glass-box,.modal-box,.nb-agent-panel,.editor-header,.sort-controls-box,.search-container,
+        .project-card,
+        .workspace-panel,
+        .notes-panel,
+        .kill-chain-item,
+        .vpn-section,
+        .workspace-ip-box,
+        .modal,
+        .dependency-box,
+        .tree-tab-block,
+        .notes-textarea,
+        .nmap-config-panel,
+        .nmap-accordion-list {
+            transform: translateZ(0);
+            contain: paint;
+            backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+            -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+            backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-displace);
+            -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-displace);
+        }
+
+        .liquid-glass-surface::before,
+        .liquid-glass-surface::after,
+        .liquid-glass::before,
+        .liquid-glass::after,
+        .glass-box::before,
+        .glass-box::after,
+        .modal-box::before,
+        .modal-box::after,
+        .nb-agent-panel::before,
+        .nb-agent-panel::after,
+        .editor-header::before,
+        .editor-header::after,
+        .sort-controls-box::before,
+        .sort-controls-box::after,
+        .search-container::before,
+        .search-container::after,
+        .project-card::before,
+        .project-card::after,
+        .workspace-panel::before,
+        .workspace-panel::after,
+        .notes-panel::before,
+        .notes-panel::after,
+        .kill-chain-item::after,
+        .vpn-section::before,
+        .vpn-section::after,
+        .workspace-ip-box::before,
+        .workspace-ip-box::after,
+        .modal::before,
+        .modal::after,
+        .dependency-box::before,
+        .dependency-box::after,
+        .tree-tab-block::before,
+        .tree-tab-block::after,
+        .notes-textarea::before,
+        .notes-textarea::after,
+        .nmap-config-panel::before,
+        .nmap-config-panel::after,
+        .nmap-accordion-list::before,
+        .nmap-accordion-list::after {
+            backface-visibility: hidden;
+            will-change: transform;
+        }
+
+        /*
+         * Liquid Glass (ekino / Adrien Gautier technique)
+         * backdrop-filter + SVG feDisplacementMap border refraction.
+         * Refraction via url(#filter) works in Chromium; other browsers keep blur-only fallback.
+         */
+        .liquid-glass-surface {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            background-image:
+                linear-gradient(
+                    145deg,
+                    var(--glass-fill-top) 0%,
+                    var(--glass-fill-mid) 45%,
+                    var(--glass-tint) 58%,
+                    var(--glass-fill-bottom) 100%
+                );
+            background-size: 100% 100%;
+            background-position: 0% 0%;
+            border: 1px solid var(--glass-border);
+            box-shadow:
+                var(--glass-shadow),
+                inset 0 1px 0 var(--glass-border-bright),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+        }
+
+        .liquid-glass-surface > * {
+            position: relative;
+            z-index: 1;
+        }
+
+        .liquid-glass-surface--lite {
+            --glass-blur: 10px;
+            backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+            -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+            backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-displace-lite);
+            -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--glass-displace-lite);
+        }
+
+        .liquid-glass,.glass-box,.modal-box,.nb-agent-panel,.editor-header,.sort-controls-box,.search-container,
+        .project-card,
+        .workspace-panel,
+        .notes-panel,
+        .kill-chain-item,
+        .vpn-section,
+        .workspace-ip-box,
+        .modal,
+        .dependency-box,
+        .tree-tab-block,
+        .notes-textarea,
+        .nmap-config-panel,
+        .nmap-accordion-list {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            background-image:
+                linear-gradient(
+                    145deg,
+                    var(--glass-fill-top) 0%,
+                    var(--glass-fill-mid) 45%,
+                    var(--glass-tint) 58%,
+                    var(--glass-fill-bottom) 100%
+                );
+            background-size: 100% 100%;
+            background-position: 0% 0%;
+            border: 1px solid var(--glass-border);
+            box-shadow:
+                var(--glass-shadow),
+                inset 0 1px 0 var(--glass-border-bright),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+        }
+
+        .card-btn,.icon-btn,.new-notebook-btn,.action-btn,
+        .action-icon-btn,
+        .btn-add {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            background: linear-gradient(
+                145deg,
+                rgba(255, 255, 255, 0.03) 0%,
+                rgba(255, 255, 255, 0.006) 100%
+            );
+            backdrop-filter: blur(10px) saturate(180%);
+            -webkit-backdrop-filter: blur(10px) saturate(180%);
+            backdrop-filter: blur(10px) saturate(180%) var(--glass-displace-lite);
+            -webkit-backdrop-filter: blur(10px) saturate(180%) var(--glass-displace-lite);
+            border: 1px solid var(--glass-border);
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.12),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+        }
+
+        .card-btn::before,
+        .action-icon-btn::before,
+        .icon-btn::before,
+        .new-notebook-btn::before,
+        .action-btn::before,
+        .btn-add::before {
+            display: none;
+        }
+
+        .liquid-glass-surface::before,
+        .liquid-glass::before,
+        .glass-box::before,
+        .modal-box::before,
+        .nb-agent-panel::before,
+        .editor-header::before,
+        .sort-controls-box::before,
+        .search-container::before,
+        .project-card::before,
+        .workspace-panel::before,
+        .notes-panel::before,
+        .vpn-section::before,
+        .workspace-ip-box::before,
+        .modal::before,
+        .dependency-box::before,
+        .tree-tab-block::before,
+        .notes-textarea::before,
+        .nmap-config-panel::before,
+        .nmap-accordion-list::before {
+            content: '';
+            position: absolute;
+            inset: -20%;
+            border-radius: inherit;
+            background:
+                var(--liquid-blob-a),
+                var(--liquid-blob-b),
+                var(--liquid-blob-d);
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+            opacity: 0.42;
+            pointer-events: none;
+            z-index: 0;
+            animation: liquid-glass-wave-drift var(--liquid-wave-duration-a) var(--liquid-wave-ease) infinite;
+            animation-delay: var(--liquid-delay);
+        }
+
+        .card-btn::after,
+        .action-icon-btn::after,
+        .icon-btn::after,
+        .new-notebook-btn::after,
+        .action-btn::after,
+        .btn-add::after {
+            display: none;
+        }
+
+        .liquid-glass-surface::after,
+        .liquid-glass::after,
+        .glass-box::after,
+        .modal-box::after,
+        .nb-agent-panel::after,
+        .editor-header::after,
+        .sort-controls-box::after,
+        .search-container::after,
+        .project-card::after,
+        .workspace-panel::after,
+        .notes-panel::after,
+        .kill-chain-item::after,
+        .vpn-section::after,
+        .workspace-ip-box::after,
+        .modal::after,
+        .dependency-box::after,
+        .tree-tab-block::after,
+        .notes-textarea::after,
+        .nmap-config-panel::after,
+        .nmap-accordion-list::after {
+            content: '';
+            position: absolute;
+            inset: -20%;
+            border-radius: inherit;
+            background:
+                var(--liquid-blob-c),
+                var(--liquid-blob-e),
+                var(--liquid-blob-f);
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+            opacity: 0.28;
+            pointer-events: none;
+            z-index: 0;
+            animation: liquid-glass-wave-ripple var(--liquid-wave-duration-b) var(--liquid-wave-ease) infinite;
+            animation-delay: calc(var(--liquid-delay) + 0.7s);
+        }
+
+        .project-card:nth-child(4n + 1) { --liquid-delay: 0s; }
+        .project-card:nth-child(4n + 2) { --liquid-delay: -7s; }
+        .project-card:nth-child(4n + 3) { --liquid-delay: -14s; }
+        .project-card:nth-child(4n + 4) { --liquid-delay: -21s; }
+
+        .kill-chain-item:nth-child(3n + 1) { --liquid-delay: -3s; }
+        .kill-chain-item:nth-child(3n + 2) { --liquid-delay: -11s; }
+        .kill-chain-item:nth-child(3n + 3) { --liquid-delay: -19s; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .liquid-glass,.glass-box,.modal-box,.nb-agent-panel,.editor-header,.sort-controls-box,.search-container,
+            .liquid-glass-surface,.glass-box,.modal-box,.nb-agent-panel,.editor-header,.sort-controls-box,.search-container,
+            .project-card,
+            .workspace-panel,
+            .notes-panel,
+            .kill-chain-item,
+            .vpn-section,
+            .workspace-ip-box,
+            .modal,
+            .dependency-box,
+            .tree-tab-block,
+            .notes-textarea,
+            .nmap-config-panel,
+            .nmap-accordion-list,
+            .card-btn,.icon-btn,.new-notebook-btn,.action-btn,
+            .action-icon-btn,
+            .btn-add {
+                animation: none;
+            }
+
+            .liquid-glass::before,
+            .liquid-glass-surface::before,
+            .project-card::before,
+            .workspace-panel::before,
+            .notes-panel::before,
+            .vpn-section::before,
+            .workspace-ip-box::before,
+            .modal::before,
+            .dependency-box::before,
+            .tree-tab-block::before,
+            .notes-textarea::before,
+            .nmap-config-panel::before,
+            .nmap-accordion-list::before,
+            .card-btn::before,
+            .action-icon-btn::before,
+            .btn-add::before,
+            .liquid-glass::after,
+            .liquid-glass-surface::after,
+            .project-card::after,
+            .workspace-panel::after,
+            .notes-panel::after,
+            .kill-chain-item::after,
+            .vpn-section::after,
+            .workspace-ip-box::after,
+            .modal::after,
+            .dependency-box::after,
+            .tree-tab-block::after,
+            .notes-textarea::after,
+            .nmap-config-panel::after,
+            .nmap-accordion-list::after,
+            .card-btn::after,
+            .action-icon-btn::after,
+            .btn-add::after {
+                animation: none;
+            }
+        }
+
+        .liquid-glass > *,
+        .glass-box > *,
+        .modal-box > *,
+        .nb-agent-panel > *,
+        .editor-header > *,
+        .sort-controls-box > *,
+        .search-container > *,
+        .project-card > *,
+        .glass-box > *,
+        .modal-box > *,
+        .nb-agent-panel > *,
+        .editor-header > *,
+        .sort-controls-box > *,
+        .search-container > *,
+        .workspace-panel > *,
+        .notes-panel > *,
+        .kill-chain-item > *,
+        .vpn-section > *,
+        .workspace-ip-box > *,
+        .modal > *,
+        .dependency-box > *,
+        .tree-tab-block > *,
+        .notes-textarea > *,
+        .nmap-config-panel > *,
+        .nmap-accordion-list > *,
+        .card-btn > *,
+        .action-icon-btn > *,
+        .btn-add > * {
+            position: relative;
+            z-index: 1;
+        }
