@@ -5462,10 +5462,54 @@ function runCode() {
             previewIframe.srcdoc = srcdoc;
         };
 
-const loadStickyNotesFromStorage = () => {
+        const EXAMPLE_CHAT_ID = 'example-bitcoin-price';
+
+        const seedExampleChatIfNeeded = async () => {
+            if (stickyNotes.some(n => n.id === EXAMPLE_CHAT_ID)) return;
+            try {
+                const res = await fetch('examples/bitcoin-price-chat.json', { cache: 'no-store' });
+                if (!res.ok) return;
+                const example = await res.json();
+                if (!Array.isArray(example.messages) || example.messages.length === 0) return;
+
+                const noteMeta = example.stickyNote || {};
+                stickyNotes.unshift({
+                    id: EXAMPLE_CHAT_ID,
+                    name: example.title || 'מה שער הביטקוין?',
+                    text: example.title || 'מה שער הביטקוין?',
+                    messages: example.messages,
+                    color: noteMeta.color || 'blue',
+                    isCollapsed: noteMeta.isCollapsed === true,
+                    isMinimized: noteMeta.isMinimized !== false,
+                    isConfiguring: false,
+                    isArchived: false,
+                    isExample: true,
+                    x: noteMeta.x ?? 48,
+                    y: noteMeta.y ?? 140,
+                    timestamp: example.messages[0]?.time || '01:45 AM',
+                });
+
+                if (Array.isArray(example.recommendedPlugins) && example.recommendedPlugins.includes('finance')) {
+                    const savedPlugins = deusStorage.getItem('deus_plugins');
+                    if (!savedPlugins) {
+                        enabledPlugins = ['finance'];
+                        deusStorage.setItem('deus_plugins', JSON.stringify(enabledPlugins));
+                        if (pluginFinanceToggle) pluginFinanceToggle.checked = true;
+                        if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
+                    }
+                }
+
+                deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+            } catch (err) {
+                console.warn('Failed to seed example chat:', err);
+            }
+        };
+
+        const loadStickyNotesFromStorage = async () => {
             try {
                 const stored = deusStorage.getItem('deus_sticky_notes');
                 stickyNotes = stored ? JSON.parse(stored) : [];
+                await seedExampleChatIfNeeded();
                 updateArchiveCount();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
             } catch (err) {
@@ -6462,12 +6506,13 @@ const loadStickyNotesFromStorage = () => {
             }
         });
 
-        loadStickyNotesFromStorage();
-        deusStickyUiReady = true;
-        ensureHistoryToggle();
-        renderStickyNotes();
-        renderRecentConversations();
-        updateStickyNotesVisibility();
+        loadStickyNotesFromStorage().then(() => {
+            deusStickyUiReady = true;
+            ensureHistoryToggle();
+            renderStickyNotes();
+            renderRecentConversations();
+            updateStickyNotesVisibility();
+        });
         
         let currentEyeWidth = 140;
         let currentEyeHeight = 140;

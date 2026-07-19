@@ -1,0 +1,17 @@
+{
+  "id": "example-bitcoin-price",
+  "title": "מה שער הביטקוין?",
+  "folderId": "default",
+  "createdAt": "2026-07-19T00:45:00.000Z",
+  "isExample": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": "מה שער הביטקוין?"
+    },
+    {
+      "role": "assistant",
+      "content": "שער הביטקוין (BTC/USDT) ב-Binance מתעדכן בזמן אמת — הנה המחיר הנוכחי והגרף:\n\n```trading\n{ \"symbol\": \"BTCUSDT\", \"exchange\": \"BINANCE\" }\n```\n\nזו דוגמה לשאלת מחיר פשוטה: רק נרות LIVE, **בלי** פיבונאצ'י, קווי תמיכה/התנגדות או ניתוח טכני — אלא אם תבקש זאת במפורש (למשל: \"תסמן Fibonacci על BTC\")."
+    }
+  ]
+}

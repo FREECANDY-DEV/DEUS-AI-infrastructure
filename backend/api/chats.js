@@ -5,12 +5,8 @@ const path = require('path');
 
 const dataDir = path.join(__dirname, '../data');
 const projectsDir = path.join(dataDir, 'projects');
+const examplesDir = path.join(dataDir, 'examples');
 const foldersFile = path.join(dataDir, 'folders.json');
-
-const init = async () => {
-    try { await fs.mkdir(projectsDir, { recursive: true }); } catch(e){}
-};
-init();
 
 const getFoldersData = async () => {
     try {
@@ -54,6 +50,32 @@ const saveChat = async (chat) => {
     await fs.mkdir(path.join(chatDir, 'code'), { recursive: true });
     await fs.writeFile(path.join(chatDir, 'chat.json'), JSON.stringify(chat, null, 2));
 };
+
+const seedExampleChats = async () => {
+    try {
+        const dirents = await fs.readdir(examplesDir, { withFileTypes: true });
+        for (const dirent of dirents) {
+            if (!dirent.isDirectory()) continue;
+            const chatPath = path.join(examplesDir, dirent.name, 'chat.json');
+            try {
+                const chat = JSON.parse(await fs.readFile(chatPath, 'utf8'));
+                if (!chat?.id) continue;
+                const targetPath = path.join(projectsDir, chat.id, 'chat.json');
+                try {
+                    await fs.access(targetPath);
+                } catch {
+                    await saveChat(chat);
+                }
+            } catch (e) { /* skip invalid example */ }
+        }
+    } catch (e) { /* no examples directory yet */ }
+};
+
+const init = async () => {
+    try { await fs.mkdir(projectsDir, { recursive: true }); } catch(e){}
+    await seedExampleChats();
+};
+init();
 
 router.get('/', async (req, res) => {
     const data = await getChatsData();

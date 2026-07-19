@@ -1,0 +1,29 @@
+{
+  "id": "example-bitcoin-price",
+  "title": "מה שער הביטקוין?",
+  "description": "דוגמה לשיחת Finance Intelligence — שאלת מחיר פשוטה וגרף נרות נקי (בלי Fibonacci)",
+  "locale": "he",
+  "tags": ["example", "finance", "bitcoin", "hebrew"],
+  "recommendedPlugins": ["finance"],
+  "stickyNote": {
+    "color": "blue",
+    "x": 48,
+    "y": 140,
+    "isMinimized": true,
+    "isCollapsed": false
+  },
+  "messages": [
+    {
+      "role": "user",
+      "text": "מה שער הביטקוין?",
+      "time": "01:45 AM"
+    },
+    {
+      "role": "ai",
+      "text": "שער הביטקוין (BTC/USDT) ב-Binance מתעדכן בזמן אמת — הנה המחיר הנוכחי והגרף:\n\n```trading\n{ \"symbol\": \"BTCUSDT\", \"exchange\": \"BINANCE\" }\n```\n\nזו דוגמה לשאלת מחיר פשוטה: רק נרות LIVE, **בלי** פיבונאצ'י, קווי תמיכה/התנגדות או ניתוח טכני — אלא אם תבקש זאת במפורש (למשל: \"תסמן Fibonacci על BTC\").",
+      "time": "01:45 AM",
+      "model": "gemma4:latest",
+      "provider": "ollama"
+    }
+  ]
+}
