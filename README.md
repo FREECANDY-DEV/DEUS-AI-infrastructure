@@ -456,9 +456,10 @@ DEUS-AI-infrastructure/
 ├── 🧠 backend/           ← Express 5 · WS terminal · chat API · web search · tasks
 │   ├── api/              ← routes (chat, files, cursor, bounty, …)
 │   ├── tests/            ← integration scripts
-│   └── 📂 data/          ← workspaces (gitignored) + config template
+│   └── 📂 data/          ← gitignored workspaces + examples/ seed chats
 ├── 👁 landing/           ← main UI · ASCII · WebGL eye · plugins · voice · search
 │   ├── tests/            ← Playwright / Puppeteer checks
+│   ├── examples/         ← demo chats (bitcoin-price-chat.json)
 │   ├── 🎯 bounty/        ← recon + xterm + VPN
 │   ├── 📓 notebook/      ← markdown notes
 │   ├── 📄 docs/          ← person dossiers (source)
