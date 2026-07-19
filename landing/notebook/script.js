@@ -292,7 +292,8 @@
 
             try {
                 const res = await fetch('/api/notebook/state');
-                if (res.ok) {
+                const contentType = res.headers.get('content-type');
+                if (res.ok && contentType && contentType.includes('application/json')) {
                     const data = await res.json();
                     if (data && data.books && data.books.length > 0) {
                         notebookData = data;
@@ -300,12 +301,14 @@
                         notebookData = JSON.parse(saved);
                         hasLocalMigrated = true;
                     }
-                } else if (saved) {
-                    notebookData = JSON.parse(saved);
-                    hasLocalMigrated = true;
+                } else {
+                    if (saved) {
+                        notebookData = JSON.parse(saved);
+                        hasLocalMigrated = true;
+                    }
                 }
             } catch (e) {
-                console.error('Failed to fetch notebook state', e);
+                console.warn('Failed to fetch notebook state from backend, using localStorage fallback', e);
                 if (saved) {
                     try { notebookData = JSON.parse(saved); } catch(err) {}
                 }
@@ -642,11 +645,50 @@
         };
 
         const saveData = () => {
+            // We only send the structural data, notes are saved individually
+            const payload = {
+                bookCollections: notebookData.bookCollections,
+                books: notebookData.books,
+                groups: notebookData.groups
+            };
             fetch('/api/notebook/state', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(notebookData)
-            }).catch(e => console.error('Failed to save notebook state to backend', e));
+                body: JSON.stringify(payload)
+            }).then(async res => {
+                const type = res.headers.get('content-type');
+                if (!res.ok || !type || !type.includes('application/json')) {
+                    throw new Error('Failed to save to backend or response was not JSON');
+                }
+            }).catch(e => {
+                console.warn('Failed to save notebook state to backend, falling back to localStorage', e);
+                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
+            });
+        };
+
+        const saveNoteToBackend = (note) => {
+            if (!note || !note.id) return;
+            fetch(`/api/notebook/notes/${note.id}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(note)
+            }).then(res => {
+                const type = res.headers.get('content-type');
+                if (!res.ok || !type || !type.includes('application/json')) throw new Error('Not JSON');
+            }).catch(e => {
+                console.warn(`Failed to save note ${note.id} to backend, relying on full state save fallback`, e);
+                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
+            });
+        };
+
+        const deleteNoteFromBackend = (noteId) => {
+            if (!noteId) return;
+            fetch(`/api/notebook/notes/${noteId}`, {
+                method: 'DELETE'
+            }).catch(e => {
+                console.warn(`Failed to delete note ${noteId} from backend`, e);
+                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
+            });
         };
 
         const generateId = () => 'id_' + Date.now() + '_' + Math.floor(Math.random()*1000);
@@ -1356,11 +1398,15 @@
                 return;
             }
             if(!confirm('Delete this entire book and all its notes?')) return;
+            
+            const notesToDelete = notebookData.notes.filter(n => n.bookId === id);
             notebookData.books = notebookData.books.filter(b => b.id !== id);
             notebookData.groups = notebookData.groups.filter(g => g.bookId !== id);
             notebookData.notes = notebookData.notes.filter(n => n.bookId !== id);
             
             saveData();
+            notesToDelete.forEach(n => deleteNoteFromBackend(n.id));
+
             if (activeBookId === id) {
                 goHome();
             } else {
@@ -1872,6 +1918,7 @@
             };
             notebookData.notes.push(newNote);
             saveData();
+            saveNoteToBackend(newNote);
             renderTree();
             openNote(newNote.id);
         };
@@ -1881,6 +1928,7 @@
             notebookData.notes = notebookData.notes.filter(n => n.id !== id);
             if (activeNoteId === id) closeNote();
             saveData();
+            deleteNoteFromBackend(id);
             renderTree();
         };
 
@@ -1963,6 +2011,7 @@
             renderTree();
         };
 
+        let saveNoteTimeout = null;
         const updateActiveNote = () => {
             if (!activeNoteId) return;
             const note = notebookData.notes.find(n => n.id === activeNoteId);
@@ -1971,7 +2020,14 @@
                 note.content = markdownInput.value;
                 if (window.PreviewStudio) note.previewDesign = PreviewStudio.exportDesign();
                 note.updatedAt = Date.now();
-                saveData();
+                
+                // Debounce backend saves to avoid spamming on every keystroke
+                clearTimeout(saveNoteTimeout);
+                saveNoteTimeout = setTimeout(() => {
+                    saveData(); // saves structural metadata
+                    saveNoteToBackend(note); // saves individual note
+                }, 1000);
+
                 refreshNoteMetaUI(note);
                 updateNbAgentContext();
                 renderTree();
@@ -2223,6 +2279,7 @@
                         note.previewDesign = design;
                         note.updatedAt = Date.now();
                         saveData();
+                        saveNoteToBackend(note);
                     }
                 });
             }
@@ -5341,6 +5398,7 @@ ${brokenJson || responseText.slice(0, 12000)}
                     notebookData.notes.push(newNote);
                     stampAiCreation(newNote);
                     stampAiTreeCreated(newNote);
+                    saveNoteToBackend(newNote);
                     refreshAfterAgentAction(book.id);
                     if (!opts.silent && book.id === activeBookId) openNote(newNote.id);
                     return { ok: true, msg: 'Note created' };
@@ -5364,6 +5422,7 @@ ${brokenJson || responseText.slice(0, 12000)}
                             notebookData.notes.push(newNote);
                             stampAiCreation(newNote);
                             stampAiTreeCreated(newNote);
+                            saveNoteToBackend(newNote);
                             refreshAfterAgentAction(book.id);
                             if (!opts.silent && book.id === activeBookId) openNote(newNote.id);
                             return { ok: true, msg: `Created "${action.target}"` };
@@ -5888,6 +5947,7 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
             note.content = content;
             note.updatedAt = Date.now();
             stampAiEdit(note);
+            saveNoteToBackend(note);
             if (activeNoteId === note.id) {
                 markdownInput.value = note.content;
                 renderPreview();
@@ -6598,6 +6658,7 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
                     note.createdByAi = { ...note.lastAiEdit };
                 }
                 saveData();
+                saveNoteToBackend(note);
                 if (activeNoteId === note.id) {
                     markdownInput.value = note.content;
                     renderPreview();

@@ -93,23 +93,143 @@ const parseReadmeSections = (raw) => {
     return sections;
 };
 
+const DATA_DIR = path.join(__dirname, '../data/notebooks');
+const NOTES_DIR = path.join(DATA_DIR, 'notes');
+
+const ensureDirs = async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    await fs.mkdir(NOTES_DIR, { recursive: true });
+};
+
 router.get('/state', async (req, res) => {
     try {
-        const statePath = path.join(__dirname, '../data/notebooks/notebook.json');
-        const data = await fs.readFile(statePath, 'utf8');
-        res.json(JSON.parse(data));
+        await ensureDirs();
+        const indexPath = path.join(DATA_DIR, 'index.json');
+        const legacyPath = path.join(DATA_DIR, 'notebook.json');
+        
+        let state = { bookCollections: [], books: [], groups: [], notes: [] };
+
+        // Handle legacy notebook.json migration
+        try {
+            const legacyData = await fs.readFile(legacyPath, 'utf8');
+            const parsed = JSON.parse(legacyData);
+            if (parsed) {
+                state.bookCollections = parsed.bookCollections || [];
+                state.books = parsed.books || [];
+                state.groups = parsed.groups || [];
+                state.notes = parsed.notes || [];
+                
+                // Write notes individually
+                for (const note of state.notes) {
+                    if (note && note.id) {
+                        await fs.writeFile(path.join(NOTES_DIR, `${note.id}.json`), JSON.stringify(note, null, 2), 'utf8');
+                    }
+                }
+                
+                // Save structural index
+                const indexState = { ...state };
+                delete indexState.notes;
+                await fs.writeFile(indexPath, JSON.stringify(indexState, null, 2), 'utf8');
+                
+                // Remove legacy file
+                await fs.rename(legacyPath, path.join(DATA_DIR, 'notebook.json.bak')).catch(() => {});
+            }
+        } catch (e) {
+            // Legacy file doesn't exist, read index.json
+            try {
+                const indexData = await fs.readFile(indexPath, 'utf8');
+                const parsed = JSON.parse(indexData);
+                state.bookCollections = parsed.bookCollections || [];
+                state.books = parsed.books || [];
+                state.groups = parsed.groups || [];
+            } catch (err) {
+                // If index.json also doesn't exist, return empty state
+            }
+        }
+
+        // Always read individual notes from directory
+        try {
+            const files = await fs.readdir(NOTES_DIR);
+            const notes = [];
+            for (const file of files) {
+                if (file.endsWith('.json')) {
+                    try {
+                        const noteData = await fs.readFile(path.join(NOTES_DIR, file), 'utf8');
+                        notes.push(JSON.parse(noteData));
+                    } catch(err) {
+                        console.error(`Failed to read note file: ${file}`, err);
+                    }
+                }
+            }
+            state.notes = notes;
+        } catch (err) {
+            state.notes = [];
+        }
+
+        res.json(state);
     } catch (e) {
-        res.status(404).json({ error: 'No notebook state found' });
+        console.error('Failed to get notebook state:', e);
+        res.status(500).json({ error: 'Failed to read notebook state' });
     }
 });
 
 router.post('/state', express.json({ limit: '50mb' }), async (req, res) => {
     try {
-        const dirPath = path.join(__dirname, '../data/notebooks');
-        await fs.mkdir(dirPath, { recursive: true });
+        await ensureDirs();
+        const state = req.body;
+        if (!state) return res.status(400).json({ error: 'Missing body' });
+
+        const indexState = {
+            bookCollections: state.bookCollections || [],
+            books: state.books || [],
+            groups: state.groups || []
+        };
+        await fs.writeFile(path.join(DATA_DIR, 'index.json'), JSON.stringify(indexState, null, 2), 'utf8');
+
+        if (Array.isArray(state.notes)) {
+            const currentFiles = new Set((await fs.readdir(NOTES_DIR)).filter(f => f.endsWith('.json')));
+            
+            for (const note of state.notes) {
+                if (note && note.id) {
+                    const filename = `${note.id}.json`;
+                    await fs.writeFile(path.join(NOTES_DIR, filename), JSON.stringify(note, null, 2), 'utf8');
+                    currentFiles.delete(filename);
+                }
+            }
+
+            // Remove notes that no longer exist in the state
+            for (const file of currentFiles) {
+                await fs.unlink(path.join(NOTES_DIR, file)).catch(() => {});
+            }
+        }
+
+        res.json({ success: true });
+    } catch (e) {
+        console.error('Failed to save notebook state:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+router.post('/notes/:id', express.json({ limit: '10mb' }), async (req, res) => {
+    try {
+        await ensureDirs();
+        const note = req.body;
+        if (!note || !note.id) return res.status(400).json({ error: 'Invalid note data' });
         
-        const statePath = path.join(dirPath, 'notebook.json');
-        await fs.writeFile(statePath, JSON.stringify(req.body, null, 2), 'utf8');
+        await fs.writeFile(path.join(NOTES_DIR, `${note.id}.json`), JSON.stringify(note, null, 2), 'utf8');
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+router.delete('/notes/:id', async (req, res) => {
+    try {
+        await ensureDirs();
+        const noteId = req.params.id;
+        if (!noteId) return res.status(400).json({ error: 'Invalid note ID' });
+        
+        await fs.unlink(path.join(NOTES_DIR, `${noteId}.json`)).catch(() => {});
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
