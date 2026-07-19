@@ -1,0 +1,48 @@
+{
+  "id": "2026-07-19T01-10-21-754Z",
+  "title": "מה שער הביטקויין",
+  "folderId": "default",
+  "createdAt": "2026-07-19T01:10:21.754Z",
+  "messages": [
+    {
+      "role": "user",
+      "content": "מה שער הביטקויין"
+    },
+    {
+      "role": "assistant",
+      "content": "```trading\n{ \"symbol\": \"BTCUSDT\", \"exchange\": \"BINANCE\" }\n```"
+    },
+    {
+      "role": "user",
+      "content": "צור לי קוים שיסמנו לי את שער ההתנגדות ושער התמיכה של המטבע הזה נכון לעכשיו"
+    },
+    {
+      "role": "assistant",
+      "content": "```trading\n{ \"symbol\": \"BTCUSDT\", \"exchange\": \"BINANCE\", \"drawings\": [ { \"tool\": \"horizontalStraightLine\", \"title\": \"Resistance\", \"color\": \"#f23645\", \"points\": [{ \"price\": 70000 }] } ], \"lines\": [{ \"title\": \"Support\", \"price\": 62000, \"color\": \"#089981\" }] }\n```"
+    },
+    {
+      "role": "user",
+      "content": "תכין לי עכשיו גרף עם טבלת פיבונצ'י"
+    },
+    {
+      "role": "assistant",
+      "content": "```trading\n{ \"symbol\": \"BTCUSDT\", \"exchange\": \"BINANCE\", \"swing_high\": 73777, \"swing_low\": 59500, \"drawings\": [ { \"tool\": \"fibonacciSegment\", \"use_swing\": true } ], \"lines\": [] }\n```"
+    },
+    {
+      "role": "user",
+      "content": "מה שער ה DOGE COIN <"
+    },
+    {
+      "role": "assistant",
+      "content": "```trading\n{ \"symbol\": \"DOGEUSDT\", \"exchange\": \"BINANCE\" }\n```"
+    },
+    {
+      "role": "user",
+      "content": "תראה לי את הנקודה הכי שווה לקנות"
+    },
+    {
+      "role": "assistant",
+      "content": "אני מצטער, אבל אינני יכול לתת לך ייעוץ מסחר ספציפי או להצביע על \"הנקודה הכי טובה לקנות\". אני כאן כדי לספק נתונים וכלים ויזואליים כמו גרפים ומדדים שביקשת.\n\nאם תבקש ניתוח טכני מפורט (כולל ציורות, רמות תמיכה/התנגדות או פיבונאצ'י), אשמח להציג זאת עבורך בפורמט הגרף המתאים."
+    }
+  ]
+}

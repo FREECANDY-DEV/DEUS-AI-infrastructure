@@ -286,12 +286,25 @@
         const workspaceContainer = document.getElementById('workspaceContainer');
 
         // Initialization
-        const init = () => {
+        const init = async () => {
             const saved = localStorage.getItem('deus_notebooks');
             if (saved) {
                 try {
                     notebookData = JSON.parse(saved);
                 } catch(e) { console.error('Failed to parse notebook data', e); }
+            } else {
+                try {
+                    const res = await fetch('/api/notebook/default');
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.books) {
+                            notebookData = data;
+                            localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
+                        }
+                    }
+                } catch (e) {
+                    console.error('Failed to fetch default notebook', e);
+                }
             }
             
             // Ensure data structure migrations
@@ -6865,6 +6878,25 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
         });
 
         // Boot
+        window.saveNotebookAsDefault = async () => {
+            try {
+                const data = localStorage.getItem('deus_notebooks');
+                if (!data) return console.log('No notebook data to save!');
+                const res = await fetch('/api/notebook/default', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: data
+                });
+                if (res.ok) {
+                    console.log('%c✅ Notebook saved as default to backend/data/default_notebook.json', 'color: green; font-size: 14px; font-weight: bold;');
+                } else {
+                    console.error('Failed to save notebook as default', await res.text());
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        };
+
         init();
 
         // Listen for execution commands from the chat

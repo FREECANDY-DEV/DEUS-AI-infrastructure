@@ -93,6 +93,26 @@ const parseReadmeSections = (raw) => {
     return sections;
 };
 
+router.get('/default', async (req, res) => {
+    try {
+        const defaultPath = path.join(__dirname, '../data/default_notebook.json');
+        const data = await fs.readFile(defaultPath, 'utf8');
+        res.json(JSON.parse(data));
+    } catch (e) {
+        res.status(404).json({ error: 'No default notebook found' });
+    }
+});
+
+router.post('/default', express.json({ limit: '50mb' }), async (req, res) => {
+    try {
+        const defaultPath = path.join(__dirname, '../data/default_notebook.json');
+        await fs.writeFile(defaultPath, JSON.stringify(req.body, null, 2), 'utf8');
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 router.get('/github-readme', async (_req, res) => {
     try {
         const raw = await fs.readFile(README_PATH, 'utf8');
