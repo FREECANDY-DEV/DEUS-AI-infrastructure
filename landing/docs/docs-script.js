@@ -5050,16 +5050,11 @@
                 }
             } catch (e) { /* ignore */ }
             try {
-                const db = await openImportIdb();
                 await new Promise((resolve, reject) => {
-                    const tx = db.transaction([IMPORT_IDB_STORE, DOCS_ARCHIVE_STORE, 'profiles'], 'readwrite');
-                    tx.objectStore(IMPORT_IDB_STORE).clear();
-                    tx.objectStore(DOCS_ARCHIVE_STORE).clear();
-                    if (db.objectStoreNames.contains('profiles')) {
-                        tx.objectStore('profiles').clear();
-                    }
-                    tx.oncomplete = () => { db.close(); resolve(); };
-                    tx.onerror = () => { db.close(); reject(tx.error); };
+                    const req = indexedDB.deleteDatabase(IMPORT_IDB_NAME);
+                    req.onsuccess = () => resolve();
+                    req.onerror = () => reject(req.error);
+                    req.onblocked = () => resolve(); // continue if blocked
                 });
             } catch (e) { /* ignore */ }
         };
