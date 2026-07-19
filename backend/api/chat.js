@@ -10,12 +10,12 @@ const ollama = new Ollama({ host: 'http://127.0.0.1:11434' });
 const {
     getWorkspaceRoot, resolveInWorkspace, extractBalancedJson, tryParseToolJson, getChatIdFromReq
 } = require('../utils');
-const { recordUsage, supportsQuotaTracking } = require('../utils/usage-store');
 const {
     formatTerminalResult,
     formatTerminalSummaryForChat,
     stripAnsi: stripAnsiTerminal
 } = require('../terminalUtils');
+const { FINANCE_PLUGIN_PROMPT } = require('../utils/financePluginPrompt');
 
 const FRONTEND_MSG_FIELDS = new Set([
     'toolCalls', 'pendingApproval', 'actionStates', 'actionResults',
@@ -757,6 +757,12 @@ router.post('/', async (req, res) => {
         }
         if (Array.isArray(openFiles) && openFiles.length > 0) {
             systemPrompt += `\n\nOpen editor tabs: ${openFiles.join(', ')}`;
+        }
+
+        // Pro IDE always supports embedded trading charts (plugin toggle lives on Landing origin)
+        const enabledPlugins = Array.isArray(req.body.plugins) ? req.body.plugins : [];
+        if (enabledPlugins.includes('finance') || enabledPlugins.length === 0) {
+            systemPrompt += `\n\n${FINANCE_PLUGIN_PROMPT}`;
         }
 
         const chatOptions = {

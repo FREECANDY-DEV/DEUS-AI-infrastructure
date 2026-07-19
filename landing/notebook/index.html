@@ -5,19 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Deus Notebook</title>
     <!-- Use Marked.js for markdown parsing -->
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="../shared/vendor/marked/marked.min.js"></script>
     <!-- DOMPurify to prevent XSS -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <script src="../shared/vendor/dompurify/purify.min.js"></script>
     <!-- Highlight.js for Syntax Highlighting -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <link rel="stylesheet" href="../shared/vendor/highlight.js/github-dark.min.css">
+    <script src="../shared/vendor/highlight.js/highlight.min.js"></script>
     <script src="../shared/scripts/deus_fonts.js"></script>
     <script src="../shared/scripts/deus_sounds.js"></script>
     <script src="../shared/scripts/deus-nav.js"></script>
     <script src="../shared/scripts/deus_liquid_eye.js"></script>
     <script src="../shared/scripts/deus_web_search.js"></script>
     <link rel="stylesheet" href="../shared/styles/deus-liquid-glass.css?v=1">
-    <link rel="stylesheet" href="style.css?v=2">
+    <link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
     <!-- SVG Liquid Glass filters (ekino / feDisplacementMap refraction) -->
@@ -59,6 +59,13 @@
         </div>
         
         <div class="glass-box glass-box-col" style="position: relative;">
+            <div class="home-toolbar">
+            <div class="sort-controls-box" id="sortBooksIcons">
+                <button class="icon-btn active" data-sort="newest" title="Newest First" onclick="setSortMode('newest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h4"/></svg></button>
+                <button class="icon-btn" data-sort="oldest" title="Oldest First" onclick="setSortMode('oldest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h4M4 12h10M4 18h16"/></svg></button>
+                <button class="icon-btn" data-sort="az" title="A-Z" onclick="setSortMode('az')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">A-Z</text></svg></button>
+                <button class="icon-btn" data-sort="za" title="Z-A" onclick="setSortMode('za')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">Z-A</text></svg></button>
+            </div>
             <div class="home-search-row">
                 <button type="button" class="new-notebook-btn" onclick="openNewBookModal(null)" title="New Notebook">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -69,11 +76,6 @@
                     <input type="text" class="search-input" id="globalSearchInput" placeholder="Search books and notes...">
                 </div>
             </div>
-            <div class="sort-controls-box" id="sortBooksIcons">
-                <button class="icon-btn active" data-sort="newest" title="Newest First" onclick="setSortMode('newest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h4"/></svg></button>
-                <button class="icon-btn" data-sort="oldest" title="Oldest First" onclick="setSortMode('oldest')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h4M4 12h10M4 18h16"/></svg></button>
-                <button class="icon-btn" data-sort="az" title="A-Z" onclick="setSortMode('az')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">A-Z</text></svg></button>
-                <button class="icon-btn" data-sort="za" title="Z-A" onclick="setSortMode('za')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><text x="12" y="16" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="currentColor">Z-A</text></svg></button>
             </div>
             <div id="homeContentArea">
                 <!-- Rendered dynamically -->
@@ -88,12 +90,16 @@
 
     <!-- Workspace View -->
     <div id="bookView" class="book-view" style="display: none;">
-        <button class="sidebar-mobile-toggle" id="sidebarMobileToggle" onclick="toggleMobileSidebar()" title="Open notebook menu" aria-label="Open notebook menu">
+        <button class="sidebar-mobile-toggle" id="sidebarMobileToggle" title="Open notebook menu" aria-label="Open notebook menu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
         </button>
-        <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()"></div>
-        <div class="glass-box glass-box-row">
-            <div class="sidebar">
+        <button type="button" class="sidebar-collapse-tab" id="sidebarCollapseTab" title="Toggle notebook panel" aria-expanded="true" aria-label="Toggle notebook panel">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+        <div class="glass-box glass-box-row" id="bookWorkspaceRow">
+            <div class="sidebar-panel-wrap">
+            <div class="sidebar" id="bookSidebar">
             <div class="sidebar-header">
                 <button class="icon-btn" onclick="goHome()" title="Home">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
@@ -116,6 +122,7 @@
             </div>
             <div class="explorer" id="explorerTree"></div>
         </div>
+            </div>
 
         <div class="main-area">
             <div id="noNoteSelected" class="empty-state">
@@ -140,7 +147,51 @@
                         <textarea class="markdown-input" id="markdownInput" placeholder="Write markdown here..."></textarea>
                     </div>
                     <div class="pane" id="previewPane">
-                        <div class="markdown-preview" id="markdownPreview"></div>
+                        <div class="preview-studio preview-studio--browse" id="previewStudio">
+                            <div class="preview-studio-bar">
+                                <span class="preview-studio-bar-label">Preview</span>
+                                <button type="button" id="previewDesignToggle" class="preview-design-toggle" title="Toggle design tools" aria-expanded="false">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                    <span class="preview-design-toggle-label">Edit</span>
+                                </button>
+                            </div>
+                            <div class="preview-studio-toolbar is-collapsed" id="previewStudioToolbar">
+                                <div class="preview-studio-tool-group">
+                                    <button type="button" class="preview-tool-btn active" data-tool="select" title="Select & move">↖</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="pen" title="Free draw">✏</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="highlighter" title="Highlighter">🖍</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="eraser" title="Eraser">⌫</button>
+                                </div>
+                                <div class="preview-studio-tool-group">
+                                    <button type="button" class="preview-tool-btn" data-tool="text" title="Add text">T</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="sticky" title="Sticky note">📌</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="rect" title="Rectangle">▭</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="ellipse" title="Circle">○</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="arrow" title="Arrow">➤</button>
+                                    <button type="button" class="preview-tool-btn" data-tool="line" title="Line">／</button>
+                                </div>
+                                <div class="preview-studio-tool-group">
+                                    <button type="button" class="preview-tool-btn" id="previewImageBtn" title="Upload image">🖼</button>
+                                    <button type="button" class="preview-tool-btn" id="previewPasteBtn" title="Paste text or image">📋</button>
+                                    <input type="file" id="previewImageInput" accept="image/*" hidden>
+                                </div>
+                                <div class="preview-studio-tool-group preview-studio-controls">
+                                    <input type="color" id="previewDrawColor" value="#58a6ff" title="Color">
+                                    <input type="range" id="previewDrawSize" min="1" max="24" value="3" title="Stroke size">
+                                    <button type="button" class="preview-tool-btn" id="previewUndoBtn" title="Undo">↶</button>
+                                    <button type="button" class="preview-tool-btn" id="previewRedoBtn" title="Redo">↷</button>
+                                    <button type="button" class="preview-tool-btn" id="previewClearBtn" title="Clear design layer">🗑</button>
+                                    <button type="button" class="preview-tool-btn active" id="previewLayerToggle" title="Toggle design layer">👁</button>
+                                </div>
+                            </div>
+                            <div class="preview-studio-scroll" id="previewStudioScroll">
+                                <div class="preview-studio-content" id="previewStudioContent">
+                                    <div class="markdown-preview" id="markdownPreview"></div>
+                                    <canvas id="previewDrawCanvas" class="preview-draw-canvas" aria-hidden="true"></canvas>
+                                    <div id="previewObjectsLayer" class="preview-objects-layer"></div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -251,6 +302,9 @@
                     Notebook AI
                 </div>
                 <div style="display:flex; gap: 8px; flex-shrink:0;">
+                    <button class="nb-agent-clear-btn" id="nbClearChatBtn" onclick="clearNbAgentChat()" title="Clear chat and start fresh" aria-label="Clear chat">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    </button>
                     <button class="nb-agent-close" id="nbSettingsBtn" onclick="toggleNbSettings()" title="AI Settings">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                     </button>
@@ -289,7 +343,13 @@
         <div id="nbAgentProgress" class="nb-agent-progress" style="display:none;" aria-live="polite">
             <div class="nb-agent-progress-row">
                 <span class="nb-agent-progress-label">Planning notebook structure…</span>
-                <span class="nb-agent-progress-meta">0%</span>
+                <div class="nb-agent-progress-right">
+                    <div id="nbGenControls" class="nb-gen-controls" style="display:none;">
+                        <button type="button" class="nb-gen-ctrl-btn" data-gen-action="pause">Pause</button>
+                        <button type="button" class="nb-gen-ctrl-btn nb-gen-ctrl-stop" data-gen-action="stop">Stop</button>
+                    </div>
+                    <span class="nb-agent-progress-meta">0%</span>
+                </div>
             </div>
             <div class="nb-agent-progress-track">
                 <div class="nb-agent-progress-fill"></div>
@@ -301,15 +361,11 @@
                 <div class="chat-message ai">Hello! I am your Notebook Assistant. How can I help you with your notes today?</div>
             </div>
         </div>
-        <div class="nb-agent-attach-preview" id="nbAgentAttachPreview" style="display:none;">
-            <img id="nbAgentAttachThumb" alt="attached image">
-            <span>Image attached (usable as book cover)</span>
-            <button onclick="clearNbAgentImage()" title="Remove image">&times;</button>
-        </div>
+        <div class="nb-agent-attach-preview" id="nbAgentAttachPreview" style="display:none;"></div>
         <div class="chat-input-row nb-agent-input-area">
-            <input type="file" id="nbAgentImageFile" accept="image/*" style="display:none;" onchange="if(this.files[0]) handleNbAgentImage(this.files[0]); this.value='';">
-            <button class="icon-btn" onclick="document.getElementById('nbAgentImageFile').click()" title="Attach an image (e.g. for a book cover)">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            <input type="file" id="nbAgentFileInput" multiple accept="image/*,.md,.txt,.json,.js,.jsx,.ts,.tsx,.css,.html,.csv,.xml,.yaml,.yml,.py,.sh,.log" style="display:none;">
+            <button class="icon-btn" id="nbAgentAttachBtn" type="button" title="Attach files (images, markdown, text, code)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
             </button>
             <input type="text" id="nbAgentInput" class="nb-agent-input" placeholder="Ask AI to build books, write notes..." onkeypress="if(event.key==='Enter') sendNotebookAgentQuery()">
             <button class="icon-btn" id="nbAgentSendBtn" onclick="sendNotebookAgentQuery()" title="Send">
@@ -319,7 +375,9 @@
     </div>
     </div>
 
-    <script src="script.js"></script>
+    <script src="preview-studio.js?v=2"></script>
+    <script src="readme-subagent.js?v=2"></script>
+    <script src="script.js?v=32"></script>
     <script src="../shared/scripts/deus-import-host.js"></script>
 </body>
 </html>

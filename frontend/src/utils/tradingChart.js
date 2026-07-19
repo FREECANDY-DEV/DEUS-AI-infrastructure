@@ -17,6 +17,8 @@ export const DEUS_CHART_WRAPPER_STYLE = {
     border: '1px solid rgba(255, 255, 255, 0.05)',
     boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)',
     boxSizing: 'border-box',
+    minHeight: '360px',
+    aspectRatio: '2.15 / 1',
 };
 
 export const DEUS_CHART_IFRAME_STYLE = {
@@ -381,6 +383,25 @@ function normalizeChartInterval(raw) {
         '1w': '1w', 'w': '1w', 'week': '1w', 'weekly': '1w',
     };
     return map[key] || '1d';
+}
+
+/** Detect chart JSON from model output (trading/json/plain fenced blocks). */
+export function tryParseTradingChartConfig(text) {
+    const raw = String(text || '').trim();
+    if (!raw.startsWith('{') || !raw.endsWith('}')) return null;
+    try {
+        const config = JSON.parse(raw);
+        if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
+        const sym = config.symbol || config.ticker || config.pair;
+        if (!sym || (typeof sym !== 'string' && typeof sym !== 'number')) return null;
+        return {
+            ...config,
+            symbol: String(sym).replace(/[^A-Za-z0-9]/g, '').toUpperCase() || String(sym),
+            exchange: config.exchange || config.market || 'BINANCE',
+        };
+    } catch {
+        return null;
+    }
 }
 
 export function buildTradingChartHtml(config) {

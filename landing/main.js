@@ -758,6 +758,11 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         };
 
         const recordProviderUsage = async (provider, rawKey, { model, inputTokens = 0, outputTokens = 0, totalTokens = 0 } = {}) => {
+            window._lastAiResponseUsage = {
+                inputTokens: Number(inputTokens) || 0,
+                outputTokens: Number(outputTokens) || 0,
+                totalTokens: Number(totalTokens) || (Number(inputTokens) || 0) + (Number(outputTokens) || 0),
+            };
             const key = String(rawKey || '').trim();
             const prov = provider || detectProviderFromKey(key);
             if (!key || !supportsQuotaTracking(prov, key)) return null;
@@ -937,7 +942,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         const buildCapabilityTagHtml = (label, icon, isSite = false) => {
             const cls = isSite ? 'ai-capability-icon site-cap' : 'ai-capability-icon';
-            const sizedIcon = icon.replace(/width="10"/g, 'width="13"').replace(/height="10"/g, 'height="13"');
+            const sizedIcon = icon.replace(/width="10"/g, 'width="12"').replace(/height="10"/g, 'height="12"');
             return `<span class="${cls}" title="${label}" aria-label="${label}">${sizedIcon}</span>`;
         };
 
@@ -1120,6 +1125,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         let stickyLayout = deusStorage.getItem('deus_sticky_layout') || 'docked';
         let draggedNoteId = null;
         let deusStickyUiReady = false;
+        let stickyNoteStatsTimer = null;
         // Notes/history are hidden on the main screen and only revealed when the
         // user opens the history window via the History toggle button.
         let deusHistoryOpen = deusStorage.getItem('deus_history_open') === '1';
@@ -2424,41 +2430,19 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const chatScrollTopWrap = document.getElementById('chatScrollTopWrap');
         const chatScrollTopBtn = document.getElementById('chatScrollTopBtn');
 
-        const getChatScrollAreas = () => [
-            chatHistoryContainer,
-            document.getElementById('chatResponse'),
-        ].filter(Boolean);
-
-        const scrollChatToTop = (behavior = 'smooth') => {
-            getChatScrollAreas().forEach((el) => {
-                try { el.scrollTo({ top: 0, behavior }); }
-                catch (_) { el.scrollTop = 0; }
-            });
-        };
-
         const updateChatScrollTopVisibility = () => {
             if (!chatScrollTopWrap) return;
             const expanded = document.body.classList.contains('chat-scrolled-down');
-            if (!expanded) {
-                chatScrollTopWrap.classList.remove('visible');
-                chatScrollTopWrap.setAttribute('aria-hidden', 'true');
-                return;
-            }
-            const history = chatHistoryContainer;
-            const needsScroll = history && history.scrollHeight > history.clientHeight + 12;
-            chatScrollTopWrap.classList.toggle('visible', !!needsScroll);
-            chatScrollTopWrap.setAttribute('aria-hidden', needsScroll ? 'false' : 'true');
+            chatScrollTopWrap.classList.toggle('visible', expanded);
+            chatScrollTopWrap.setAttribute('aria-hidden', expanded ? 'false' : 'true');
         };
 
         if (chatScrollTopBtn) {
-            chatScrollTopBtn.addEventListener('click', () => scrollChatToTop('smooth'));
-        }
-        if (chatHistoryContainer) {
-            chatHistoryContainer.addEventListener('scroll', updateChatScrollTopVisibility, { passive: true });
-            const chatHistoryObserver = new MutationObserver(() => {
-                updateChatScrollTopVisibility();
+            chatScrollTopBtn.addEventListener('click', () => {
+                if (document.body.classList.contains('chat-scrolled-down')) {
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
+                }
             });
-            chatHistoryObserver.observe(chatHistoryContainer, { childList: true, subtree: true });
         }
         window.addEventListener('resize', updateChatScrollTopVisibility, { passive: true });
 
@@ -2565,6 +2549,8 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             isMinimized: true,
                             isConfiguring: false,
                             isArchived: false,
+                            createdAt: new Date().toISOString(),
+                            lastReadCount: currentChatMessages.length,
                             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                             x: 40,
                             y: (() => {
@@ -2581,6 +2567,10 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                         const existingNote = stickyNotes.find(n => n.id === activeNoteID);
                         if (existingNote) {
                             existingNote.messages = JSON.parse(JSON.stringify(currentChatMessages));
+                            existingNote.totalTokens = getNoteTotalTokens(existingNote);
+                            if (String(activeNoteID) === String(existingNote.id)) {
+                                existingNote.lastReadCount = currentChatMessages.length;
+                            }
                             if (currentChatMessages.length === 1 && existingNote.name === "New Chat") {
                                 existingNote.name = text.substring(0, 24);
                                 if (typeof renderStickyNotes === 'function') renderStickyNotes();
@@ -3937,6 +3927,7 @@ exec(code)
             setMode("thinking", thinkingBtn);
             
             isLoadingChat = true;
+            if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
             activeChatController = new AbortController();
             sendBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"></rect></svg>';
 
@@ -4500,8 +4491,12 @@ Full analysis (only when user asks):
                     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     attachments: [],
                     model: responseModel,
-                    provider: responseProvider
+                    provider: responseProvider,
+                    totalTokens: window._lastAiResponseUsage?.totalTokens || estimateMessageTokens(answer),
+                    inputTokens: window._lastAiResponseUsage?.inputTokens || 0,
+                    outputTokens: window._lastAiResponseUsage?.outputTokens || 0,
                 });
+                if (typeof renderStickyNotes === 'function' && deusHistoryOpen) renderStickyNotes();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
                 saveActiveChat();
                 container.scrollTop = container.scrollHeight;
@@ -4542,6 +4537,7 @@ Full analysis (only when user asks):
                 }
             } finally {
                 isLoadingChat = false;
+                if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
                 if (chatThinkingInterval) clearInterval(chatThinkingInterval);
                 sendBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>';
             }
@@ -5345,7 +5341,108 @@ Full analysis (only when user asks):
             }
         };
 
+        const DELETED_CHATS_KEY = 'deus_deleted_chats';
+        const DISMISSED_EXAMPLES_KEY = 'deus_dismissed_examples';
+
+        const getDeletedChats = () => {
+            try { return JSON.parse(deusStorage.getItem(DELETED_CHATS_KEY) || '[]'); }
+            catch (_) { return []; }
+        };
+
+        const getDismissedExamples = () => {
+            try { return JSON.parse(deusStorage.getItem(DISMISSED_EXAMPLES_KEY) || '[]'); }
+            catch (_) { return []; }
+        };
+
+        const isChatDeleted = (chatId, title) => {
+            const id = chatId != null ? String(chatId) : '';
+            const name = String(title || '').trim();
+            return getDeletedChats().some((entry) => {
+                if (id && entry.id === id) return true;
+                if (name && entry.title === name) return true;
+                return false;
+            });
+        };
+
+        const markChatDeleted = (note) => {
+            if (!note) return;
+            const id = String(note.id || '');
+            const title = String(note.name || note.text || '').trim();
+            const list = getDeletedChats();
+            if (!list.some((entry) => (id && entry.id === id) || (title && entry.title === title))) {
+                list.push({ id, title, at: Date.now() });
+                deusStorage.setItem(DELETED_CHATS_KEY, JSON.stringify(list.slice(-200)));
+            }
+            if (note.isExample || id === 'example-bitcoin-price') {
+                const dismissed = getDismissedExamples();
+                if (!dismissed.includes('example-bitcoin-price')) {
+                    dismissed.push('example-bitcoin-price');
+                    deusStorage.setItem(DISMISSED_EXAMPLES_KEY, JSON.stringify(dismissed));
+                }
+            }
+        };
+
+        const dedupeStickyNotes = () => {
+            const titleWinner = new Map();
+            for (const note of stickyNotes) {
+                const title = String(note.name || note.text || '').trim();
+                if (!title) continue;
+                const prev = titleWinner.get(title);
+                if (!prev || (note.messages?.length || 0) > (prev.messages?.length || 0)) {
+                    titleWinner.set(title, note);
+                }
+            }
+
+            const byId = new Set();
+            stickyNotes = stickyNotes.filter((note) => {
+                const id = String(note.id || '');
+                if (id) {
+                    if (byId.has(id)) return false;
+                    byId.add(id);
+                }
+                const title = String(note.name || note.text || '').trim();
+                if (title && titleWinner.get(title) !== note) return false;
+                return true;
+            });
+        };
+
+        const resetActiveChatWithoutNewNote = () => {
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            deusStorage.removeItem('deus_active_chat');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            currentCursorAgentId = null;
+            activeNoteID = null;
+            attachedFiles = [];
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) { isSpeechCanceled = true; window.speechSynthesis.cancel(); }
+            renderRecentConversations();
+        };
+
+        const removeStickyNote = async (note) => {
+            if (!note) return false;
+            markChatDeleted(note);
+
+            const wasActive = typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id);
+            stickyNotes = stickyNotes.filter((n) => String(n.id) !== String(note.id));
+            if (wasActive) resetActiveChatWithoutNewNote();
+
+            if (typeof deleteChatData === 'function') await deleteChatData(note);
+
+            saveStickyNotesToStorage();
+            renderStickyNotes();
+            updateArchiveCount();
+            renderArchiveList();
+            renderRecentConversations();
+            return true;
+        };
+
         const saveStickyNotesToStorage = () => {
+            dedupeStickyNotes();
             deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
             renderRecentConversations();
             if (window.syncChatsToProIde) window.syncChatsToProIde();
@@ -5465,6 +5562,8 @@ function runCode() {
         const EXAMPLE_CHAT_ID = 'example-bitcoin-price';
 
         const seedExampleChatIfNeeded = async () => {
+            if (getDismissedExamples().includes(EXAMPLE_CHAT_ID)) return;
+            if (isChatDeleted(EXAMPLE_CHAT_ID, 'מה שער הביטקוין?')) return;
             if (stickyNotes.some(n => n.id === EXAMPLE_CHAT_ID)) return;
             try {
                 const res = await fetch('examples/bitcoin-price-chat.json', { cache: 'no-store' });
@@ -5509,6 +5608,8 @@ function runCode() {
             try {
                 const stored = deusStorage.getItem('deus_sticky_notes');
                 stickyNotes = stored ? JSON.parse(stored) : [];
+                stickyNotes = stickyNotes.filter((note) => !isChatDeleted(note.id, note.name || note.text));
+                dedupeStickyNotes();
                 await seedExampleChatIfNeeded();
                 updateArchiveCount();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
@@ -5647,6 +5748,228 @@ function runCode() {
             saveStickyNotesToStorage();
         };
 
+        window.deusNoteStatsCache = window.deusNoteStatsCache || { chatsById: {}, tasksByChat: {}, at: 0 };
+        const stickyNoteStatsExpanded = new Set();
+
+        const estimateMessageTokens = (text) => Math.max(1, Math.ceil(String(text || '').length / 4));
+
+        const getNoteTotalTokens = (note) => {
+            if (Number(note?.totalTokens) > 0) return Number(note.totalTokens);
+            return (note?.messages || []).reduce((sum, msg) => {
+                if (Number(msg.totalTokens) > 0) return sum + Number(msg.totalTokens);
+                return sum + estimateMessageTokens(msg.text);
+            }, 0);
+        };
+
+        const getNoteCreatedAtLabel = (note) => {
+            const chatMeta = window.deusNoteStatsCache?.chatsById?.[String(note.id)];
+            const raw = note.createdAt || chatMeta?.createdAt;
+            if (raw) {
+                const d = new Date(raw);
+                if (!Number.isNaN(d.getTime())) {
+                    return d.toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                }
+            }
+            const idDate = new Date(parseInt(note.id, 10));
+            if (!Number.isNaN(idDate.getTime())) {
+                return idDate.toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            }
+            return note.timestamp || '';
+        };
+
+        const getNoteUnreadCount = (note) => {
+            const msgs = note?.messages || [];
+            const lastRead = Number.isFinite(note?.lastReadCount) ? note.lastReadCount : 0;
+            if (lastRead >= msgs.length) return 0;
+            return msgs.slice(lastRead).filter((m) => m.role === 'ai').length;
+        };
+
+        const getNoteRunningTaskCount = (note) => {
+            const id = String(note?.id || '');
+            const cached = window.deusNoteStatsCache?.tasksByChat?.[id];
+            if (Array.isArray(cached)) return cached.length;
+            if (!window.deusProcessMap) return 0;
+            return Array.from(window.deusProcessMap.values()).filter((p) =>
+                p.status === 'running' && String(p.chatId || '') === id
+            ).length;
+        };
+
+        const getNoteFileCount = (note) => {
+            const chatMeta = window.deusNoteStatsCache?.chatsById?.[String(note.id)];
+            if (chatMeta && Number.isFinite(chatMeta.fileCount)) return chatMeta.fileCount;
+            return null;
+        };
+
+        const isNoteAiActive = (note) => {
+            const id = String(note?.id || '');
+            if (isLoadingChat && String(activeNoteID) === id) return true;
+            return getNoteRunningTaskCount(note) > 0;
+        };
+
+        const markNoteAsRead = (note) => {
+            if (!note) return;
+            note.lastReadCount = (note.messages || []).length;
+            note.lastReadAt = Date.now();
+        };
+
+        const refreshStickyNoteStats = async () => {
+            try {
+                const [chatsRes, tasksRes] = await Promise.all([
+                    fetch(`${window.location.origin}/api/chats`, { cache: 'no-store' }),
+                    fetch(`${window.location.origin}/api/tasks`, { cache: 'no-store' })
+                ]);
+                const chatsData = chatsRes.ok ? await chatsRes.json() : { chats: [] };
+                const tasks = tasksRes.ok ? await tasksRes.json() : [];
+                const chatsById = {};
+                (chatsData.chats || []).forEach((chat) => { chatsById[String(chat.id)] = chat; });
+                const tasksByChat = {};
+                (Array.isArray(tasks) ? tasks : []).forEach((task) => {
+                    if (task.status !== 'running') return;
+                    const cid = String(task.chatId || '');
+                    if (!cid) return;
+                    if (!tasksByChat[cid]) tasksByChat[cid] = [];
+                    tasksByChat[cid].push(task);
+                });
+                window.deusNoteStatsCache = { chatsById, tasksByChat, at: Date.now() };
+                if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
+            } catch (_) { /* ignore */ }
+        };
+
+        const scheduleStickyNoteStatsRefresh = () => {
+            if (stickyNoteStatsTimer) clearInterval(stickyNoteStatsTimer);
+            if (!deusHistoryOpen) return;
+            refreshStickyNoteStats();
+            stickyNoteStatsTimer = setInterval(refreshStickyNoteStats, 4000);
+        };
+
+        const openFolderForNote = async (note, e) => {
+            e?.stopPropagation?.();
+            const chatId = String(note?.id || '');
+            if (!chatId) return;
+            try {
+                const wsRes = await fetch(`${window.location.origin}/api/workspace?chatId=${encodeURIComponent(chatId)}`, {
+                    headers: { 'x-chat-id': chatId }
+                });
+                const wsData = await wsRes.json();
+                if (!wsRes.ok || !wsData.workspaceRoot) throw new Error(wsData.error || 'No workspace');
+                const openRes = await fetch(`${window.location.origin}/api/open-folder`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: wsData.workspaceRoot })
+                });
+                if (!openRes.ok) throw new Error('Open failed');
+                showAlert('FOLDER OPENED');
+            } catch (err) {
+                console.warn('openFolderForNote', err);
+                showAlert('COULD NOT OPEN FOLDER');
+            }
+        };
+
+        function createStickyNoteInfoBtn(note) {
+            const noteId = String(note.id || '');
+            const isExpanded = stickyNoteStatsExpanded.has(noteId);
+            const infoBtn = document.createElement('button');
+            infoBtn.type = 'button';
+            infoBtn.className = 'sticky-note-btn sticky-note-info-btn' + (isExpanded ? ' open' : '');
+            infoBtn.title = isExpanded ? 'Hide chat details' : 'Show chat details';
+            infoBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+            infoBtn.setAttribute('aria-label', isExpanded ? 'Hide chat details' : 'Show chat details');
+            infoBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
+            infoBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (stickyNoteStatsExpanded.has(noteId)) stickyNoteStatsExpanded.delete(noteId);
+                else stickyNoteStatsExpanded.add(noteId);
+                renderStickyNotes();
+            });
+            return infoBtn;
+        }
+
+        function buildStickyNoteStats(note) {
+            const running = getNoteRunningTaskCount(note);
+            const tokens = getNoteTotalTokens(note);
+            const files = getNoteFileCount(note);
+            const msgCount = (note.messages || []).length;
+            const unread = getNoteUnreadCount(note);
+            const noteId = String(note.id || '');
+            const isExpanded = stickyNoteStatsExpanded.has(noteId);
+
+            const stats = document.createElement('div');
+            stats.className = 'sticky-note-stats';
+
+            const line = document.createElement('div');
+            line.className = 'sticky-note-stat-line';
+
+            const chips = document.createElement('div');
+            chips.className = 'sticky-note-stat-chips';
+
+            const addChip = (icon, value, title, extraClass = '') => {
+                const el = document.createElement('span');
+                el.className = 'sticky-note-stat' + (extraClass ? ` ${extraClass}` : '');
+                el.title = title;
+                const iconEl = document.createElement('span');
+                iconEl.className = 'sticky-note-stat-icon';
+                iconEl.textContent = icon;
+                const valEl = document.createElement('span');
+                valEl.className = 'sticky-note-stat-val';
+                valEl.textContent = value;
+                el.appendChild(iconEl);
+                el.appendChild(valEl);
+                chips.appendChild(el);
+            };
+
+            addChip('⚡', String(running), `${running} running task${running === 1 ? '' : 's'}`, running > 0 ? 'is-live' : '');
+            addChip('🪙', formatTokenCount(tokens), `${formatTokenCount(tokens)} tokens total`);
+            addChip('📁', files != null ? String(files) : '—', files != null ? `${files} project file${files === 1 ? '' : 's'}` : 'File count unavailable');
+
+            line.appendChild(chips);
+            stats.appendChild(line);
+
+            if (isExpanded) {
+                const advanced = document.createElement('div');
+                advanced.className = 'sticky-note-stats-advanced open';
+
+                const addAdvancedRow = (label, value, extraClass = '') => {
+                    const row = document.createElement('div');
+                    row.className = 'sticky-note-advanced-row' + (extraClass ? ` ${extraClass}` : '');
+                    const labelEl = document.createElement('span');
+                    labelEl.className = 'sticky-note-advanced-label';
+                    labelEl.textContent = label;
+                    const valueEl = document.createElement('span');
+                    valueEl.className = 'sticky-note-advanced-value';
+                    valueEl.textContent = value;
+                    valueEl.title = value;
+                    row.appendChild(labelEl);
+                    row.appendChild(valueEl);
+                    advanced.appendChild(row);
+                };
+
+                addAdvancedRow('Created', getNoteCreatedAtLabel(note) || '—');
+                addAdvancedRow('Messages', `${msgCount} in conversation`);
+                addAdvancedRow('Tokens', `${formatTokenCount(tokens)} total`);
+                addAdvancedRow('Files', files != null ? `${files} in workspace` : 'Unavailable');
+                addAdvancedRow('Tasks', running > 0 ? `${running} running now` : 'None running');
+                if (unread > 0) {
+                    addAdvancedRow('Unread', `${unread} AI response${unread === 1 ? '' : 's'}`, 'is-unread');
+                }
+
+                const preview = getNotePreviewText(note);
+                if (preview && preview !== 'Empty conversation...') {
+                    addAdvancedRow('First message', preview.length > 140 ? `${preview.slice(0, 140)}…` : preview, 'is-preview');
+                }
+
+                const taskList = window.deusNoteStatsCache?.tasksByChat?.[noteId];
+                if (Array.isArray(taskList) && taskList.length) {
+                    taskList.forEach((task) => {
+                        addAdvancedRow('Running', task.title || task.type || task.id || 'Agent task', 'is-task');
+                    });
+                }
+
+                stats.appendChild(advanced);
+            }
+
+            return stats;
+        }
+
         function getNotePreviewText(note) {
             const raw = note.messages && note.messages.length > 0
                 ? note.messages[0].text
@@ -5749,7 +6072,7 @@ function runCode() {
                     noteEl.setAttribute('draggable', 'true');
                     noteEl.addEventListener('dragstart', (e) => {
                         // Don't start a reorder drag from interactive controls.
-                        if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn')) {
+                        if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn, .sticky-note-info-btn')) {
                             e.preventDefault();
                             return;
                         }
@@ -5774,27 +6097,33 @@ function runCode() {
                 
                 const header = document.createElement('div');
                 header.className = 'sticky-note-header';
-                
+
+                const titleRow = document.createElement('div');
+                titleRow.className = 'sticky-note-title-row';
+
                 const title = document.createElement('span');
                 title.className = 'sticky-note-title';
                 title.innerText = note.name || 'Task Note';
-                title.title = note.name;
-                
-                header.appendChild(title);
+                title.title = note.name || 'Task Note';
+                titleRow.appendChild(title);
 
-                // Add Timestamp to the header if available
-                let displayTime = note.timestamp;
-                if (!displayTime) {
-                    const date = new Date(parseInt(note.id, 10));
-                    displayTime = isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                if (isNoteAiActive(note)) {
+                    const aiBubble = document.createElement('span');
+                    aiBubble.className = 'sticky-note-ai-bubble';
+                    aiBubble.title = 'AI is working on this chat';
+                    aiBubble.innerHTML = '<span class="sticky-note-ai-bubble-dot"></span><span class="sticky-note-ai-bubble-dot"></span><span class="sticky-note-ai-bubble-dot"></span>';
+                    titleRow.appendChild(aiBubble);
                 }
-                if (displayTime) {
-                    const timeLabel = document.createElement('span');
-                    timeLabel.className = 'sticky-note-time';
-                    timeLabel.innerText = displayTime;
-                    header.appendChild(timeLabel);
+
+                const unreadCount = getNoteUnreadCount(note);
+                if (unreadCount > 0 && !isNoteAiActive(note)) {
+                    const unreadBadge = document.createElement('span');
+                    unreadBadge.className = 'sticky-note-unread-badge';
+                    unreadBadge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+                    unreadBadge.title = `${unreadCount} unread update${unreadCount === 1 ? '' : 's'}`;
+                    titleRow.appendChild(unreadBadge);
                 }
-                
+
                 const actions = document.createElement('div');
                 actions.className = 'sticky-note-actions';
                 
@@ -5837,29 +6166,42 @@ function runCode() {
                 deleteBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (confirm('Are you sure you want to delete this task note?')) {
-                        // If it's the active chat, clear it FIRST
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
-                        renderRecentConversations();
+                        await removeStickyNote(note);
+                        showAlert('NOTE DELETED');
                     }
                 });
+
+                const folderBtn = document.createElement('button');
+                folderBtn.type = 'button';
+                folderBtn.className = 'sticky-note-btn sticky-note-folder-btn';
+                folderBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+                folderBtn.title = 'Open chat folder in file explorer';
+                folderBtn.addEventListener('click', (e) => openFolderForNote(note, e));
                 
                 actions.appendChild(configBtn);
+                if (docked) {
+                    actions.appendChild(folderBtn);
+                    actions.appendChild(createStickyNoteInfoBtn(note));
+                }
                 if (!docked) {
                     actions.appendChild(minimizeBtn);
                 }
                 actions.appendChild(deleteBtn);
-                header.appendChild(actions);
+
+                if (docked) {
+                    const headerTop = document.createElement('div');
+                    headerTop.className = 'sticky-note-header-top';
+                    headerTop.appendChild(titleRow);
+                    headerTop.appendChild(actions);
+                    header.appendChild(headerTop);
+                } else {
+                    header.appendChild(titleRow);
+                    const createdLabel = document.createElement('div');
+                    createdLabel.className = 'sticky-note-created';
+                    createdLabel.textContent = getNoteCreatedAtLabel(note);
+                    header.appendChild(createdLabel);
+                    header.appendChild(actions);
+                }
                 noteEl.appendChild(header);
                 
                 if (note.isConfiguring) {
@@ -5954,13 +6296,17 @@ function runCode() {
                 } else if (!note.isMinimized || docked) {
                     const body = document.createElement('div');
                     body.className = 'sticky-note-body';
-                    body.innerText = getNotePreviewText(note);
+                    if (docked) {
+                        body.appendChild(buildStickyNoteStats(note));
+                    } else {
+                        body.innerText = getNotePreviewText(note);
+                    }
                     body.title = 'Click to open this chat';
                     body.addEventListener('click', () => {
                         openChatFromNote(note);
                     });
                     noteEl.appendChild(body);
-                    
+
                     if (!docked) {
                     const footer = document.createElement('div');
                     footer.className = 'sticky-note-footer';
@@ -5981,7 +6327,7 @@ function runCode() {
                     }
                     if (docked) {
                         noteEl.addEventListener('click', (e) => {
-                            if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn')) return;
+                            if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn, .sticky-note-info-btn')) return;
                             openChatFromNote(note);
                         });
                     }
@@ -6024,16 +6370,35 @@ function runCode() {
             });
             isLoadingChat = false;
             activeNoteID = note.id;
+            markNoteAsRead(note);
+            saveStickyNotesToStorage();
             
+            if (deusHistoryOpen) {
+                deusHistoryOpen = false;
+                deusStorage.setItem('deus_history_open', '0');
+                if (typeof updateStickyNotesVisibility === 'function') {
+                    updateStickyNotesVisibility();
+                }
+            }
+
             if (typeof renderRecentConversations === 'function') {
                 renderRecentConversations();
             }
             if (typeof renderStickyNotes === 'function') {
                 renderStickyNotes();
             }
-            
-            toggleIntroMode(false);
-            // Chat can be used in windowed mode without automatically scrolling down
+
+            if (isIntroMode && typeof startChatTransition === 'function') {
+                startChatTransition();
+            } else {
+                toggleIntroMode(false);
+            }
+
+            requestAnimationFrame(() => {
+                if (chatHistoryContainer) {
+                    chatHistoryContainer.scrollTop = chatHistoryContainer.scrollHeight;
+                }
+            });
         };
 
         function ensureHistoryToggle() {
@@ -6049,6 +6414,7 @@ function runCode() {
                     deusHistoryOpen = opening;
                     deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
                     updateStickyNotesVisibility();
+                    scheduleStickyNoteStatsRefresh();
                 });
             }
             return btn;
@@ -6085,6 +6451,12 @@ function runCode() {
             }
             if (showHistory && deusStickyUiReady) {
                 renderStickyNotes();
+                if (typeof scheduleStickyNoteStatsRefresh === 'function') {
+                    scheduleStickyNoteStatsRefresh();
+                }
+            } else if (!showHistory && stickyNoteStatsTimer) {
+                clearInterval(stickyNoteStatsTimer);
+                stickyNoteStatsTimer = null;
             }
         }
 
@@ -6163,14 +6535,18 @@ function runCode() {
 
         const deleteChatData = async (note) => {
             if (!note) return;
-            const chatTitle = note.name || 'Landing Chat';
+            markChatDeleted(note);
+            const chatTitle = String(note.name || note.text || 'Landing Chat').trim();
+            const noteId = String(note.id || '');
             
             try {
                 const res = await fetch(`${window.location.origin}/api/chats`);
                 const data = await res.json();
-                const targets = (data.chats || []).filter(c => c.title === chatTitle);
+                const targets = (data.chats || []).filter((c) =>
+                    String(c.id) === noteId || String(c.title || '').trim() === chatTitle
+                );
                 for (const target of targets) {
-                    await fetch(`${window.location.origin}/api/chats/${target.id}`, { method: 'DELETE' });
+                    await fetch(`${window.location.origin}/api/chats/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
                 }
             } catch(err) { console.error(err); }
             
@@ -6425,19 +6801,8 @@ function runCode() {
                 deleteBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (confirm('Are you sure you want to permanently delete this archived note?')) {
-                        // If it's the active chat, clear it FIRST
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
+                        await removeStickyNote(note);
+                        showAlert('NOTE DELETED');
                     }
                 });
                 
@@ -6512,6 +6877,7 @@ function runCode() {
             renderStickyNotes();
             renderRecentConversations();
             updateStickyNotesVisibility();
+            scheduleStickyNoteStatsRefresh();
         });
         
         let currentEyeWidth = 140;
@@ -7358,14 +7724,19 @@ function runCode() {
                 const existingChats = await getProChats();
                 let changed = false;
                 
-                // PULL FROM BACKEND
+                // PULL FROM BACKEND (skip chats the user deleted locally)
                 existingChats.forEach(bc => {
-                    let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find(sn => sn.id === bc.id || sn.name === bc.title);
+                    if (isChatDeleted(bc.id, bc.title)) return;
+
+                    let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find((sn) =>
+                        String(sn.id) === String(bc.id) || String(sn.name || sn.text || '').trim() === String(bc.title || '').trim()
+                    );
                     if (!existing) {
                         existing = {
                             id: bc.id || 'chat_' + Date.now() + Math.random(),
                             name: bc.title || 'Pro IDE Chat',
                             text: bc.title || 'Pro IDE Chat',
+                            createdAt: bc.createdAt || new Date().toISOString(),
                             isArchived: false,
                             isConfiguring: false,
                             x: 100 + Math.random() * (window.innerWidth/2 || 200),
@@ -7377,8 +7748,15 @@ function runCode() {
                             stickyNotes.push(existing);
                             changed = true;
                         }
+                    } else if (String(existing.id) !== String(bc.id) && bc.id) {
+                        existing.id = bc.id;
+                        changed = true;
                     }
-                    if (bc.messages && bc.messages.length > existing.messages.length) {
+                    if (bc.createdAt && !existing.createdAt) {
+                        existing.createdAt = bc.createdAt;
+                        changed = true;
+                    }
+                    if (bc.messages && bc.messages.length > (existing.messages?.length || 0)) {
                         existing.messages = bc.messages.map(m => ({
                             role: m.role === 'assistant' ? 'ai' : 'user',
                             text: m.content || '',
@@ -7390,6 +7768,7 @@ function runCode() {
                 });
                 
                 if (changed && typeof stickyNotes !== 'undefined') {
+                    dedupeStickyNotes();
                     deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                     if (typeof renderRecentConversations === 'function' && document.getElementById('recentConversationsOutside')) {
                         renderRecentConversations();
@@ -7397,7 +7776,9 @@ function runCode() {
                 }
 
                 // PUSH TO BACKEND
-                const notes = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).filter(n => !n.isArchived);
+                const notes = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).filter((n) =>
+                    !n.isArchived && !isChatDeleted(n.id, n.name || n.text)
+                );
                 for (const note of notes) {
                     const msgs = convertMessages(note.messages);
                     await upsertChat(note.name || 'Landing Chat', msgs, existingChats);
@@ -7640,6 +8021,10 @@ function runCode() {
                         window.syncProcessManagerFromApi();
                     });
                 });
+
+                if (typeof deusHistoryOpen !== 'undefined' && deusHistoryOpen && typeof renderStickyNotes === 'function') {
+                    renderStickyNotes();
+                }
             };
 
             // Backward-compatible entry used by Run buttons
@@ -7687,6 +8072,43 @@ function runCode() {
                 // refresh elapsed timers
                 if (window.deusProcessMap && window.deusProcessMap.size) window.renderProcessManager();
             }, 3000);
+        })();
+
+        (function initPagesNavMenu() {
+            const toggle = document.getElementById('pagesNavToggle');
+            const menu = document.getElementById('pagesNavMenu');
+            const backdrop = document.getElementById('pagesNavBackdrop');
+            if (!toggle || !menu || !backdrop) return;
+
+            const setOpen = (open) => {
+                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                menu.classList.toggle('open', open);
+                menu.setAttribute('aria-hidden', open ? 'false' : 'true');
+                backdrop.classList.toggle('visible', open);
+            };
+
+            toggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setOpen(toggle.getAttribute('aria-expanded') !== 'true');
+            });
+
+            backdrop.addEventListener('click', () => setOpen(false));
+
+            menu.querySelectorAll('.pages-nav-item[data-target]').forEach((item) => {
+                item.addEventListener('click', () => {
+                    const targetBtn = document.getElementById(item.getAttribute('data-target') || '');
+                    setOpen(false);
+                    if (targetBtn) targetBtn.click();
+                });
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') setOpen(false);
+            });
+
+            window.addEventListener('resize', () => {
+                if (window.innerWidth > 768) setOpen(false);
+            });
         })();
 
 setTimeout(() => {

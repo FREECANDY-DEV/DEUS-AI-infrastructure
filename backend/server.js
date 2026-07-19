@@ -226,6 +226,7 @@ terminalRoutes(app);
 const tasksApi = require('./api/tasks');
 app.use('/api/tasks', tasksApi.router);
 app.use('/api/pending-writes', require('./api/pending-writes'));
+app.use('/api/notebook', require('./api/notebook'));
 
 app.ws('/api/fs-events', (ws, req) => {
     fsEventSockets.add(ws);
@@ -249,13 +250,19 @@ global.broadcastTaskWebSocket = (eventType, payload) => {
 // --- Frontend Serving ---
 
 // 1. Serve Landing Page assets
+app.use('/readme-assets', express.static(path.join(__dirname, '../readme-assets')));
 app.use(express.static(path.join(__dirname, '../landing')));
 
 // 2. Serve PRO IDE assets under /pro
 app.use('/pro', express.static(path.join(__dirname, '../frontend/dist')));
 
-// 3. Catch-all for /pro routing (React client-side routing for IDE)
-app.get(/^\/pro/, (req, res) => {
+// 3. Catch-all for /pro SPA routes only — never serve index.html for missing .js/.css assets
+app.get(/^\/pro(\/.*)?$/, (req, res, next) => {
+    const subPath = req.path.replace(/^\/pro\/?/, '') || '';
+    const base = subPath.split('/').pop() || '';
+    if (base.includes('.')) {
+        return res.status(404).type('text/plain').send('Not found');
+    }
     res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
 });
 

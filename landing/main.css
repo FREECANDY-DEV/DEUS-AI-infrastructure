@@ -19,6 +19,7 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             bottom: 12px;
             width: 260px;
             height: auto;
+            z-index: 9985 !important;
             pointer-events: auto;
             overflow-y: auto;
             overflow-x: hidden;
@@ -152,12 +153,272 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             margin-bottom: 0;
             gap: 4px;
             min-width: 0;
+            flex-direction: column;
+            align-items: stretch;
+            position: relative;
+        }
+        #stickyNotesContainer.docked .sticky-note-header-top {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            min-width: 0;
+        }
+        #stickyNotesContainer.docked .sticky-note-title-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex: 1;
+            min-width: 0;
+            width: auto;
         }
         #stickyNotesContainer.docked .sticky-note-title {
-            font-size: 11px;
-            font-weight: 600;
+            font-size: 12px;
+            font-weight: 700;
             text-transform: none;
+            letter-spacing: 0.01em;
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: rgba(255, 255, 255, 0.96);
+        }
+        #stickyNotesContainer.docked .sticky-note-created {
+            font-size: 9px;
+            color: rgba(255, 255, 255, 0.42);
             letter-spacing: 0.02em;
+            line-height: 1.2;
+        }
+        #stickyNotesContainer.docked .sticky-note-header .sticky-note-actions {
+            position: static;
+            top: auto;
+            right: auto;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+        }
+        #stickyNotesContainer.docked .sticky-note {
+            position: relative;
+            padding-right: 12px;
+        }
+        #stickyNotesContainer.docked .sticky-note-body {
+            padding-top: 0;
+            margin-top: 0;
+            min-height: 0;
+        }
+        #stickyNotesContainer.docked .sticky-note-stat-line {
+            width: 100%;
+        }
+        #stickyNotesContainer.docked .sticky-note-info-btn {
+            width: 18px;
+            height: 18px;
+            padding: 0;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: rgba(255, 255, 255, 0.55);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #stickyNotesContainer.docked .sticky-note-info-btn.open,
+        #stickyNotesContainer.docked .sticky-note-info-btn:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.24);
+            color: #fff;
+        }
+        .sticky-note-unread-badge {
+            flex-shrink: 0;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            background: #ef4444;
+            color: #fff;
+            font-size: 9px;
+            font-weight: 700;
+            line-height: 16px;
+            text-align: center;
+            box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+        }
+        .sticky-note-ai-bubble {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding: 3px 5px;
+            border-radius: 999px;
+            background: rgba(96, 165, 250, 0.18);
+            border: 1px solid rgba(96, 165, 250, 0.35);
+        }
+        .sticky-note-ai-bubble-dot {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: #93c5fd;
+            animation: stickyNoteAiPulse 1.2s ease-in-out infinite;
+        }
+        .sticky-note-ai-bubble-dot:nth-child(2) { animation-delay: 0.15s; }
+        .sticky-note-ai-bubble-dot:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes stickyNoteAiPulse {
+            0%, 80%, 100% { opacity: 0.35; transform: translateY(0); }
+            40% { opacity: 1; transform: translateY(-1px); }
+        }
+        .sticky-note-stats {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            width: 100%;
+            min-width: 0;
+        }
+        .sticky-note-stat-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            min-width: 0;
+        }
+        .sticky-note-stat-chips {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            flex-wrap: nowrap;
+        }
+        .sticky-note-stat {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            font-size: 9px;
+            color: rgba(255, 255, 255, 0.62);
+            white-space: nowrap;
+            flex-shrink: 0;
+            min-width: 0;
+        }
+        .sticky-note-stat.is-live {
+            color: #86efac;
+        }
+        .sticky-note-stat-icon {
+            font-size: 10px;
+            line-height: 1;
+            opacity: 0.85;
+            flex-shrink: 0;
+        }
+        .sticky-note-stat-val {
+            font-size: 9px;
+            line-height: 1;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+        }
+        .sticky-note-info-btn {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            padding: 0;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: rgba(255, 255, 255, 0.55);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .sticky-note-info-btn:hover,
+        .sticky-note-info-btn.open {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.24);
+            color: #fff;
+        }
+        .sticky-note-info-btn svg {
+            display: block;
+        }
+        .sticky-note-stats-advanced {
+            display: none;
+            flex-direction: column;
+            gap: 4px;
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .sticky-note-stats-advanced.open {
+            display: flex;
+        }
+        .sticky-note-advanced-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 9px;
+            line-height: 1.35;
+            min-width: 0;
+        }
+        .sticky-note-advanced-row.is-preview {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 3px;
+        }
+        .sticky-note-advanced-row.is-preview .sticky-note-advanced-value {
+            text-align: left;
+            white-space: normal;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .sticky-note-advanced-row.is-unread .sticky-note-advanced-value {
+            color: #fca5a5;
+        }
+        .sticky-note-advanced-row.is-task .sticky-note-advanced-value {
+            color: #86efac;
+        }
+        .sticky-note-advanced-label {
+            flex-shrink: 0;
+            color: rgba(255, 255, 255, 0.38);
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            font-size: 8px;
+        }
+        .sticky-note-advanced-value {
+            color: rgba(255, 255, 255, 0.72);
+            text-align: right;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .sticky-note-open-folder-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            width: 100%;
+            margin-top: 2px;
+            padding: 5px 8px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.78);
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .sticky-note-open-folder-btn:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.22);
+            color: #fff;
+        }
+        .sticky-note-open-folder-btn svg {
+            flex-shrink: 0;
         }
         #stickyNotesContainer.docked .sticky-note-time {
             font-size: 9px !important;
@@ -175,13 +436,19 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             height: 18px;
             font-size: 9px;
         }
+        #stickyNotesContainer.docked .sticky-note-btn svg {
+            display: block;
+            width: 11px;
+            height: 11px;
+        }
         #stickyNotesContainer.docked .sticky-note-body {
             font-size: 10px;
             line-height: 1.35;
-            max-height: 2.7em;
-            -webkit-line-clamp: 2;
+            max-height: none;
+            -webkit-line-clamp: unset;
             color: rgba(255, 255, 255, 0.5);
             word-break: break-word;
+            cursor: pointer;
         }
         #stickyNotesContainer.docked .sticky-note-footer {
             display: none;
@@ -836,10 +1103,11 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             background: rgba(10, 10, 12, 0.98) !important;
             backdrop-filter: blur(16px) !important;
             -webkit-backdrop-filter: blur(16px) !important;
-            padding: 5px 14px !important;
+            padding: 6px 14px 8px !important;
             margin-bottom: 0 !important;
             border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
             box-sizing: border-box !important;
+            overflow: visible !important;
         }
         body.chat-scrolled-down .settings-gear-btn {
             display: none !important;
@@ -1107,32 +1375,46 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             bottom: 12px;
             left: auto;
             width: 260px;
-            z-index: 9981;
+            max-height: calc(100dvh - 76px);
+            z-index: 9990;
             display: none;
             flex-direction: column;
             gap: 10px;
             padding: 10px;
             box-sizing: border-box;
             pointer-events: auto;
-            overflow-y: auto;
-            overflow-x: hidden;
+            overflow: hidden;
             background: rgba(10, 10, 12, 0.55);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 14px;
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);
-            scrollbar-width: thin;
             font-family: "Inter", system-ui, sans-serif;
         }
         .plugins-dock-panel.open { display: flex; }
-        .plugins-dock-panel::-webkit-scrollbar { width: 6px; }
-        .plugins-dock-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
         .plugins-dock-header { flex-shrink: 0; }
         .plugins-dock-body {
             display: flex;
             flex-direction: column;
             gap: 10px;
+            flex: 1;
             min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.22) rgba(255, 255, 255, 0.04);
+        }
+        .plugins-dock-body::-webkit-scrollbar { width: 6px; }
+        .plugins-dock-body::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 3px;
+        }
+        .plugins-dock-body::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 3px;
+        }
+        .plugins-dock-body::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.28);
         }
         .settings-panel { position: fixed; top: 72px; right: 18px; z-index: 19; width: min(300px, calc(100vw - 36px)); display: flex; flex-direction: column; gap: 20px; background: rgba(12, 12, 14, 0.85); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 16px; padding: 24px; backdrop-filter: blur(20px); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.05); box-sizing: border-box; transform: translateY(-10px) scale(0.97); opacity: 0; pointer-events: none; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); font-family: "Inter", system-ui, sans-serif; }
         .settings-panel.open { transform: translateY(0) scale(1); opacity: 1; pointer-events: auto; }
@@ -1239,8 +1521,29 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             border-top: 1px solid rgba(255, 255, 255, 0.07);
             background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(0, 0, 0, 0.18) 100%);
             padding: 10px 10px 12px;
+            box-sizing: border-box;
         }
-        .plugin-info-panel.open { display: block; }
+        .plugin-info-panel.open {
+            display: block;
+            max-height: min(42vh, 360px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.24) rgba(255, 255, 255, 0.05);
+        }
+        .plugin-info-panel.open::-webkit-scrollbar { width: 6px; }
+        .plugin-info-panel.open::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 3px;
+            margin: 4px 0;
+        }
+        .plugin-info-panel.open::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.22);
+            border-radius: 3px;
+        }
+        .plugin-info-panel.open::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.32);
+        }
         .plugin-info-lead {
             margin: 0 0 10px;
             font-size: 11px;
@@ -1469,6 +1772,7 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             width: 100%;
             gap: 10px;
             min-height: 38px;
+            min-width: 0;
         }
         .ai-chat-toolbar-left {
             display: flex;
@@ -1480,26 +1784,43 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         .ai-capabilities-icons {
             display: flex;
             align-items: center;
-            justify-content: center;
+            justify-content: flex-start;
             gap: 5px;
-            flex: 1 1 auto;
+            flex: 1 1 0;
             min-width: 0;
+            max-width: 100%;
             flex-wrap: nowrap;
             overflow-x: auto;
-            scrollbar-width: none;
+            overflow-y: visible;
+            padding: 2px 2px 4px;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior-x: contain;
+            scroll-snap-type: x proximity;
+            scroll-padding-inline: 6px;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+            touch-action: pan-x;
         }
-        .ai-capabilities-icons::-webkit-scrollbar { display: none; }
+        .ai-capabilities-icons::-webkit-scrollbar {
+            height: 3px;
+        }
+        .ai-capabilities-icons::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+        }
         .ai-capability-icon {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 26px;
-            height: 26px;
-            border-radius: 7px;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
             background: rgba(0, 255, 70, 0.06);
             border: 1px solid rgba(0, 255, 70, 0.22);
             color: #00ff46;
             flex-shrink: 0;
+            scroll-snap-align: start;
+            box-sizing: border-box;
             box-shadow: 0 0 8px rgba(0, 255, 70, 0.06);
         }
         .ai-capability-icon.site-cap {
@@ -1526,8 +1847,25 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         }
         .ai-capability-icon svg {
             display: block;
-            width: 13px;
-            height: 13px;
+            width: 11px;
+            height: 11px;
+            flex-shrink: 0;
+        }
+        body.chat-scrolled-down .ai-chat-toolbar {
+            align-items: center;
+            min-height: 40px;
+            overflow: visible;
+        }
+        body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-capabilities-icons {
+            scrollbar-width: none;
+        }
+        body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-capabilities-icons::-webkit-scrollbar {
+            display: none;
+        }
+        body.chat-scrolled-down .ai-capabilities-icons {
+            justify-content: flex-start;
+            flex: 1 1 0;
+            min-width: 48px;
         }
         body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-chat-toolbar {
             min-height: 32px;
@@ -1575,6 +1913,12 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             }
             body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-capabilities-icons {
                 gap: 2px;
+                justify-content: flex-start;
+                padding-block: 2px;
+            }
+            body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-chat-toolbar {
+                min-height: 36px;
+                overflow: visible;
             }
         }
         @media (max-width: 420px) {
@@ -2267,10 +2611,180 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         }
         body.incognito-mode-active .docs-btn { top: 54px; left: 321px; }
         body.chat-scrolled-down .docs-btn { opacity: 0 !important; pointer-events: none !important; }
-            color: #ffffff;
-            text-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
-            background: rgba(255, 255, 255, 0.08); /* Rectangular hover effect */
+
+        /* Mobile pages menu — hamburger replaces fixed page buttons */
+        .pages-nav-toggle,
+        .pages-nav-menu,
+        .pages-nav-backdrop {
+            display: none;
         }
+        .pages-nav-toggle {
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            padding: 0;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: rgba(209, 213, 219, 0.95);
+            cursor: pointer;
+            position: fixed;
+            top: 24px;
+            left: 16px;
+            z-index: 10001;
+            box-shadow: none;
+            transition: transform 0.25s ease, color 0.25s ease, opacity 0.25s ease;
+        }
+        .pages-nav-toggle:hover,
+        .pages-nav-toggle[aria-expanded="true"] {
+            color: #fff;
+            background: transparent;
+            transform: scale(1.06);
+        }
+        .pages-nav-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 10000;
+            background: rgba(0, 0, 0, 0.45);
+            backdrop-filter: blur(2px);
+            -webkit-backdrop-filter: blur(2px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+        .pages-nav-backdrop.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .pages-nav-menu {
+            position: fixed;
+            top: 70px;
+            left: 16px;
+            z-index: 10002;
+            min-width: min(280px, calc(100vw - 32px));
+            padding: 8px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(10, 10, 15, 0.92);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            opacity: 0;
+            transform: translateY(-8px) scale(0.98);
+            pointer-events: none;
+            transition: opacity 0.22s ease, transform 0.22s ease;
+        }
+        .pages-nav-menu.open {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+            pointer-events: auto;
+        }
+        .pages-nav-item {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            background: transparent;
+            color: rgba(209, 213, 219, 0.95);
+            cursor: pointer;
+            text-align: left;
+            font-family: 'Inter', system-ui, sans-serif;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+        .pages-nav-item:hover {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+        .pages-nav-item-icon {
+            flex-shrink: 0;
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02));
+            color: rgba(209, 213, 219, 0.95);
+        }
+        .pages-nav-item-icon svg {
+            width: 18px;
+            height: 18px;
+            display: block;
+        }
+        .pages-nav-item-icon-pro {
+            border: none;
+            background: transparent;
+            width: auto;
+            min-width: 34px;
+            padding: 0 2px;
+        }
+        .pages-nav-pro-mark {
+            position: relative;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+        .pages-nav-pro-hat {
+            position: absolute;
+            top: -11px;
+            left: -13px;
+            font-size: 14px;
+            transform: rotate(-20deg);
+            filter: brightness(0) invert(1);
+        }
+        .pages-nav-item-body {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            min-width: 0;
+        }
+        .pages-nav-item-label {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+        }
+        .pages-nav-item-desc {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.45);
+            letter-spacing: 0.02em;
+        }
+        @media (max-width: 768px) {
+            .pages-nav-toggle {
+                display: flex;
+            }
+            .pages-nav-menu {
+                display: flex;
+            }
+            .pages-nav-backdrop {
+                display: block;
+            }
+            .pro-ide-btn,
+            .notebook-btn,
+            .docs-btn,
+            .pen-btn {
+                display: none !important;
+            }
+            body.chat-scrolled-down .pages-nav-toggle {
+                opacity: 1 !important;
+                pointer-events: auto !important;
+            }
+            body.incognito-mode-active .pages-nav-toggle {
+                top: 50px;
+            }
+        }
+
         .pro-ide-btn:active { transform: scale(0.97); }
         .pro-ide-btn .pro-icon {
             width: 13px;
@@ -2605,11 +3119,86 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             .ai-chat-toolbar-actions { gap: 14px; }
             .incognito-label { display: none; }
             .ai-profile-card { max-width: 210px; }
+            body.chat-scrolled-down .ai-chat-toolbar-left {
+                flex: 0 1 auto;
+                max-width: min(52vw, 220px);
+            }
+            body.chat-scrolled-down .ai-profile-card {
+                max-width: 100%;
+                padding: 3px 8px;
+            }
+            body.chat-scrolled-down .ai-profile-avatar-wrapper {
+                width: 28px;
+                height: 28px;
+            }
+            body.chat-scrolled-down .ai-capabilities-icons {
+                gap: 4px;
+                min-width: 44px;
+            }
+            body.chat-scrolled-down .ai-capability-icon {
+                width: 22px;
+                height: 22px;
+                border-radius: 5px;
+            }
+            body.chat-scrolled-down .ai-capability-icon svg {
+                width: 11px;
+                height: 11px;
+            }
+            body.chat-scrolled-down .ai-chat-toolbar-actions {
+                gap: 8px;
+            }
+            body.chat-scrolled-down .incognito-btn svg,
+            body.chat-scrolled-down .minimize-chat-btn svg,
+            body.chat-scrolled-down .clear-chat-btn svg,
+            body.chat-scrolled-down .save-and-new-chat-btn svg {
+                width: 16px;
+                height: 16px;
+            }
         }
         @media (max-width: 520px) {
             .ai-chat-toolbar { gap: 6px; }
-            .ai-chat-toolbar-actions { gap: 12px; }
-            .ai-capability-icon { width: 24px; height: 24px; }
+            .ai-chat-toolbar-actions { gap: 10px; }
+            .ai-capability-icon { width: 22px; height: 22px; }
+            .ai-capability-icon svg { width: 11px; height: 11px; }
+            body.chat-scrolled-down .ai-chat-toolbar-left {
+                max-width: min(46vw, 170px);
+            }
+            body.chat-scrolled-down .ai-capability-icon {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+            }
+            body.chat-scrolled-down .ai-capability-icon svg {
+                width: 10px;
+                height: 10px;
+            }
+            body.chat-scrolled-down .ai-capabilities-icons {
+                gap: 3px;
+            }
+            body.chat-scrolled-down .ai-chat-toolbar-actions {
+                gap: 6px;
+            }
+        }
+        @media (max-width: 420px) {
+            body.chat-scrolled-down .ai-capability-icon {
+                width: 20px;
+                height: 20px;
+            }
+            body.chat-scrolled-down .ai-capability-icon svg {
+                width: 10px;
+                height: 10px;
+            }
+            body.chat-scrolled-down .ai-chat-toolbar-left {
+                max-width: min(42vw, 150px);
+            }
+            body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-capability-icon {
+                width: 18px;
+                height: 18px;
+            }
+            body:not(.chat-scrolled-down):not(.intro-mode-active) .ai-capability-icon svg {
+                width: 9px;
+                height: 9px;
+            }
         }
         @media (max-width: 768px) {
             :root {
@@ -2913,7 +3502,7 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
         body.incognito-mode-active .mute-btn { top: 44px; right: 206px; left: auto; }
         body.incognito-mode-active #stickyLayoutFloatBtn { top: 44px; right: 260px; left: auto; }
         body.incognito-mode-active .settings-panel { top: 98px; right: 44px; }
-        body.incognito-mode-active .plugins-dock-panel { top: 64px; right: 12px; }
+        body.incognito-mode-active .plugins-dock-panel { top: 96px; right: 12px; }
         body.incognito-mode-active .self-destruct-indicator { top: 30px; }
         .self-destruct-indicator { display: none; position: fixed; top: 15px; left: 50%; transform: translateX(-50%); color: #ef4444; font-family: monospace; font-size: 11px; font-weight: bold; text-shadow: 0 0 8px #ef4444; z-index: 100; pointer-events: none; text-transform: uppercase; letter-spacing: 2px; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
         body.incognito-mode-active .self-destruct-indicator { display: block; animation: blinkText 1s infinite; }
@@ -3172,14 +3761,91 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             color: #ef4444;
         }
 
+        @media (max-width: 768px) {
+            /* Keep the floating eye avatar behind the right dock panels */
+            canvas#eyeCanvas,
+            .eye-wandering,
+            body:not(.intro-mode-active):not(.chat-scrolled-down) canvas#eyeCanvas.eye-wandering,
+            body:not(.intro-mode-active):not(.chat-scrolled-down) #eyeCanvas.eye-wandering {
+                z-index: 9970 !important;
+            }
+
+            #stickyNotesContainer.docked,
+            .plugins-dock-panel {
+                left: 12px;
+                right: 12px;
+                width: auto;
+                top: 78px;
+                bottom: 12px;
+                z-index: 9990 !important;
+                max-height: calc(100dvh - 90px);
+                padding: 10px;
+            }
+
+            body.incognito-mode-active #stickyNotesContainer.docked,
+            body.incognito-mode-active .plugins-dock-panel {
+                top: 96px;
+                max-height: calc(100dvh - 108px);
+            }
+
+            .plugin-item-row {
+                grid-template-columns: auto minmax(0, 1fr) auto;
+                align-items: flex-start;
+                gap: 8px;
+                padding: 10px 8px;
+            }
+            .plugin-main {
+                flex-wrap: wrap;
+                align-items: center;
+                row-gap: 4px;
+            }
+            .plugin-title {
+                max-width: none;
+                white-space: normal;
+                font-size: 11px;
+                line-height: 1.25;
+            }
+            .plugin-desc-sep {
+                display: none;
+            }
+            .plugin-desc {
+                flex: 1 1 100%;
+                white-space: normal;
+                overflow: visible;
+                text-overflow: unset;
+                font-size: 10px;
+                line-height: 1.35;
+                color: rgba(255, 255, 255, 0.55);
+            }
+            .plugin-info-panel.open {
+                max-height: min(55vh, 480px);
+                padding: 10px 8px 12px;
+            }
+            .plugin-info-lead,
+            .plugin-info-list,
+            .plugin-info-steps li {
+                font-size: 10.5px;
+                line-height: 1.5;
+            }
+        }
+
         @media (max-width: 640px) {
             #stickyNotesContainer.docked,
             .plugins-dock-panel {
-                width: 190px;
-                top: 56px;
-                right: 8px;
-                bottom: 8px;
+                left: 10px;
+                right: 10px;
+                width: auto;
+                top: 76px;
+                bottom: 10px;
+                z-index: 9990 !important;
+                max-height: calc(100dvh - 86px);
                 padding: 8px;
+            }
+
+            body.incognito-mode-active #stickyNotesContainer.docked,
+            body.incognito-mode-active .plugins-dock-panel {
+                top: 94px;
+                max-height: calc(100dvh - 104px);
             }
             .plugin-item-row {
                 gap: 6px;
@@ -3190,11 +3856,13 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
                 height: 30px;
             }
             .plugin-title {
-                max-width: 42%;
                 font-size: 10.5px;
             }
             .plugin-desc {
-                font-size: 9px;
+                font-size: 9.5px;
+            }
+            .plugin-info-panel.open {
+                max-height: min(58vh, 440px);
             }
             .plugin-info-lead,
             .plugin-info-list,
@@ -3204,6 +3872,24 @@ body { background-color: #000000; color: #ffffff; display: flex; flex-direction:
             #stickyNotesContainer.docked .sticky-note {
                 width: 100% !important;
                 font-size: 9.5px !important;
+            }
+            .sticky-note-stat-chips {
+                gap: 5px !important;
+            }
+            .sticky-note-stat-val {
+                font-size: 8px !important;
+            }
+            .sticky-note-info-btn {
+                width: 16px !important;
+                height: 16px !important;
+            }
+            .sticky-note-info-btn svg {
+                width: 9px !important;
+                height: 9px !important;
+            }
+            .sticky-note-advanced-label,
+            .sticky-note-advanced-value {
+                font-size: 8px !important;
             }
             .sticky-note {
                 width: 110px !important;

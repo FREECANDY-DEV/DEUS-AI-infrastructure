@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
-import { buildTradingChartHtml, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
+import { buildTradingChartHtml, tryParseTradingChartConfig, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
 import RunningTasks from './RunningTasks';
 import PlanChecklist from './PlanChecklist';
 import GlobalTaskDock from '../GlobalTaskDock';
@@ -397,6 +397,41 @@ const ActionBar = ({ isUser, content, onCopy, onDelete, onEdit, onRewind }) => {
     );
 };
 
+const normalizeTradingChartMarkdown = (content) => {
+    if (!content || typeof content !== 'string') return content || '';
+    let text = content;
+
+    text = text.replace(/```(\w*)\r?\n([\s\S]*?)```/g, (full, _lang, body) => {
+        const config = tryParseTradingChartConfig(body);
+        if (!config) return full;
+        return '```trading\n' + JSON.stringify(config) + '\n```';
+    });
+
+    text = text.split('\n').map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return line;
+        const config = tryParseTradingChartConfig(trimmed);
+        if (!config) return line;
+        return '```trading\n' + JSON.stringify(config) + '\n```';
+    }).join('\n');
+
+    return text;
+};
+
+const renderTradingChartEmbed = (config) => {
+    let chartHtml = '';
+    try {
+        chartHtml = buildTradingChartHtml(config);
+    } catch (e) {
+        chartHtml = `<!DOCTYPE html><html><body><div style="color:#f23645; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
+    }
+    return (
+        <div className="deus-chart-embed deus-trading-chart" style={DEUS_CHART_WRAPPER_STYLE}>
+            <iframe srcDoc={chartHtml} className="deus-chart-frame" style={DEUS_CHART_IFRAME_STYLE} title="DEUS Trading Engine" sandbox="allow-scripts allow-same-origin" />
+        </div>
+    );
+};
+
 const cleanAssistantDisplayContent = (content) => {
     if (!content || typeof content !== 'string') return content || '';
     let text = content;
@@ -404,10 +439,15 @@ const cleanAssistantDisplayContent = (content) => {
     text = text.replace(/<channel\|>\s*/gi, '');
     text = text.replace(/\*Preparing tools\.\.\.\*/g, '');
     text = text.replace(/\[Executed Tool:[^\]]+\]/g, '');
-    text = text.replace(/```(?:\w*\n)?([^\n`]+)\n```/g, '`$1`');
+    // Flatten single-line tool noise blocks — keep anything that looks like chart JSON
+    text = text.replace(/```(\w*)\r?\n([^\n`]+)\r?\n```/g, (full, lang, inner) => {
+        if (lang === 'trading' || tryParseTradingChartConfig(inner.trim())) return full;
+        return '`' + inner + '`';
+    });
     text = text.replace(/ ▍$/g, '');
     text = text.replace(/\n{3,}/g, '\n\n');
     text = cleanToolResultInContent(text);
+    text = normalizeTradingChartMarkdown(text);
     return text.trim();
 };
 
@@ -972,24 +1012,13 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                         const text = String(children).replace(/\n$/, '');
                                         const match = /language-(\w+)/.exec(className || '');
                                         const lang = match ? match[1] : '';
+                                        const tradingConfig = tryParseTradingChartConfig(text);
+                                        if (tradingConfig) {
+                                            return renderTradingChartEmbed(tradingConfig);
+                                        }
                                         const isBlock = !inline && (lang || text.includes('\n') || text.length > 120);
                                         if (!isBlock) {
                                             return <code style={{ background: 'var(--bg-tertiary)', padding: '2px 4px', borderRadius: '4px', fontSize: '12px', fontFamily: 'var(--font-mono)' }} {...props}>{children}</code>;
-                                        }
-
-                                        if (lang === 'trading') {
-                                            let chartHtml = '';
-                                            try {
-                                                const config = JSON.parse(text);
-                                                chartHtml = buildTradingChartHtml(config);
-                                            } catch(e) {
-                                                chartHtml = `<!DOCTYPE html><html><body><div style="color:#f23645; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
-                                            }
-                                            return (
-                                                <div className="deus-chart-embed deus-trading-chart" style={DEUS_CHART_WRAPPER_STYLE}>
-                                                    <iframe srcDoc={chartHtml} className="deus-chart-frame" style={DEUS_CHART_IFRAME_STYLE} title="DEUS Trading Engine" />
-                                                </div>
-                                            );
                                         }
                                         return (
                                             <div style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden', margin: '12px 0', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)', boxShadow: '0 4px 12px rgba(0,0,0,0.2)' }}>
@@ -1554,6 +1583,10 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     terminalShell,
                     activeFile: activeFile?.path || null,
                     openFiles: (openFiles || []).map(f => f.path),
+                    plugins: (() => {
+                        try { return JSON.parse(localStorage.getItem('deus_plugins') || '[]'); }
+                        catch { return []; }
+                    })(),
                 }),
                 signal: controller.signal
             });

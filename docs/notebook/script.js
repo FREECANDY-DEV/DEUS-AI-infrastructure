@@ -785,6 +785,7 @@
             card.draggable = true;
             card.ondragstart = (e) => {
                 draggedBookId = book.id;
+                e.dataTransfer.setData('text/plain', book.id);
                 setTimeout(() => card.style.opacity = '0.5', 0);
             };
             card.ondragend = (e) => {

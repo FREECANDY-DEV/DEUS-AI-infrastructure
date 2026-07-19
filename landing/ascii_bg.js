@@ -17,7 +17,9 @@ const FALLBACK_PATTERNS = [
 ];
 
 const GRID = { cols: 12, rows: 9, padX: 4, padY: 4, cellInset: 0.14 };
-const COMPACT_GRID_LIMITS = { minCols: 3, maxCols: 7, minRows: 2, maxRows: 4, colPx: 68, rowPx: 52 };
+const COMPACT_GRID_LIMITS = { minCols: 3, maxCols: 6, minRows: 2, maxRows: 4, colPx: 72, rowPx: 56 };
+const MOBILE_BREAKPOINT = 768;
+const SMALL_MOBILE_BREAKPOINT = 480;
 const CHAR_WIDTH_EM = 0.62;
 const LINE_HEIGHT_EM = 1.0;
 const MAX_FILL = 0.72;
@@ -47,6 +49,8 @@ const fullLayer = {
     stars: [],
 };
 
+const COMPACT_SIZE_THRESHOLD = 14;
+
 const compactLayer = {
     container: null,
     starsCanvas: null,
@@ -55,8 +59,26 @@ const compactLayer = {
     asciiCtx: null,
     width: 0,
     height: 0,
+    gridKey: '',
     stars: [],
 };
+
+function compactDimensionsChanged(prevW, prevH, nextW, nextH) {
+    if (!prevW || !prevH) return true;
+    return Math.abs(prevW - nextW) >= COMPACT_SIZE_THRESHOLD
+        || Math.abs(prevH - nextH) >= COMPACT_SIZE_THRESHOLD;
+}
+
+function layoutGridKey(width, height, compact = false) {
+    const grid = getAdaptiveGrid(width, height, compact);
+    return `${grid.cols}x${grid.rows}@${Math.round(width)}x${Math.round(height)}`;
+}
+
+function needsCompactRerender(layer, width, height) {
+    if (!layer?.asciiCtx || !layer.compact || !layer.width || !layer.height) return true;
+    if (layoutGridKey(width, height, true) !== layer.gridKey) return true;
+    return compactDimensionsChanged(layer.width, layer.height, width, height);
+}
 
 function isCompactChatVisible() {
     return !document.body.classList.contains('intro-mode-active')
@@ -209,18 +231,42 @@ function getAsciiMetrics(pattern) {
 }
 
 function getAdaptiveGrid(width, height, compact = false) {
-    if (!compact) return { ...GRID };
+    const w = Math.max(width, 1);
+    const h = Math.max(height, 1);
+    const isMobile = w < MOBILE_BREAKPOINT;
+    const isSmall = w < SMALL_MOBILE_BREAKPOINT;
 
-    const { minCols, maxCols, minRows, maxRows, colPx, rowPx } = COMPACT_GRID_LIMITS;
-    const cols = Math.max(minCols, Math.min(maxCols, Math.round(width / colPx)));
-    const rows = Math.max(minRows, Math.min(maxRows, Math.round(height / rowPx)));
+    if (compact) {
+        const { minCols, maxCols, minRows, maxRows, colPx, rowPx } = COMPACT_GRID_LIMITS;
+        const colPxAdj = isSmall ? 58 : isMobile ? 64 : colPx;
+        const rowPxAdj = h < 150 ? 38 : h < 210 ? 44 : isMobile ? 48 : rowPx;
+        const cols = Math.max(minCols, Math.min(maxCols, Math.round(w / colPxAdj)));
+        const rows = Math.max(minRows, Math.min(maxRows, Math.round(h / rowPxAdj)));
+
+        return {
+            cols,
+            rows,
+            padX: isSmall ? 9 : isMobile ? 7 : w < 360 ? 6 : 5,
+            padY: h < 150 ? 9 : isSmall ? 8 : isMobile ? 6 : 5,
+            cellInset: isSmall ? 0.18 : isMobile ? 0.15 : 0.12,
+        };
+    }
+
+    if (!isMobile) return { ...GRID };
+
+    const cols = isSmall
+        ? Math.max(4, Math.min(6, Math.round(w / 54)))
+        : Math.max(5, Math.min(8, Math.round(w / 62)));
+    const rows = isSmall
+        ? Math.max(4, Math.min(6, Math.round(h / 50)))
+        : Math.max(5, Math.min(7, Math.round(h / 56)));
 
     return {
         cols,
         rows,
-        padX: width < 360 ? 6 : 5,
-        padY: height < 180 ? 6 : 5,
-        cellInset: 0.12,
+        padX: isSmall ? 8 : 6,
+        padY: isSmall ? 8 : 6,
+        cellInset: isSmall ? 0.17 : 0.15,
     };
 }
 
@@ -232,16 +278,16 @@ function randomAsciiFontSize(pattern, cellPxW, cellPxH, refSize, compact = false
 
     const ref = Math.max(refSize, 1);
     const hardMin = compact
-        ? Math.max(1.2, Math.min(ref * 0.003, maxFit * 0.35))
+        ? Math.max(1.1, Math.min(ref * 0.0025, maxFit * 0.3))
         : Math.max(1.6, ref * 0.0012);
     const hardMax = compact
-        ? Math.min(maxFit * 0.95, Math.max(ref * 0.022, 4.5))
-        : Math.min(maxFit * 0.9, Math.max(ref * 0.016, 12));
-    const span = Math.max(hardMax - hardMin, 0.25);
+        ? Math.min(maxFit * 0.88, Math.max(ref * 0.018, 4))
+        : Math.min(maxFit * 0.88, Math.max(ref * 0.014, 11));
+    const span = Math.max(hardMax - hardMin, 0.2);
 
     const bandMin = hardMin + Math.random() * span * 0.55;
     const bandMax = bandMin + (0.15 + Math.random() * 0.85) * (hardMax - bandMin);
-    return bandMin + Math.random() * Math.max(bandMax - bandMin, 0.2);
+    return bandMin + Math.random() * Math.max(bandMax - bandMin, 0.15);
 }
 
 function setupCanvas(canvas, width, height) {
@@ -500,6 +546,7 @@ function renderLayer(layer, patterns, width, height, { compact = false } = {}) {
     layer.width = width;
     layer.height = height;
     layer.compact = compact;
+    layer.gridKey = layoutGridKey(width, height, compact);
     layer.stars = initStarField(width, height);
     const grid = getAdaptiveGrid(width, height, compact);
     renderAsciiLayer(layer.asciiCtx, width, height, patterns, grid, compact);
@@ -529,14 +576,26 @@ function syncFullscreenLayer(patterns) {
     renderLayer(fullLayer, patterns, width, height);
 }
 
+function getCompactHostSize(container) {
+    const host = container?.closest('.chat-body') || container;
+    const rect = host?.getBoundingClientRect?.() || { width: 0, height: 0 };
+    return {
+        width: Math.max(1, Math.round(rect.width)),
+        height: Math.max(1, Math.round(rect.height)),
+    };
+}
+
 function fitCompactLayerToHost() {
     compactLayer.container = document.getElementById('chatPatternBg');
     if (!compactLayer.container || !compactLayer.starsCanvas || !compactLayer.asciiCanvas) return;
 
-    const host = compactLayer.container.closest('.chat-body') || compactLayer.container;
-    const rect = host.getBoundingClientRect();
-    compactLayer.hostWidth = Math.max(1, Math.round(rect.width));
-    compactLayer.hostHeight = Math.max(1, Math.round(rect.height));
+    const { width, height } = getCompactHostSize(compactLayer.container);
+    compactLayer.hostWidth = width;
+    compactLayer.hostHeight = height;
+
+    if (cachedPatterns && needsCompactRerender(compactLayer, width, height)) {
+        renderLayer(compactLayer, cachedPatterns, width, height, { compact: true });
+    }
 
     [compactLayer.starsCanvas, compactLayer.asciiCanvas].forEach((canvas) => {
         canvas.style.width = '100%';
@@ -560,14 +619,23 @@ function syncCompactLayer(patterns, { force = false } = {}) {
     }
 
     if (!force && compactLayer.asciiCtx && compactLayer.compact && compactLayer.width > 0) {
+        const { width, height } = getCompactHostSize(compactLayer.container);
+        if (needsCompactRerender(compactLayer, width, height)) {
+            renderLayer(compactLayer, patterns, width, height, { compact: true });
+            compactLayer.hostWidth = width;
+            compactLayer.hostHeight = height;
+            [compactLayer.starsCanvas, compactLayer.asciiCanvas].forEach((canvas) => {
+                if (!canvas) return;
+                canvas.style.width = '100%';
+                canvas.style.height = '100%';
+            });
+            return;
+        }
         fitCompactLayerToHost();
         return;
     }
 
-    const host = compactLayer.container.closest('.chat-body') || compactLayer.container;
-    const rect = host.getBoundingClientRect();
-    const width = Math.max(1, Math.round(rect.width));
-    const height = Math.max(1, Math.round(rect.height));
+    const { width, height } = getCompactHostSize(compactLayer.container);
 
     if (
         !force
@@ -646,6 +714,7 @@ async function initDeusAsciiBackgrounds(force = false) {
         compactLayer.height = 0;
         compactLayer.hostWidth = 0;
         compactLayer.hostHeight = 0;
+        compactLayer.gridKey = '';
     }
     syncFullscreenLayer(cachedPatterns);
     syncCompactLayer(cachedPatterns, { force });
@@ -666,14 +735,9 @@ function scheduleCompactLayerSync() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
         if (!cachedPatterns) return;
-        if (compactLayer.asciiCtx && compactLayer.compact) {
-            fitCompactLayerToHost();
-            startStarsLoop();
-            return;
-        }
         syncCompactLayer(cachedPatterns);
         startStarsLoop();
-    }, 120);
+    }, 220);
 }
 
 document.addEventListener('DOMContentLoaded', () => initDeusAsciiBackgrounds());
@@ -702,7 +766,7 @@ const chatModeObserver = new MutationObserver((mutations) => {
         }
         syncFullscreenLayer(cachedPatterns);
         if (compactLayer.asciiCtx && compactLayer.compact) {
-            fitCompactLayerToHost();
+            syncCompactLayer(cachedPatterns);
             startStarsLoop();
             return;
         }
@@ -717,15 +781,4 @@ const compactHost = document.querySelector('.chat-body');
 if (compactHost && typeof ResizeObserver !== 'undefined') {
     const compactResizeObserver = new ResizeObserver(scheduleCompactLayerSync);
     compactResizeObserver.observe(compactHost);
-}
-
-const chatBodyContent = document.querySelector('.chat-body');
-if (chatBodyContent && typeof MutationObserver !== 'undefined') {
-    const chatBodyContentObserver = new MutationObserver(scheduleCompactLayerSync);
-    chatBodyContentObserver.observe(chatBodyContent, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['class', 'style'],
-    });
 }
