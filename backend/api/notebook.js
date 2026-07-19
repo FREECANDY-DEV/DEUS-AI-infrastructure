@@ -93,20 +93,23 @@ const parseReadmeSections = (raw) => {
     return sections;
 };
 
-router.get('/default', async (req, res) => {
+router.get('/state', async (req, res) => {
     try {
-        const defaultPath = path.join(__dirname, '../data/default_notebook.json');
-        const data = await fs.readFile(defaultPath, 'utf8');
+        const statePath = path.join(__dirname, '../data/notebooks/notebook.json');
+        const data = await fs.readFile(statePath, 'utf8');
         res.json(JSON.parse(data));
     } catch (e) {
-        res.status(404).json({ error: 'No default notebook found' });
+        res.status(404).json({ error: 'No notebook state found' });
     }
 });
 
-router.post('/default', express.json({ limit: '50mb' }), async (req, res) => {
+router.post('/state', express.json({ limit: '50mb' }), async (req, res) => {
     try {
-        const defaultPath = path.join(__dirname, '../data/default_notebook.json');
-        await fs.writeFile(defaultPath, JSON.stringify(req.body, null, 2), 'utf8');
+        const dirPath = path.join(__dirname, '../data/notebooks');
+        await fs.mkdir(dirPath, { recursive: true });
+        
+        const statePath = path.join(dirPath, 'notebook.json');
+        await fs.writeFile(statePath, JSON.stringify(req.body, null, 2), 'utf8');
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
