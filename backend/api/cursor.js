@@ -219,18 +219,22 @@ router.post('/chat', async (req, res) => {
             });
         } catch (err) {
             const message = err?.message || String(err);
+            const isPlanRequired = /plan_required|not available for free/i.test(message);
             // "not found" is recoverable and should not look like an auth failure.
             const status = /api key|unauthorized|401|invalid user api key/i.test(message)
                 ? 401
-                : (isAgentMissing(err) ? 409 : 500);
+                : (isPlanRequired ? 403 : (isAgentMissing(err) ? 409 : 500));
             console.error('Cursor SDK chat error:', message);
             return res.status(status).json({
                 error: message,
-                hint: /api key|unauthorized|invalid/i.test(message)
-                    ? 'Check that you pasted a User API Key from cursor.com/dashboard → API Keys (crsr_... / key_...). A Pro subscription alone is not enough — the key itself must be pasted into DEUS.'
-                    : (isAgentMissing(err)
-                        ? 'The previous Cursor agent expired (often after a server restart). Send your message again — a new agent will be created automatically.'
-                        : undefined)
+                code: isPlanRequired ? 'plan_required' : undefined,
+                hint: isPlanRequired
+                    ? 'Cursor Cloud Agent is not included on the free plan. Switch to Local (Ollama) in DEUS settings, or upgrade Cursor to Pro.'
+                    : (/api key|unauthorized|invalid/i.test(message)
+                        ? 'Check that you pasted a User API Key from cursor.com/dashboard → API Keys (crsr_... / key_...). A Pro subscription alone is not enough — the key itself must be pasted into DEUS.'
+                        : (isAgentMissing(err)
+                            ? 'The previous Cursor agent expired (often after a server restart). Send your message again — a new agent will be created automatically.'
+                            : undefined))
             });
         }
     } catch (err) {

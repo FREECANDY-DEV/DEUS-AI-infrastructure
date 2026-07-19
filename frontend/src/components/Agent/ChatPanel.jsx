@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
+import { buildTradingChartHtml, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
 import RunningTasks from './RunningTasks';
 import PlanChecklist from './PlanChecklist';
 import GlobalTaskDock from '../GlobalTaskDock';
@@ -531,7 +532,9 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 {isUser ? <User size={14} color="var(--bg-primary)" /> : (isSystem ? <Wrench size={14} color="var(--bg-primary)" /> : <Cpu size={14} />)}
             </div>
 
-            <div style={{
+            <div
+                className={!isUser && !isSystem ? 'msg-content-bubble' : undefined}
+                style={{
                 color: 'var(--text-primary)',
                 padding: isUser ? '10px 14px' : '4px 0',
                 background: isUser ? 'var(--bg-tertiary)' : 'transparent',
@@ -956,7 +959,11 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                     },
                                     img({node, src, alt, ...props}) {
                                         if (src && src.includes('tradingview.com/widgetembed')) {
-                                            return <iframe src={src} style={{width:'100%', height:'500px', border:'none', borderRadius:'8px', margin:'10px 0'}} title={alt} />;
+                                            return (
+                                                <div className="deus-chart-embed" style={DEUS_CHART_WRAPPER_STYLE}>
+                                                    <iframe src={src} className="deus-chart-frame" style={DEUS_CHART_IFRAME_STYLE} title={alt || 'TradingView Chart'} />
+                                                </div>
+                                            );
                                         }
                                         if (!src || src.trim() === '' || src === window.location.href) return null;
                                         return <img src={src} alt={alt} {...props} style={{ maxWidth: '100%', borderRadius: 'var(--radius-sm)', margin:'10px 0' }} onError={(e) => e.target.style.display = 'none'} />;
@@ -974,131 +981,13 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                             let chartHtml = '';
                                             try {
                                                 const config = JSON.parse(text);
-                                                const symbol = config.symbol || 'BTCUSDT';
-                                                const exchange = config.exchange || 'BINANCE';
-                                                const safeConfigStr = JSON.stringify(config).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"');
-                                                
-                                                chartHtml = `
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
-    <script src="https://cdn.jsdelivr.net/npm/klinecharts/dist/klinecharts.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.umd.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.min.css">
-    <style>
-        body { margin: 0; padding: 0; background: #131722; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
-        #chart-container { width: 100%; height: 100%; }
-        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #2962ff; font-weight: 500; font-size: 14px; z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-        .spinner { width: 24px; height: 24px; border: 2px solid rgba(41, 98, 255, 0.3); border-top-color: #2962ff; border-radius: 50%; animation: spin 1s linear infinite; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-    </style>
-</head>
-<body>
-    <div id="loading" class="loading"><div class="spinner"></div><span>Loading chart data...</span></div>
-    <div id="chart-container"></div>
-    <script>
-        class BinanceDatafeed {
-            searchSymbols(search) {
-                return Promise.resolve([]);
-            }
-            async getHistoryKLineData(symbol, period, from, to) {
-                let interval = '1d';
-                if (period.timespan === 'minute') {
-                    interval = period.multiplier + 'm';
-                } else if (period.timespan === 'hour') {
-                    interval = period.multiplier + 'h';
-                } else if (period.timespan === 'day') {
-                    interval = period.multiplier + 'd';
-                } else if (period.timespan === 'week') {
-                    interval = period.multiplier + 'w';
-                } else if (period.timespan === 'month') {
-                    interval = period.multiplier + 'M';
-                }
-                
-                const url = \`https://api.binance.com/api/v3/klines?symbol=\${symbol.ticker.replace(/[^A-Z0-9]/g, '')}&interval=\${interval}&limit=500\`;
-                try {
-                    const res = await fetch(url);
-                    if (!res.ok) return [];
-                    const rawData = await res.json();
-                    return rawData.map(d => ({
-                        timestamp: d[0],
-                        open: parseFloat(d[1]),
-                        high: parseFloat(d[2]),
-                        low: parseFloat(d[3]),
-                        close: parseFloat(d[4]),
-                        volume: parseFloat(d[5]),
-                        turnover: parseFloat(d[7])
-                    }));
-                } catch(e) {
-                    return [];
-                }
-            }
-            subscribe(symbol, period, callback) {}
-            unsubscribe(symbol, period) {}
-        }
-
-        async function loadChart() {
-            try {
-                const config = JSON.parse('${safeConfigStr}');
-                const symbol = config.symbol || 'BTCUSDT';
-                const exchange = config.exchange || 'BINANCE';
-                
-                document.getElementById('loading').style.display = 'none';
-
-                const chart = new klinechartspro.KLineChartPro({
-                    container: document.getElementById('chart-container'),
-                    theme: 'dark',
-                    locale: 'en-US',
-                    symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
-                    period: { multiplier: 1, timespan: 'day', text: 'D' },
-                    datafeed: new BinanceDatafeed()
-                });
-
-                window.tvWidget = chart;
-
-                try {
-                    // Try to parse the message as JSON for overlays
-                    const jsonMatch = liveToolOutput.match(/\{[\s\S]*\}/);
-                    if (jsonMatch) {
-                        const parsed = JSON.parse(jsonMatch[0]);
-                        if (parsed.lines && Array.isArray(parsed.lines)) {
-                            parsed.lines.forEach(overlay => {
-                                if (overlay.price !== undefined) {
-                                    chart.createOverlay({
-                                        name: 'horizontalStraightLine',
-                                        extendData: overlay.title,
-                                        points: [{ value: parseFloat(overlay.price) }],
-                                        styles: {
-                                            line: { color: overlay.color || '#2962ff' }
-                                        }
-                                    });
-                                } else if (overlay.name) {
-                                    chart.createOverlay(overlay);
-                                }
-                            });
-                        }
-                    }
-                } catch(e) {
-                    console.log("Could not parse overlays from AI output", e);
-                }          }
-            } catch(e) {
-                const loader = document.getElementById('loading');
-                loader.style.display = 'flex';
-                loader.innerHTML = '<div style="color:#f23645; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
-            }
-        }
-        loadChart();
-    </script>
-</body>
-</html>`;
+                                                chartHtml = buildTradingChartHtml(config);
                                             } catch(e) {
                                                 chartHtml = `<!DOCTYPE html><html><body><div style="color:#f23645; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
                                             }
                                             return (
-                                                <div style={{ borderRadius: '8px', overflow: 'hidden', margin: '16px 0', border: '1px solid rgba(255,255,255,0.05)', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
-                                                    <iframe srcDoc={chartHtml} style={{ width: '100%', height: '500px', border: 'none', display: 'block' }} title="DEUS Trading Engine" />
+                                                <div className="deus-chart-embed deus-trading-chart" style={DEUS_CHART_WRAPPER_STYLE}>
+                                                    <iframe srcDoc={chartHtml} className="deus-chart-frame" style={DEUS_CHART_IFRAME_STYLE} title="DEUS Trading Engine" />
                                                 </div>
                                             );
                                         }
@@ -1188,6 +1077,21 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     useEffect(() => { cursorPendingWritesRef.current = cursorPendingWrites; }, [cursorPendingWrites]);
     useEffect(() => { messagesRef.current = messages; }, [messages]);
     useEffect(() => { toolTimingsRef.current = toolTimings; }, [toolTimings]);
+
+    useEffect(() => {
+        const onChartLive = (ev) => {
+            if (!ev.data || ev.data.type !== 'deus-chart-live') return;
+            document.querySelectorAll('iframe.deus-chart-frame').forEach((iframe) => {
+                try {
+                    if (iframe.contentWindow !== ev.source) return;
+                    const bubble = iframe.closest('.chat-message.ai, .msg-content-bubble');
+                    if (bubble) bubble.classList.toggle('deus-chart-live', !!ev.data.live);
+                } catch (_) { /* ignore */ }
+            });
+        };
+        window.addEventListener('message', onChartLive);
+        return () => window.removeEventListener('message', onChartLive);
+    }, []);
 
     const markToolTiming = (toolId, phase) => {
         if (!toolId) return;
@@ -1426,17 +1330,17 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     }, []);
 
     useEffect(() => {
-        // Prefer keys/provider chosen on the landing page (same browser localStorage).
         const storedProvider = localStorage.getItem('deus_ai_provider');
         const storedModel = localStorage.getItem('deus_ai_model');
-        if (storedProvider) setProvider(storedProvider);
+        const resolvedProvider = !storedProvider || storedProvider === 'local' ? 'ollama' : storedProvider;
+        setProvider(resolvedProvider);
         if (storedModel) setModel(storedModel);
 
         fetch('http://localhost:3001/api/config')
             .then(res => res.json())
             .then(data => {
                 if (!storedModel && data.defaultModel) setModel(data.defaultModel);
-                if (!storedProvider && data.provider) setProvider(data.provider);
+                if (!storedProvider && data.provider) setProvider(data.provider === 'local' ? 'ollama' : data.provider);
                 if (data.roles && Array.isArray(data.roles) && data.roles.length > 0) {
                     setAvailableRoles(data.roles.map(r => r.name));
                 }
@@ -1445,7 +1349,16 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
         fetch('http://localhost:3001/api/ollama/models')
             .then(res => res.json())
-            .then(data => setAvailableModels(Array.isArray(data) ? data : []))
+            .then(data => {
+                const models = Array.isArray(data) ? data : (data.models || []);
+                setAvailableModels(models);
+                const saved = localStorage.getItem('deus_ai_model');
+                if (saved && models.some((m) => (m.name || m.model) === saved)) {
+                    setModel(saved);
+                } else if (!saved && models[0]?.name) {
+                    setModel(models[0].name);
+                }
+            })
             .catch(console.error);
 
         if (chatId) {
@@ -1475,9 +1388,10 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             await fetch('http://localhost:3001/api/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ defaultModel: newModel })
+                body: JSON.stringify({ defaultModel: newModel, provider: provider === 'ollama' ? 'ollama' : provider })
             });
             safeStorage.setItem('deus_ai_model', newModel);
+            safeStorage.setItem('deus_ai_provider', provider === 'ollama' ? 'local' : provider);
         } catch(e) { console.error(e); }
     };
 
@@ -2988,8 +2902,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         }
                         style={{
                             flex: 1, background: 'transparent', border: 'none', color: 'var(--text-primary)',
-                            padding: '12px 16px', outline: 'none', resize: 'none', minHeight: '80px',
-                            maxHeight: '200px', overflowY: 'auto'
+                            padding: '10px 14px', outline: 'none', resize: 'none', minHeight: '48px',
+                            maxHeight: '160px', overflowY: 'auto'
                         }}
                     />
                 </div>

@@ -225,18 +225,12 @@
             if (currentFolder) {
                 // Render a back button card
                 const backCard = document.createElement('div');
-                backCard.className = 'project-card';
-                backCard.style.display = 'flex';
-                backCard.style.alignItems = 'center';
-                backCard.style.justifyContent = 'center';
-                backCard.style.cursor = 'pointer';
-                backCard.style.minHeight = '140px';
-                backCard.ondragover = (e) => { e.preventDefault(); backCard.style.borderColor = '#10b981'; backCard.style.background = 'rgba(16,185,129,0.1)'; };
-                backCard.ondragleave = (e) => { backCard.style.borderColor = 'rgba(255,255,255,0.08)'; backCard.style.background = ''; };
+                backCard.className = 'project-card project-card--back';
+                backCard.ondragover = (e) => { e.preventDefault(); backCard.classList.add('is-drag-over'); };
+                backCard.ondragleave = () => { backCard.classList.remove('is-drag-over'); };
                 backCard.ondrop = (e) => {
                     e.preventDefault();
-                    backCard.style.borderColor = 'rgba(255,255,255,0.08)';
-                    backCard.style.background = '';
+                    backCard.classList.remove('is-drag-over');
                     const wsId = e.dataTransfer.getData('workspaceId');
                     if(wsId) {
                         const w = workspaces.find(w => w.id === wsId);
@@ -277,37 +271,33 @@
                             else if(w.type === 'hackthebox') bg = 'linear-gradient(135deg, #10b981, #064e3b)';
                         }
                         
-                        let styleStr = `width: 100%; height: 100%; border-radius: 8px; background-size: cover; background-position: center;`;
+                        let styleStr = '';
                         if (bgImage) {
-                            styleStr += ` background-image: ${bgImage};`;
+                            styleStr = `background-image: ${bgImage};`;
                         } else {
-                            styleStr += ` background: ${bg};`;
+                            styleStr = `background: ${bg};`;
                         }
-                        previewGridHtml += `<div style="${styleStr}"></div>`;
+                        previewGridHtml += `<div class="folder-preview-cell" style="${styleStr}"></div>`;
                     } else {
-                        previewGridHtml += `<div style="width: 100%; height: 100%; border-radius: 8px; background: rgba(255,255,255,0.02);"></div>`;
+                        previewGridHtml += `<div class="folder-preview-cell folder-preview-cell--empty"></div>`;
                     }
                 }
                 
                 const previewHtml = `
-                    <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 6px; background: rgba(0,0,0,0.7); z-index: 1;">
+                    <div class="folder-preview-grid">
                         ${previewGridHtml}
                     </div>
-                    <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(to bottom, rgba(0,0,0,0) 40%, rgba(0,0,0,0.95) 100%); z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 16px;">
-                        <div class="card-title" style="font-weight: 600; font-size: 14px; text-shadow: 0 2px 4px rgba(0,0,0,1); z-index: 3;"><span>${f.name}</span></div>
-                        <div style="font-size: 11px; color: #a1a1aa; margin-top: 4px; text-shadow: 0 1px 2px rgba(0,0,0,1); z-index: 3;">${fWorkspaces.length} Project${fWorkspaces.length !== 1 ? 's' : ''}</div>
+                    <div class="folder-preview-overlay">
+                        <div class="card-title folder-preview-title"><span>${f.name}</span></div>
+                        <div class="folder-preview-count">${fWorkspaces.length} Project${fWorkspaces.length !== 1 ? 's' : ''}</div>
                     </div>
                 `;
                 
                 const card = document.createElement('div');
-                card.className = 'project-card';
-                card.style.border = '1px solid rgba(16, 185, 129, 0.4)';
-                card.style.background = 'linear-gradient(145deg, rgba(20, 30, 25, 0.8) 0%, rgba(10, 15, 12, 0.9) 100%)';
-                card.style.boxShadow = 'inset 0 1px 0 rgba(16, 185, 129, 0.15)';
-                card.style.cursor = 'pointer';
+                card.className = 'project-card project-card--folder';
                 card.onclick = () => enterFolder(f.id);
-                card.ondragover = (e) => { e.preventDefault(); card.style.borderColor = '#10b981'; card.style.boxShadow = '0 0 15px rgba(16,185,129,0.3), inset 0 1px 0 rgba(16,185,129,0.2)'; };
-                card.ondragleave = (e) => { card.style.borderColor = 'rgba(16, 185, 129, 0.4)'; card.style.boxShadow = 'inset 0 1px 0 rgba(16, 185, 129, 0.15)'; };
+                card.ondragover = (e) => { e.preventDefault(); card.classList.add('is-drag-over'); };
+                card.ondragleave = () => { card.classList.remove('is-drag-over'); };
                 card.ondrop = (e) => dropWorkspaceIntoFolder(e, f.id, card);
                 
                 card.innerHTML = `
@@ -319,7 +309,7 @@
                     </div>
                     ` : previewHtml}
                     <div class="card-actions" style="position:absolute; top:8px; right:8px; display:flex; z-index: 4;">
-                        <button class="action-icon-btn" onclick="event.stopPropagation(); deleteFolder('${f.id}')" title="Delete folder (keeps workspaces)" style="background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);">
+                        <button class="action-icon-btn action-icon-btn--overlay" onclick="event.stopPropagation(); deleteFolder('${f.id}')" title="Delete folder (keeps workspaces)">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                         </button>
                     </div>
@@ -423,7 +413,7 @@
 
         async function dropWorkspaceIntoFolder(e, folderId, cardEl) {
             e.preventDefault();
-            cardEl.style.borderColor = '#10b981'; // reset style
+            cardEl.classList.remove('is-drag-over');
             const sourceWsId = e.dataTransfer.getData('workspaceId');
             if (!sourceWsId) return;
 
@@ -473,8 +463,7 @@
 
             targets.forEach(t => {
                 const card = document.createElement('div');
-                card.className = 'project-card';
-                card.style.minHeight = '140px';
+                card.className = 'project-card project-card--target';
                 
                 let subName = '';
                 if (currentWorkspace.type === 'tryhackme') subName = `Room: ${t.roomName || 'unnamed'}`;
@@ -654,7 +643,7 @@
                     : (i === 3 || text.includes('exploitation')) ? 'exploit'
                     : null;
                 const el = document.createElement('div');
-                el.className = `kill-chain-item ${t.completed ? 'completed' : ''}`;
+                el.className = `kill-chain-item${phase === 'recon' ? ' kill-chain-item--recon' : ''}${t.completed ? ' completed' : ''}`;
                 el.innerHTML = `
                     <div class="kill-chain-circle" onclick="toggleTask(${i})">
                         ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
@@ -663,6 +652,10 @@
                         <span class="kill-chain-text">${t.text}</span>
                         ${phase ? renderPhaseToolbox(phase) : ''}
                     </div>
+                    ${phase === 'recon' ? `
+                    <div class="kill-chain-asset" aria-hidden="true">
+                        <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
+                    </div>` : ''}
                 `;
                 list.appendChild(el);
             });

@@ -223,3 +223,123 @@ canvas.mini-eye-canvas.deus-pro-eye {
     width: 100%;
   }
 }
+
+:root {
+  --deus-chart-width-max: 1060px;
+  --deus-chart-height-max: 480px;
+  --deus-chart-height-min: 360px;
+}
+
+.deus-chart-embed,
+.deus-trading-chart {
+  width: min(100%, var(--deus-chart-width-max));
+  max-width: var(--deus-chart-width-max);
+  aspect-ratio: 2.15 / 1;
+  height: auto;
+  max-height: var(--deus-chart-height-max);
+  min-height: var(--deus-chart-height-min);
+  margin: 12px auto;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  flex-shrink: 0;
+  align-self: stretch;
+}
+
+.deus-chart-embed iframe,
+.deus-trading-chart iframe,
+iframe.deus-chart-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #0b0e14;
+}
+
+.msg-row:has(.deus-chart-embed) {
+  width: 100%;
+}
+
+.msg-content-bubble:has(.deus-chart-embed) {
+  max-width: min(98%, 1080px) !important;
+  width: 100%;
+  align-items: stretch !important;
+}
+
+.chat-message.ai .deus-chart-embed,
+.msg-content-bubble .deus-chart-embed {
+  width: min(100%, var(--deus-chart-width-max));
+  max-width: var(--deus-chart-width-max);
+}
+
+@media (max-width: 768px) {
+  :root {
+    --deus-chart-width-max: 100%;
+    --deus-chart-height-max: 420px;
+    --deus-chart-height-min: 320px;
+  }
+  .deus-chart-embed,
+  .deus-trading-chart {
+    aspect-ratio: 1.75 / 1;
+  }
+}
+
+@media (max-width: 480px) {
+  :root {
+    --deus-chart-height-max: 380px;
+    --deus-chart-height-min: 280px;
+  }
+  .deus-chart-embed,
+  .deus-trading-chart {
+    aspect-ratio: 1.55 / 1;
+  }
+}
+
+.chat-message.ai.deus-chart-live,
+.msg-content-bubble.deus-chart-live {
+  position: relative;
+  border-color: rgba(239, 68, 68, 0.42) !important;
+  box-shadow:
+    0 0 0 1px rgba(239, 68, 68, 0.2),
+    0 0 16px rgba(239, 68, 68, 0.24),
+    0 0 32px rgba(239, 68, 68, 0.1);
+  animation: deusChatLiveGlow 2.4s ease-in-out infinite;
+}
+
+.chat-message.ai.deus-chart-live::after,
+.msg-content-bubble.deus-chart-live::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(11, 14, 20, 0.9), 0 0 12px rgba(239, 68, 68, 0.55);
+  z-index: 40;
+  pointer-events: none;
+  animation: deusChatLiveDot 1.8s ease-in-out infinite;
+}
+
+@keyframes deusChatLiveGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(239, 68, 68, 0.2),
+      0 0 16px rgba(239, 68, 68, 0.24),
+      0 0 32px rgba(239, 68, 68, 0.1);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(239, 68, 68, 0.34),
+      0 0 22px rgba(239, 68, 68, 0.36),
+      0 0 44px rgba(239, 68, 68, 0.14);
+  }
+}
+
+@keyframes deusChatLiveDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(1.12); }
+}

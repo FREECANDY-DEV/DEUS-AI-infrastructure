@@ -19,7 +19,7 @@
 
 [![Node 18+](https://img.shields.io/badge/node-%3E%3D18-000000?style=for-the-badge&logo=nodedotjs&logoColor=5FD068)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-1e293b?style=for-the-badge&logo=express&logoColor=94a3b8)](https://expressjs.com/)
-[![React](https://img.shields.io/badge/React-18-000000?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![React](https://img.shields.io/badge/React-19-000000?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![AI Ready](https://img.shields.io/badge/AI-8%20providers-0ea5e9?style=for-the-badge&logo=openai&logoColor=white)](#plug-in-your-brain-api-keys)
 [![Vibes](https://img.shields.io/badge/vibes-immaculate-8b5cf6?style=for-the-badge&logo=discord&logoColor=white)](#)
 
@@ -29,7 +29,7 @@
 
 <br/>
 
-🚀 [**Boot it**](#boot-sequence) · ✨ [**Features**](#feature-drop) · 🗺 [**Routes**](#surface-map) · 🔐 [**Secrets**](#security) · 🧱 [**Stack**](#stack-pills)
+🚀 [**Boot it**](#boot-sequence) · ✨ [**Features**](#feature-drop) · 🖥 [**Landing UX**](#landing-ux) · 🧩 [**Plugins**](#plugins) · 🗺 [**Routes**](#surface-map) · 🔌 [**API**](#api-surface) · 🧪 [**Tests**](#testing) · 🔐 [**Secrets**](#security) · 🧱 [**Stack**](#stack-pills)
 
 <br/>
 
@@ -61,7 +61,7 @@
 
 > **DEUS** = your AI dev HQ dressed in a tux made of **black glass** and **ASCII ghosts**.  
 > Landing chat with a **WebGL eye** that actually blinks at you. Sticky-note sessions. Markdown web search.  
-> Inline **script runner**. Monaco **Pro IDE**. Bounty **recon terminals**. One Express backend. Zero fluff.
+> Inline **script runner**. Monaco **Pro IDE**. Bounty **recon terminals**. **Plugins** with live finance charts. One Express backend. Zero fluff.
 
 <div align="center">
   <img src="readme-assets/architecture-isometric.png" width="400" alt="DEUS Architecture Blueprint"/>
@@ -148,33 +148,99 @@ every chat → own folder under `backend/data/projects/`
 <td valign="top">
 
 - 🎲 **rotating ASCII logo** — tap the eye → enter chat mode  
-- 📝 **sticky notes** — drag, archive, branch conversations  
-- 🎙 **voice in / TTS out** — click any word to read from there  
-- 🌐 **web search** — markdown reports, not ASCII database dumps  
+- 🔄 **cinematic chat resize** — scroll to expand fullscreen · minimize to collapse · ASCII bg animates in sync  
+- 🕐 **history dock** — clock toggle opens a right-side panel for sticky notes & archives  
+- 📝 **sticky notes** — drag, pin, color, archive, branch conversations · docked or floating layout  
+- 🧩 **plugins dock** — right-side panel · toggle extensions (see [Plugins](#plugins))  
+- 🎙 **voice in / TTS out** — click any word to read from there · mute kills all audio  
+- 🌐 **web search** — AI proposes search blocks · you approve · markdown dossiers come back  
 - ▶️ **`Run` button** — approve once → script executes instantly  
 - 📊 **quota meter** — track usage per API key shape  
 - 🗃️ **archive box** — drag & drop to archive notes  
-- 💥 **self-destruct** — clear active session traces  
+- 💥 **incognito / self-destruct** — local history off · **SELF-DESTRUCT ACTIVE** banner (API providers still see prompts)  
 - 🧠 **multi-brain** — select any AI provider (Gemini, Claude, etc.)  
-- 🧩 **plugins menu** — toggle extensions like live Finance graphs  
+- 🎯 **capability icons** — model skills + active plugin badges in the chat toolbar  
 
 </td>
 <td valign="top">
 
-- 🧢 **PRO** → Monaco IDE synced from chat  
-- 🖥 **WebSocket terminal** + running tasks  
-- 📓 **Notebook** — Obsidian-style local notes  
-- 📄 **Docs** — person blueprints & dossiers  
-- 🎯 **Bounty** — kill-chain checklist · nmap · xterm panes  
+- 🧢 **PRO** → Monaco IDE synced from chat (requires [frontend build](#boot-sequence))  
+- 🖥 **WebSocket terminal** + shell picker (PowerShell, CMD, WSL, bash, Git Bash)  
+- ✍️ **pending write approval** — review agent file diffs before they hit disk  
+- 🎭 **agent roles** — Planner · Coder · Reviewer (from server config)  
+- 📋 **global task dock** — all running processes across chats in one floating panel  
+- 🤖 **Cursor SDK agents** — durable multi-turn agent sessions via `@cursor/sdk`  
+- 📈 **Finance charts in Pro** — same `trading` blocks as landing (`lightweight-charts`)  
+- 📓 **Notebook** — Obsidian-style local notes · wiki links  
+- 📄 **Docs** — person blueprints & dossiers · TSV/CSV import  
+- 🎯 **Bounty** — kill-chain checklist · nmap · xterm panes · OpenVPN upload  
 - 🔒 **VPN-aware** routing for recon shells  
-- 🕵️ **incognito mode** — chat without saving to history  
 - 📎 **file attachments** — attach files to context  
 - 📷 **camera vision** — enable camera for visual context  
-- 🧟 **self-healing** — auto-kills zombie servers & background tasks  
+- 🧟 **self-healing** — PID lock · auto-kills zombie servers & background tasks  
 
 </td>
 </tr>
 </table>
+
+<br/>
+
+<a name="landing-ux"></a>
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:1e1b4b,100:000000&height=48&section=header&text=%F0%9F%96%A5%20Landing%20UX&fontSize=22&fontColor=a5b4fc&animation=fadeIn"/>
+
+The landing page is not a static chat box — it is a **staged scene** that morphs between intro, compact chat, and fullscreen.
+
+| Mode | How you get there | What happens |
+|:---:|:---|:---|
+| 👁 **Intro** | First load | ASCII logo · draggable WebGL eye · tap eye or scroll to enter chat |
+| 💬 **Compact chat** | After intro | Eye + chat window centered on page · ASCII wallpaper inside the chat shell |
+| 🖥 **Fullscreen chat** | Scroll down (or wheel) when chat can't scroll further | Container + ASCII background expand together (~460ms) · preserved wallpaper (no re-randomize) |
+| ↩️ **Collapse** | Minimize button or scroll up at top | Reverse animation · backgrounds restored without refresh |
+
+**History panel** (🕐 clock icon, top-right):
+
+- Opens a **right-side dock** (same visual language as the plugins panel)
+- Sticky notes: drag reorder, pin, collapse, color themes, archive via drag-to-box
+- Toggle **docked ↔ floating** layout for notes
+- State persists in `localStorage` (`deus_history_open`, layout prefs)
+
+**Other UX details:**
+
+- Message **edit & branch** — rewrite a past user message to fork the thread
+- **Working memory** — soft-clear keeps session context for the model
+- **Random app idea** button when you have no inspiration
+- Sound effects + mute toggle (top bar)
+
+---
+
+<a name="plugins"></a>
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:064e3b,100:000000&height=48&section=header&text=%F0%9F%A7%A9%20Plugins&fontSize=22&fontColor=6ee7b7&animation=scaleIn"/>
+
+Open via the **grid icon** (top bar) → **right-side dock panel**, styled like History.
+
+| Plugin | Toggle | What it does |
+|:---:|:---:|:---|
+| 📈 **Finance Intelligence** | On/off | Live crypto & equity quotes · embedded **candlestick charts** in chat · optional TA overlays |
+
+**Finance Intelligence — behavior:**
+
+- When enabled, a chart icon appears in the chat capability toolbar
+- Simple asks → minimal fenced **`trading`** JSON block with `symbol` + `exchange` only
+- Analysis (Fibonacci, support/resistance, trendlines, Gann, etc.) → only when **you explicitly request it**
+- Charts support zoom, **LIVE** refresh, fullscreen, and a drawing toolbar
+- Pro IDE renders the same blocks via `lightweight-charts`
+
+Example minimal block:
+
+````markdown
+```trading
+{ "symbol": "BTCUSDT", "exchange": "BINANCE" }
+```
+````
+
+Plugin state → `localStorage` (`deus_plugins`). Info panel in the dock explains features, capabilities, and usage in English.
+
+---
 
 <br/>
 
@@ -193,16 +259,18 @@ every chat → own folder under `backend/data/projects/`
 
 | 🧭 Surface | 🔗 Route | 🎮 What you do there |
 |:---:|:---:|:---|
-| 🏠 **Landing** | `/` | chat · settings · inline code run · eye candy |
-| 🧢 **Pro IDE** | `/pro` | Monaco · file tree · serious engineering |
-| 🎯 **Bounty** | `/bounty/` | recon checklist · terminals · nmap |
+| 🏠 **Landing** | `/` | chat · settings · plugins · history dock · inline code run · eye candy |
+| 🧢 **Pro IDE** | `/pro` | Monaco · agent tools · terminal · pending writes · task dock |
+| 🎯 **Bounty** | `/bounty/` | recon checklist · terminals · nmap · VPN |
 | 📓 **Notebook** | `/notebook/` | books · markdown · local brain |
-| 📄 **Docs** | `/docs/` | dossiers · blueprints · profiles |
+| 📄 **Docs** | `/docs/` | dossiers · blueprints · TSV import |
+
+> **Note:** `docs/` at repo root is a static/deploy mirror of landing surfaces. Day-to-day dev uses `landing/docs/`.
 
 ---
 
 <a name="boot-sequence"></a>
-<img src="https://capsule-render.vercel.app/api?type=soft&color=0:14532d,100:000000&height=48&section=header&text=%F0%9F%9A%80%20Boot%20Sequence%20%283%20commands%29&fontSize=22&fontColor=4ade80&animation=fadeIn"/>
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:14532d,100:000000&height=48&section=header&text=%F0%9F%9A%80%20Boot%20Sequence&fontSize=22&fontColor=4ade80&animation=fadeIn"/>
 
 <div align="center">
   <img src="readme-assets/boot_sequence.png" width="400" alt="Boot Sequence Illustration"/>
@@ -231,6 +299,35 @@ cd backend && npm install
 npm start
 ```
 
+### 🧢 Pro IDE build (required for `/pro`)
+
+`frontend/dist/` is **not** committed. Build before opening Pro:
+
+```bash
+cd frontend
+npm install
+npm run build    # → frontend/dist/
+cd ../backend
+npm start
+# open http://localhost:3001/pro
+```
+
+### 🛠 Development (optional)
+
+| Target | Command | URL |
+|:---:|:---|:---|
+| Full stack (normal) | `cd backend && npm start` | `http://localhost:3001` |
+| Pro IDE hot reload | `cd frontend && npm run dev` | Vite dev server (proxy to backend APIs) |
+| Landing Vite scaffold | `cd landing && npm run dev` | `:3000` — legacy scaffold, **not** the main boot path |
+
+**Environment variables:**
+
+| Variable | Default | Purpose |
+|:---:|:---:|:---|
+| `PORT` | `3001` | Backend listen port |
+| Ollama | `11434` | Local models (`config.json` → `ollamaUrl`) |
+| `DEUS_BASE` | `http://localhost:3001` | Used by integration test scripts |
+
 ```bat
 :: windows speedrun
 run.bat
@@ -239,6 +336,8 @@ run.bat
 ```diff
 + open → http://localhost:3001
 + click the ASCII eye when you're ready to yap with the machine
++ toggle 🕐 history or 🧩 plugins from the top bar
++ scroll down in chat to expand fullscreen (minimize to return)
 ```
 
 ### 🎮 first-time quest log
@@ -248,8 +347,9 @@ run.bat
 | 1️⃣ | click ⚙️ **gear** | provider picker unlocked |
 | 2️⃣ | paste API key | 🟢 **CONNECTED** |
 | 3️⃣ | type a prompt | AI talks back |
-| 4️⃣ | click **PRO** 🧢 | Monaco IDE spawned |
-| 5️⃣ | send a `python` code block + hit **Run** | terminal go brrr |
+| 4️⃣ | toggle 🧩 **plugins** → Finance Intelligence | live charts unlocked |
+| 5️⃣ | click **PRO** 🧢 | Monaco IDE spawned *(after frontend build)* |
+| 6️⃣ | send a `python` code block + hit **Run** | terminal go brrr |
 
 ---
 
@@ -274,9 +374,56 @@ run.bat
 # keys live here (NOT in git):
 storage:
   browser: "Settings UI → localStorage"
-  server:  "backend/data/config.local.json  # gitignored"
+  server:  "backend/data/config.local.json  # gitignored override"
 template:
-  tracked: "backend/data/config.json       # empty slots only"
+  example: "backend/data/config.json        # empty slots · copy to config.local.json"
+```
+
+Each chat gets an isolated workspace: `backend/data/projects/{chatId}/` (gitignored). The `x-chat-id` header routes file ops and agent tools to the right sandbox.
+
+---
+
+<a name="api-surface"></a>
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:312e81,100:000000&height=48&section=header&text=%F0%9F%94%8C%20API%20Surface&fontSize=22&fontColor=c7d2fe&animation=fadeIn"/>
+
+Single Express app on **`PORT`** (default `3001`). Highlights:
+
+| Area | Endpoints | Notes |
+|:---:|:---|:---|
+| 💬 Chat | `POST /api/chat` | Multi-provider · tool use · streaming |
+| 📁 Files | `/api/files`, `/api/workspace` | Per-chat sandbox CRUD |
+| 💾 Chats | `/api/chats` | Persist / sync conversation history |
+| 🌐 Search | `POST /api/web-search` | Multi-engine · user-approved from UI |
+| ▶️ Tasks | `/api/tasks`, WS `/api/task-events` | Long-running commands · global dock |
+| ✍️ Staging | `/api/pending-writes` | Approve agent file writes before commit |
+| 🖥 Terminal | WebSocket PTY sessions | xterm in Pro IDE & Bounty |
+| 📡 FS events | WS `/api/fs-events` | Live file tree refresh (chokidar) |
+| 🤖 Cursor | `/api/cursor` | Cursor SDK agent bridge |
+| 🎯 Bounty | `/api/bounty` | Recon tooling helpers |
+| ⚙️ Config | `/api/config`, `/api/system` | Keys, roles, CPU/RAM/GPU stats |
+
+---
+
+<a name="testing"></a>
+<img src="https://capsule-render.vercel.app/api?type=soft&color=0:422006,100:000000&height=48&section=header&text=%F0%9F%A7%AA%20Testing&fontSize=22&fontColor=fde68a&animation=fadeIn"/>
+
+No unified CI yet — ad-hoc scripts with the backend running:
+
+```bash
+# Chat expand/collapse animation sync (Playwright)
+cd landing && node tests/test-chat-expand-sync.mjs
+
+# Agent integration smoke test
+cd backend && node tests/chat-agent-test.js
+
+# Pending write approval API
+cd backend && node tests/test_pending_write_approve.js
+
+# Docs TSV import (Puppeteer)
+cd landing && node tests/test-import-run.mjs
+
+# Frontend lint
+cd frontend && npm run lint
 ```
 
 ---
@@ -306,14 +453,20 @@ template:
 
 ```text
 DEUS-AI-infrastructure/
-├── 🧠 backend/           ← Express · WS terminal · tasks · chat API
+├── 🧠 backend/           ← Express 5 · WS terminal · chat API · web search · tasks
+│   ├── api/              ← routes (chat, files, cursor, bounty, …)
+│   ├── tests/            ← integration scripts
 │   └── 📂 data/          ← workspaces (gitignored) + config template
-├── 👁 landing/           ← main UI · ASCII · WebGL eye · web search
-│   ├── 🎯 bounty/        ← recon + xterm
-│   ├── 📓 notebook/      ← notes
-│   └── 📦 shared/        ← vendored xterm · marked · highlight.js
-├── 🧢 frontend/          ← React Pro IDE (Monaco)
-├── 📄 docs/              ← static mirrors
+├── 👁 landing/           ← main UI · ASCII · WebGL eye · plugins · voice · search
+│   ├── tests/            ← Playwright / Puppeteer checks
+│   ├── 🎯 bounty/        ← recon + xterm + VPN
+│   ├── 📓 notebook/      ← markdown notes
+│   ├── 📄 docs/          ← person dossiers (source)
+│   └── 📦 shared/        ← deus_web_search · deus_trading_engine · vendored libs
+├── 🧢 frontend/          ← React 19 Pro IDE (Monaco) → build to dist/
+├── 📄 docs/              ← static deploy mirror of landing surfaces
+├── 🖼 readme-assets/     ← README art + ASCII pattern SVGs
+├── 📜 scripts/           ← ASCII grid generation utilities
 └── ▶️ run.bat            ← windows one-click start
 ```
 
@@ -328,7 +481,7 @@ DEUS-AI-infrastructure/
 
 <div align="center">
 
-`express` · `express-ws` · `node-pty` · `@cursor/sdk` · `monaco` · `xterm.js` · `marked` · `chokidar` · `ollama` · provider SDKs
+`express 5` · `express-ws` · `node-pty` · `@cursor/sdk` · `monaco` · `xterm.js` · `lightweight-charts` · `marked` · `chokidar` · `ollama` · `@anthropic-ai/sdk` · `openai` · `@google/genai`
 
 <br/><br/>
 

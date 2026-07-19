@@ -58,6 +58,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         };
 
         const updateNoiseBackground = () => {
+            if (document.body.classList.contains('chat-collapse-flip')) return;
             if (noiseCanvas.width !== window.innerWidth || noiseCanvas.height !== window.innerHeight) {
                 noiseCanvas.width = window.innerWidth;
                 noiseCanvas.height = window.innerHeight;
@@ -507,6 +508,15 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const pluginsPanel = document.getElementById('pluginsPanel');
         const pluginsCloseBtn = document.getElementById('pluginsCloseBtn');
         const pluginFinanceToggle = document.getElementById('pluginFinanceToggle');
+        const pluginFinanceInfoBtn = document.getElementById('pluginFinanceInfoBtn');
+        const pluginFinanceInfoPanel = document.getElementById('pluginFinanceInfoPanel');
+        const SMALL_VIEW_EYE_TOP_RATIO = 0.19;
+        const SMALL_VIEW_LAYOUT = {
+            chatTop: '33%',
+            chatTopPrimed: '46%',
+            chatTopIncognito: '40%',
+            chatTopIncognitoPrimed: '52%',
+        };
 
         // Load plugin states
         let enabledPlugins = [];
@@ -527,6 +537,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 enabledPlugins = enabledPlugins.filter(p => p !== 'finance');
             }
             localStorage.setItem('deus_plugins', JSON.stringify(enabledPlugins));
+            if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
         });
 
         const toggleSettingsPanel = (forceState) => {
@@ -540,12 +551,26 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         
         const togglePluginsPanel = (forceState) => {
             const shouldOpen = forceState !== undefined ? forceState : !pluginsPanel.classList.contains('open');
-            if (shouldOpen) toggleSettingsPanel(false); // close settings if opening plugins
+            if (shouldOpen) {
+                toggleSettingsPanel(false);
+                if (typeof deusHistoryOpen !== 'undefined' && deusHistoryOpen) {
+                    deusHistoryOpen = false;
+                    deusStorage.setItem('deus_history_open', '0');
+                    if (typeof updateStickyNotesVisibility === 'function') updateStickyNotesVisibility();
+                }
+            }
             pluginsPanel.classList.toggle('open', shouldOpen);
             pluginsToggleBtn.classList.toggle('active', shouldOpen);
         };
         pluginsToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePluginsPanel(); });
         pluginsCloseBtn.addEventListener('click', () => togglePluginsPanel(false));
+        if (pluginFinanceInfoBtn && pluginFinanceInfoPanel) {
+            pluginFinanceInfoBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isOpen = pluginFinanceInfoPanel.classList.toggle('open');
+                pluginFinanceInfoBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            });
+        }
 
         document.addEventListener('click', (e) => {
             if (settingsPanel.classList.contains('open') && !settingsPanel.contains(e.target) && e.target !== settingsToggleBtn) {
@@ -603,6 +628,36 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         });
 
         const chatInput = document.getElementById('chatInput');
+        const CHAT_INPUT_MIN_H = 38;
+        const CHAT_INPUT_MAX_H = 160;
+        const CHAT_INPUT_EXPAND_H = 50;
+        const CHAT_INPUT_COLLAPSE_H = 42;
+        const adjustTextareaHeight = (el = chatInput) => {
+            if (!el) return;
+            const row = el.closest('.chat-input-row');
+            if (!row) return;
+
+            const wasExpanded = row.classList.contains('is-expanded');
+            const hasLineBreak = el.value.includes('\n');
+
+            row.classList.add('is-expanded');
+            el.style.height = 'auto';
+            const fullWidthHeight = el.scrollHeight;
+
+            let shouldExpand = hasLineBreak || fullWidthHeight > CHAT_INPUT_EXPAND_H;
+            if (wasExpanded) {
+                shouldExpand = hasLineBreak || fullWidthHeight > CHAT_INPUT_COLLAPSE_H;
+            }
+
+            row.classList.toggle('is-expanded', shouldExpand);
+
+            el.style.height = 'auto';
+            const nextHeight = Math.min(
+                CHAT_INPUT_MAX_H,
+                Math.max(CHAT_INPUT_MIN_H, el.scrollHeight)
+            );
+            el.style.height = `${nextHeight}px`;
+        };
         const micBtn = document.getElementById('micBtn');
         const webSearchBtn = document.getElementById('webSearchBtn');
         let webSearchEnabled = false;
@@ -658,8 +713,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             };
         })();
 
-        let aiProvider = deusStorage.getItem('deus_ai_provider') || "gemini";
-        let aiModel = deusStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
+        let aiProvider = deusStorage.getItem('deus_ai_provider') || 'local';
+        let aiModel = deusStorage.getItem('deus_ai_model') || '';
         
         // Live usage / allowed-models state (replaces the old mock counter).
         let showApiUsage = deusStorage.getItem('deus_show_api_usage') !== 'false'; // on by default
@@ -877,9 +932,71 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const iconCode = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>`;
         const iconText = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="15" y1="12" x2="3" y2="12"></line><line x1="17" y1="18" x2="3" y2="18"></line></svg>`;
         const iconVideo = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
+        const iconBrain = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M12 18v4"></path></svg>`;
+        const iconChart = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 16v-5"></path><path d="M12 16V8"></path><path d="M17 16v-9"></path></svg>`;
 
-        const buildCapabilityTagHtml = (label, icon) =>
-            `<span title="${label}" style="display: flex; align-items: center; gap: 4px; font-size: 9px; background: rgba(0, 255, 70, 0.05); border: 1px solid rgba(0, 255, 70, 0.2); padding: 2px 6px; border-radius: 8px; color: #00ff46; font-weight: 500; box-shadow: 0 0 8px rgba(0,255,70,0.05); white-space: nowrap;">${icon}<span class="toolbar-text">${label}</span></span>`;
+        const buildCapabilityTagHtml = (label, icon, isSite = false) => {
+            const cls = isSite ? 'ai-capability-icon site-cap' : 'ai-capability-icon';
+            const sizedIcon = icon.replace(/width="10"/g, 'width="13"').replace(/height="10"/g, 'height="13"');
+            return `<span class="${cls}" title="${label}" aria-label="${label}">${sizedIcon}</span>`;
+        };
+
+        const inferModelCapabilities = (model, provider) => {
+            if (!model) return [];
+            const lower = String(model).toLowerCase();
+            const prov = String(provider || '').toLowerCase();
+            const caps = [];
+            const seen = new Set();
+            const add = (id, label, icon) => {
+                if (seen.has(id)) return;
+                seen.add(id);
+                caps.push({ id, label, icon });
+            };
+
+            add('text', 'Text Generation', iconText);
+
+            if (/code|coder|codestral|starcoder|devstral|granite|phind|wizard|qwen.*(?:coder|code)|deepseek|gpt-|claude|gemini|grok|composer|command|llama|mixtral|mistral|gemma|phi-|vicuna|hermes|dolphin|solar|yi-|ministral|falcon|nemotron|granite/i.test(lower) || prov === 'local') {
+                add('code', 'Code Development', iconCode);
+            }
+
+            if (/gpt-4|gpt-3\.5|gpt-5|\bo[134][-\s]?|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-1\.5|gemini-2|gemini-exp|gemini-pro|gemini-flash|grok|composer|command-r|mistral-large|mixtral|deepseek-chat|llama-3|llama-4|qwen2|qwen3|tool|function/i.test(lower)) {
+                add('tools', 'Function Calling', iconWrench);
+            }
+
+            if (/vision|gpt-4o|gpt-4-turbo|gpt-4\.1|claude-3|claude-4|claude-opus|claude-sonnet|gemini-1\.5|gemini-2|gemini-pro|gemini-flash|llava|bakllava|pixtral|qwen.*vl|minicpm-v|moondream|4v|multimodal|llama-3\.2|llama-4/i.test(lower)) {
+                add('vision', 'Vision', iconImage);
+            }
+
+            if (/reason|deepseek-r1|deepseek-reasoner|\bo1\b|\bo3\b|\bo4\b|qwq|think|r1-/i.test(lower)) {
+                add('reasoning', 'Advanced Reasoning', iconBrain);
+            }
+
+            if (/sora|runway|veo|video-gen|luma|kling/i.test(lower)) {
+                add('video', 'Video Generation', iconVideo);
+            }
+
+            return caps;
+        };
+
+        const getSiteCapabilities = () => {
+            const caps = [];
+            if (webSearchEnabled) caps.push({ id: 'site-web-search', label: 'DEUS Web Search', icon: iconGlobe });
+            if (enabledPlugins.includes('finance')) caps.push({ id: 'site-finance', label: 'Finance Intelligence', icon: iconChart });
+            return caps;
+        };
+
+        const renderCapabilityTags = () => {
+            const tagsContainer = document.getElementById('aiCapabilitiesTags');
+            if (!tagsContainer) return;
+            const modelCaps = aiModel ? inferModelCapabilities(aiModel, aiProvider) : [];
+            const siteCaps = getSiteCapabilities();
+            tagsContainer.innerHTML = [
+                ...modelCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, false)),
+                ...siteCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, true)),
+            ].join('');
+            tagsContainer.classList.toggle('has-site-caps', siteCaps.length > 0);
+            tagsContainer.classList.toggle('has-model-caps', modelCaps.length > 0);
+        };
 
         const createResponseModelTag = (model, provider) => {
             const el = document.createElement('span');
@@ -893,45 +1010,28 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             return el;
         };
 
-        const getModelCapabilitiesHtml = (m) => {
-            if (!m) return '';
-            const caps = [];
-            const seen = new Set();
-            const addCap = (label, icon) => {
-                if (seen.has(label)) return;
-                seen.add(label);
-                caps.push({ label, icon });
-            };
-            const lower = m.toLowerCase();
-
-            addCap('Web Search', iconGlobe);
-            addCap('Code Development', iconCode);
-            addCap('Text Generation', iconText);
-            if (lower.includes('gpt-4') || lower.includes('claude-3') || lower.includes('gemini-1.5') || lower.includes('tool') || lower.includes('gemini-2')) addCap('Function Calling', iconWrench);
-            if (lower.includes('gpt-4o') || lower.includes('gemini-1.5') || lower.includes('claude-3-5') || lower.includes('vision') || lower.includes('dall-e') || lower.includes('gemini-2')) addCap('Vision', iconImage);
-            if (lower.includes('sora') || lower.includes('runway') || lower.includes('video')) addCap('Video Gen', iconVideo);
-            if (lower.includes('coder') || lower.includes('deepseek') || lower.includes('claude-3-5') || lower.includes('gpt-4') || lower.includes('gemini-2')) addCap('Adv. Coding', iconCode);
-
-            return caps.map(cap => buildCapabilityTagHtml(cap.label, cap.icon)).join('');
+        const getModelCapabilitiesHtml = (m, provider) => {
+            const modelCaps = m ? inferModelCapabilities(m, provider || aiProvider) : [];
+            return modelCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, false)).join('');
         };
 
         const updateToggleText = () => {
             const prefix = aiProvider === 'local' ? '🤖' : '☁️';
+            const displayModel = aiModel || (aiProvider === 'local' ? 'Local models…' : 'Select model');
             const toggleTextEl = document.getElementById('aiDropdownToggleText');
-            if (toggleTextEl) toggleTextEl.innerText = `${prefix} ${aiModel}`;
+            if (toggleTextEl) toggleTextEl.innerText = `${prefix} ${displayModel}`;
             
             const settingsModelTextEl = document.getElementById('settingsAiModelText');
-            if (settingsModelTextEl) settingsModelTextEl.innerText = aiModel;
+            if (settingsModelTextEl) settingsModelTextEl.innerText = displayModel;
 
-            const tagsContainer = document.getElementById('aiCapabilitiesTags');
-            if (tagsContainer) tagsContainer.innerHTML = getModelCapabilitiesHtml(aiModel);
+            renderCapabilityTags();
         };
         updateToggleText();
 
         window.addEventListener('storage', (e) => {
             if (e.key === 'deus_ai_provider' || e.key === 'deus_ai_model' || (e.key && e.key.startsWith('deus_api_key_'))) {
-                aiProvider = deusStorage.getItem('deus_ai_provider') || "gemini";
-                aiModel = deusStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
+                aiProvider = deusStorage.getItem('deus_ai_provider') || 'local';
+                aiModel = deusStorage.getItem('deus_ai_model') || '';
                 apiKeys.gemini = deusStorage.getItem('deus_api_key_gemini') || "";
                 apiKeys.openai = deusStorage.getItem('deus_api_key_openai') || "";
                 apiKeys.anthropic = deusStorage.getItem('deus_api_key_anthropic') || "";
@@ -940,6 +1040,12 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 userApiKey = apiKeys[aiProvider] || "";
                 updateToggleText();
                 if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
+            } else if (e.key === 'deus_plugins') {
+                try {
+                    enabledPlugins = JSON.parse(deusStorage.getItem('deus_plugins') || '[]');
+                    if (pluginFinanceToggle) pluginFinanceToggle.checked = enabledPlugins.includes('finance');
+                } catch (_) { /* ignore */ }
+                if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
             } else if (e.key === 'deus_sticky_notes') {
                 if (typeof loadStickyNotesFromStorage === 'function') loadStickyNotesFromStorage();
                 if (typeof renderStickyNotes === 'function') renderStickyNotes();
@@ -956,6 +1062,36 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         });
 
         let localModels = [];
+
+        const persistAiSelection = () => {
+            deusStorage.setItem('deus_ai_provider', aiProvider);
+            if (aiModel) deusStorage.setItem('deus_ai_model', aiModel);
+            fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider === 'local' ? 'ollama' : aiProvider })
+            }).catch(() => {});
+        };
+
+        const restoreLocalModelSelection = (found) => {
+            if (!found.length) return;
+            const savedModelId = deusStorage.getItem('deus_ai_model');
+            const savedIndexRaw = deusStorage.getItem('deus_local_model_index');
+            let index = savedModelId ? found.findIndex((m) => m.id === savedModelId) : -1;
+            if (index < 0 && savedIndexRaw !== null && savedIndexRaw !== '') {
+                const savedIndex = parseInt(savedIndexRaw, 10);
+                if (found[savedIndex]) index = savedIndex;
+            }
+            if (index < 0) index = 0;
+
+            aiProvider = 'local';
+            aiModel = found[index].id;
+            if (localModelSelect) localModelSelect.value = String(index);
+            deusStorage.setItem('deus_ai_provider', 'local');
+            deusStorage.setItem('deus_ai_model', aiModel);
+            deusStorage.setItem('deus_local_model_index', String(index));
+            updateToggleText();
+        };
 
         const getResolvedLocalModel = () => {
             if (!localModels.length && aiModel) {
@@ -1039,7 +1175,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 connectionIndicator.classList.remove('connected');
                 connectionIndicator.classList.add('disconnected');
                 if (statusTextEl) {
-                    statusTextEl.textContent = "OFFLINE - NO API KEY";
+                    statusTextEl.textContent = aiProvider === 'local' ? 'OFFLINE - NO LOCAL MODEL' : 'OFFLINE - NO API KEY';
                     statusTextEl.classList.remove('connected-text');
                 }
                 userSelectedMode = 'disconnected'; userSelectedBtn = document.getElementById('disconnectedBtn'); 
@@ -1430,7 +1566,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 localModels.forEach((model, index) => {
                     const localItem = document.createElement('div');
                     localItem.className = 'tree-local-leaf-item';
-                    const isSelected = (aiProvider === 'local' && localModelSelect.value === String(index));
+                    const isSelected = (aiProvider === 'local' && aiModel === model.id);
                     if (isSelected) {
                         localItem.classList.add('selected');
                         localItem.innerHTML = `
@@ -1446,13 +1582,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         aiProvider = 'local';
                         aiModel = model.id;
                         localModelSelect.value = String(index);
-                        
-                        deusStorage.setItem('deus_ai_provider', aiProvider);
-                        deusStorage.setItem('deus_ai_model', aiModel);
                         deusStorage.setItem('deus_local_model_index', String(index));
-                        
+                        persistAiSelection();
                         treeExpandedStates.local = true;
-                        
                         updateToggleText();
                         renderTreeMenu();
                         updateConnectionStatus();
@@ -1468,15 +1600,6 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             aiTreeMenu.appendChild(localCategoryNode);
         };
         renderTreeMenu();
-
-        // On load, if a key exists, auto-detect provider + load allowed models + usage meter.
-        if (apiKeys[aiProvider] && DYNAMIC_MODEL_PROVIDERS.includes(aiProvider)) {
-            inspectApiKey(apiKeys[aiProvider], { autoSwitch: true });
-        } else {
-            // Also scan other stored keys in case the saved provider is stale.
-            const storedCursor = apiKeys.cursor;
-            if (storedCursor) inspectApiKey(storedCursor, { autoSwitch: true });
-        }
 
         applyProviderBtn.addEventListener('click', () => {
             userApiKey = document.getElementById('apiKeyInput').value.trim();
@@ -1522,18 +1645,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const modelIndex = localModelSelect.value;
             if (modelIndex !== "" && localModels[modelIndex]) {
                 aiModel = localModels[modelIndex].id;
-                
-                deusStorage.setItem('deus_ai_provider', aiProvider);
-                deusStorage.setItem('deus_ai_model', aiModel);
                 deusStorage.setItem('deus_local_model_index', modelIndex);
-                
-                // Sync with backend API for Pro IDE
-                fetch(window.location.origin + '/api/config', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider })
-                }).catch(e => console.error(e));
-
+                persistAiSelection();
                 updateToggleText();
                 aiSourceStatus.innerText = 'Saved!';
                 setTimeout(() => aiSourceStatus.innerText = '', 2000);
@@ -1567,28 +1680,43 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             aiSourceStatus.innerText = "Scanning for local models…";
             localModelSelect.innerHTML = '<option value="">Scanning…</option>';
             const found = [];
-            for (const endpoint of LOCAL_ENDPOINTS) {
-                try {
-                    if (endpoint.type === 'ollama') {
-                        const res = await fetchWithTimeout(`${endpoint.baseUrl}/api/tags`);
-                        if (res.ok) {
-                            const data = await res.json();
-                            (data.models || []).forEach(m => { found.push({ id: m.name, label: `${m.name} (Ollama)`, type: 'ollama', baseUrl: endpoint.baseUrl }); });
+
+            try {
+                const backendRes = await fetch('/api/ollama/models');
+                if (backendRes.ok) {
+                    const data = await backendRes.json();
+                    (Array.isArray(data) ? data : []).forEach((m) => {
+                        const id = m.name || m.model || m.id;
+                        if (id) found.push({ id, label: `${id} (Ollama)`, type: 'ollama', baseUrl: 'http://localhost:11434' });
+                    });
+                }
+            } catch (_) { /* fall through to direct endpoints */ }
+
+            if (found.length === 0) {
+                for (const endpoint of LOCAL_ENDPOINTS) {
+                    try {
+                        if (endpoint.type === 'ollama') {
+                            const res = await fetchWithTimeout(`${endpoint.baseUrl}/api/tags`);
+                            if (res.ok) {
+                                const data = await res.json();
+                                (data.models || []).forEach(m => { found.push({ id: m.name, label: `${m.name} (Ollama)`, type: 'ollama', baseUrl: endpoint.baseUrl }); });
+                            }
+                        } else {
+                            const res = await fetchWithTimeout(`${endpoint.baseUrl}/v1/models`);
+                            if (res.ok) {
+                                const data = await res.json();
+                                (data.data || []).forEach(m => { found.push({ id: m.id, label: `${m.id} (${endpoint.baseUrl.split(':').pop()})`, type: 'openai', baseUrl: endpoint.baseUrl }); });
+                            }
                         }
-                    } else {
-                        const res = await fetchWithTimeout(`${endpoint.baseUrl}/v1/models`);
-                        if (res.ok) {
-                            const data = await res.json();
-                            (data.data || []).forEach(m => { found.push({ id: m.id, label: `${m.id} (${endpoint.baseUrl.split(':').pop()})`, type: 'openai', baseUrl: endpoint.baseUrl }); });
-                        }
-                    }
-                } catch (err) {}
+                    } catch (err) {}
+                }
             }
+
             localModels = found;
             localModelSelect.innerHTML = '';
             if (found.length === 0) {
                 localModelSelect.innerHTML = '<option value="">No local models found</option>';
-                aiSourceStatus.innerText = "No local models detected. Make sure your local server (e.g. Ollama) is running, and CORS is enabled for this page.";
+                aiSourceStatus.innerText = "No local models detected. Make sure Ollama is running (ollama serve).";
             } else {
                 found.forEach((m, i) => {
                     const opt = document.createElement('option');
@@ -1596,18 +1724,22 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     opt.textContent = m.label;
                     localModelSelect.appendChild(opt);
                 });
-                
-                const savedIndex = deusStorage.getItem('deus_local_model_index');
-                if (savedIndex !== null && found[parseInt(savedIndex)]) {
-                    localModelSelect.value = savedIndex;
-                } else if (aiModel) {
-                    const byModel = found.findIndex(m => m.id === aiModel);
-                    if (byModel >= 0) {
-                        localModelSelect.value = String(byModel);
-                        deusStorage.setItem('deus_local_model_index', String(byModel));
+
+                if (aiProvider === 'local' || !deusStorage.getItem('deus_ai_provider')) {
+                    restoreLocalModelSelection(found);
+                } else {
+                    const savedIndex = deusStorage.getItem('deus_local_model_index');
+                    if (savedIndex !== null && found[parseInt(savedIndex, 10)]) {
+                        localModelSelect.value = savedIndex;
+                    } else if (aiModel) {
+                        const byModel = found.findIndex(m => m.id === aiModel);
+                        if (byModel >= 0) {
+                            localModelSelect.value = String(byModel);
+                            deusStorage.setItem('deus_local_model_index', String(byModel));
+                        }
                     }
                 }
-                
+
                 aiSourceStatus.innerText = `Found ${found.length} local model${found.length > 1 ? 's' : ''}.`;
             }
             renderTreeMenu();
@@ -1615,6 +1747,12 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             updateConnectionStatus();
         };
         rescanLocalBtn.addEventListener('click', scanLocalModels);
+
+        // Auto-scan local models on load; only validate cloud keys when user chose a cloud provider.
+        scanLocalModels();
+        if (aiProvider !== 'local' && apiKeys[aiProvider] && DYNAMIC_MODEL_PROVIDERS.includes(aiProvider)) {
+            inspectApiKey(apiKeys[aiProvider], { autoSwitch: false });
+        }
 
         const setMode = (mode, btn) => {
             if (isIncognito && isAiConnected) {
@@ -1837,6 +1975,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     webSearchBtn.style.boxShadow = '';
                     webSearchBtn.title = "Toggle Web Search";
                 }
+                if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
             });
         }
         let activeChatController = null;
@@ -1974,6 +2113,38 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             }
         };
 
+        function startTemporaryIncognitoChat({ silent = true } = {}) {
+            if (isLoadingChat && activeChatController) {
+                try { activeChatController.abort(); } catch (_) { /* ignore */ }
+            }
+            isLoadingChat = false;
+            if (chatThinkingInterval) {
+                clearInterval(chatThinkingInterval);
+                chatThinkingInterval = null;
+            }
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            currentCursorAgentId = null;
+            activeNoteID = null;
+            attachedFiles = [];
+            if (typeof wordSpans !== 'undefined') wordSpans = [];
+            if (typeof currentSpeakingSpan !== 'undefined') currentSpeakingSpan = null;
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) {
+                isSpeechCanceled = true;
+                window.speechSynthesis.cancel();
+            }
+            deusStorage.removeItem('deus_active_chat');
+            if (typeof renderRecentConversations === 'function') renderRecentConversations();
+            if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+            if (!silent) showAlert('INCOGNITO · TEMP CHAT');
+        }
+
         const handleSendChat = () => {
             if (isLoadingChat && activeChatController) {
                 activeChatController.abort();
@@ -1993,7 +2164,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             // Typing "clear" / "נקה" resets the visible chat without wiping working memory.
             if (/^(clear|נקה|נקה הכל|clear chat)$/i.test(text) && attachedFiles.length === 0) {
                 chatInput.value = '';
-                chatInput.style.height = '';
+                adjustTextareaHeight(chatInput);
                 softClearChat();
                 return;
             }
@@ -2021,7 +2192,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 attachedFiles = [];
                 updateAttachmentPreview();
                 chatInput.value = "";
-                chatInput.style.height = "";
+                adjustTextareaHeight(chatInput);
             }
         };
 
@@ -2179,24 +2350,14 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             }, false);
         }
 
-        chatInput.addEventListener('input', () => {
-            chatInput.style.height = 'auto';
-            chatInput.style.height = `${Math.min(220, chatInput.scrollHeight)}px`;
-        });
-        chatInput.addEventListener('focus', () => {
-            // Chat can be used in windowed mode without automatically scrolling down
-        });
+        chatInput.addEventListener('input', () => adjustTextareaHeight(chatInput));
         chatInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 if (!e.shiftKey) {
                     e.preventDefault();
                     handleSendChat();
                 } else {
-                    // It's Shift+Enter! Force recalculation of height after character entry
-                    setTimeout(() => {
-                        chatInput.style.height = 'auto';
-                        chatInput.style.height = `${Math.min(220, chatInput.scrollHeight)}px`;
-                    }, 0);
+                    setTimeout(() => adjustTextareaHeight(chatInput), 0);
                 }
             }
         });
@@ -2260,8 +2421,54 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             activeChatResponse.addEventListener('click', handleWordClick);
         }
         const minimizeChatBtn = document.getElementById('minimizeChatBtn');
+        const chatScrollTopWrap = document.getElementById('chatScrollTopWrap');
+        const chatScrollTopBtn = document.getElementById('chatScrollTopBtn');
+
+        const getChatScrollAreas = () => [
+            chatHistoryContainer,
+            document.getElementById('chatResponse'),
+        ].filter(Boolean);
+
+        const scrollChatToTop = (behavior = 'smooth') => {
+            getChatScrollAreas().forEach((el) => {
+                try { el.scrollTo({ top: 0, behavior }); }
+                catch (_) { el.scrollTop = 0; }
+            });
+        };
+
+        const updateChatScrollTopVisibility = () => {
+            if (!chatScrollTopWrap) return;
+            const expanded = document.body.classList.contains('chat-scrolled-down');
+            if (!expanded) {
+                chatScrollTopWrap.classList.remove('visible');
+                chatScrollTopWrap.setAttribute('aria-hidden', 'true');
+                return;
+            }
+            const history = chatHistoryContainer;
+            const needsScroll = history && history.scrollHeight > history.clientHeight + 12;
+            chatScrollTopWrap.classList.toggle('visible', !!needsScroll);
+            chatScrollTopWrap.setAttribute('aria-hidden', needsScroll ? 'false' : 'true');
+        };
+
+        if (chatScrollTopBtn) {
+            chatScrollTopBtn.addEventListener('click', () => scrollChatToTop('smooth'));
+        }
+        if (chatHistoryContainer) {
+            chatHistoryContainer.addEventListener('scroll', updateChatScrollTopVisibility, { passive: true });
+            const chatHistoryObserver = new MutationObserver(() => {
+                updateChatScrollTopVisibility();
+            });
+            chatHistoryObserver.observe(chatHistoryContainer, { childList: true, subtree: true });
+        }
+        window.addEventListener('resize', updateChatScrollTopVisibility, { passive: true });
+
         if (minimizeChatBtn) {
             minimizeChatBtn.addEventListener('click', () => {
+                if (document.body.classList.contains('chat-scrolled-down')) {
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
+                    return;
+                }
+                resetChatScrollPrime();
                 document.body.classList.remove('chat-scrolled-down');
                 toggleIntroMode(true);
             });
@@ -2269,16 +2476,16 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         incognitoBtn.addEventListener('click', (e) => {
             e.preventDefault();
+            const enteringIncognito = !isIncognito;
             isIncognito = !isIncognito;
             incognitoBtn.classList.toggle('active', isIncognito);
             document.body.classList.toggle('incognito-mode-active', isIncognito);
             updateIncognitoApiWarning();
             
-            if (isIncognito) {
-                } else {
-                if (currentChatMessages.length === 0) {
-                    renderRecentConversations();
-                }
+            if (enteringIncognito) {
+                startTemporaryIncognitoChat({ silent: true });
+            } else if (currentChatMessages.length === 0) {
+                renderRecentConversations();
             }
 
             setMode(userSelectedMode, userSelectedBtn);
@@ -2635,6 +2842,55 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
         };
 
         let wordSpans = [];
+
+        function buildFibRows(config) {
+            return window.DeusTradingEngine ? window.DeusTradingEngine.buildFibRows(config) : [];
+        }
+
+        function buildDeusTradingChartHtml(config) {
+            if (window.DeusTradingEngine) return window.DeusTradingEngine.buildTradingChartHtml(config);
+            return '<!DOCTYPE html><html><body><div style="color:#ef5350;font-family:monospace;padding:20px;">[DEUS Engine] Trading engine not loaded</div></body></html>';
+        }
+
+        function createDeusChartEmbed(title) {
+            setupDeusChartLiveListener();
+            const wrap = document.createElement('div');
+            wrap.className = 'deus-chart-embed deus-trading-chart';
+            const iframe = document.createElement('iframe');
+            iframe.className = 'deus-chart-frame';
+            iframe.title = title || 'DEUS Trading Engine';
+            iframe.setAttribute('allowfullscreen', 'true');
+            wrap.appendChild(iframe);
+            return { wrap, iframe };
+        }
+
+        function markChartMessageContext(chartEl) {
+            if (!chartEl) return;
+            const msg = chartEl.closest('.chat-message.ai');
+            if (msg) msg.classList.add('has-deus-chart');
+            const wrapper = chartEl.closest('.ai-message-wrapper');
+            if (wrapper) wrapper.classList.add('has-deus-chart');
+            const textCol = msg && msg.parentElement;
+            if (textCol && !textCol.classList.contains('ai-avatar-container')) {
+                textCol.classList.add('has-deus-chart');
+            }
+        }
+
+        function setupDeusChartLiveListener() {
+            if (window.__deusChartLiveBound) return;
+            window.__deusChartLiveBound = true;
+            window.addEventListener('message', (ev) => {
+                if (!ev.data || ev.data.type !== 'deus-chart-live') return;
+                document.querySelectorAll('iframe.deus-chart-frame').forEach((iframe) => {
+                    try {
+                        if (iframe.contentWindow !== ev.source) return;
+                        const bubble = iframe.closest('.chat-message.ai, .msg-content-bubble');
+                        if (bubble) bubble.classList.toggle('deus-chart-live', !!ev.data.live);
+                    } catch (_) { /* ignore */ }
+                });
+            });
+        }
+
         const renderAnswerWithWordSpans = (text) => {
             chatResponse.innerHTML = ""; wordSpans = []; currentSpeakingSpan = null;
             let ttsOffset = 0;
@@ -2690,6 +2946,22 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                     if (l === 'html') collectedHtml += codeText + '\n';
                     if (l === 'css') collectedCss += codeText + '\n';
                     if (l === 'js' || l === 'javascript') collectedJs += codeText + '\n';
+
+                    if (l === 'trading') {
+                        const { wrap: chartWrap, iframe } = createDeusChartEmbed('DEUS Trading Engine');
+                        try {
+                            const config = JSON.parse(codeText);
+                            iframe.srcdoc = buildDeusTradingChartHtml(config);
+                        } catch (e) {
+                            iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:#f23645;font-family:monospace;padding:20px;">[DEUS Engine] Invalid trading JSON: ${e.message}</div></body></html>`;
+                        }
+                        chatResponse.appendChild(chartWrap);
+                        markChartMessageContext(chartWrap);
+                        const ttsSubstitute = ' Chart analysis provided. ';
+                        ttsTextBuilder += ttsSubstitute;
+                        ttsOffset += ttsSubstitute.length;
+                        return;
+                    }
                     
                     const scriptLang = detectScriptLanguage(lang, codeText);
                     const isScript = isRunnableCodeBlock(lang, codeText);
@@ -3252,131 +3524,15 @@ exec(code)
                                 } else if (l === 'html') {
                                     iframe.srcdoc = `<!DOCTYPE html><html><body><pre style="white-space: pre-wrap; font-family: system-ui; padding: 20px;">${codeText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`;
                                 } else if (l === 'trading') {
-                                    // Parse the trading JSON and generate DEUS Trading Engine chart (TradingView style)
                                     try {
                                         const config = JSON.parse(codeText);
-                                        const symbol = config.symbol || 'BTCUSDT';
-                                        const exchange = config.exchange || 'BINANCE';
-                                        const safeConfigStr = JSON.stringify(config).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"');
-                                        
-                                        const chartHtml = `
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,minimum-scale=1.0">
-    <script src="https://cdn.jsdelivr.net/npm/klinecharts/dist/klinecharts.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.umd.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@klinecharts/pro@0.1.1/dist/klinecharts-pro.min.css">
-    <style>
-        body { margin: 0; padding: 0; background: #131722; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; height: 100vh; }
-        #chart-container { width: 100%; height: 100%; }
-        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #2962ff; font-weight: 500; font-size: 14px; z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-        .spinner { width: 24px; height: 24px; border: 2px solid rgba(41, 98, 255, 0.3); border-top-color: #2962ff; border-radius: 50%; animation: spin 1s linear infinite; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-    </style>
-</head>
-<body>
-    <div id="loading" class="loading"><div class="spinner"></div><span>Loading chart data...</span></div>
-    <div id="chart-container"></div>
-    <script>
-        class BinanceDatafeed {
-            searchSymbols(search) {
-                return Promise.resolve([]);
-            }
-            async getHistoryKLineData(symbol, period, from, to) {
-                let interval = '1d';
-                if (period.timespan === 'minute') {
-                    interval = period.multiplier + 'm';
-                } else if (period.timespan === 'hour') {
-                    interval = period.multiplier + 'h';
-                } else if (period.timespan === 'day') {
-                    interval = period.multiplier + 'd';
-                } else if (period.timespan === 'week') {
-                    interval = period.multiplier + 'w';
-                } else if (period.timespan === 'month') {
-                    interval = period.multiplier + 'M';
-                }
-                
-                const url = \`https://api.binance.com/api/v3/klines?symbol=\${symbol.ticker.replace(/[^A-Z0-9]/g, '')}&interval=\${interval}&limit=500\`;
-                try {
-                    const res = await fetch(url);
-                    if (!res.ok) return [];
-                    const rawData = await res.json();
-                    return rawData.map(d => ({
-                        timestamp: d[0],
-                        open: parseFloat(d[1]),
-                        high: parseFloat(d[2]),
-                        low: parseFloat(d[3]),
-                        close: parseFloat(d[4]),
-                        volume: parseFloat(d[5]),
-                        turnover: parseFloat(d[7])
-                    }));
-                } catch(e) {
-                    return [];
-                }
-            }
-            subscribe(symbol, period, callback) {}
-            unsubscribe(symbol, period) {}
-        }
-
-        async function loadChart() {
-            try {
-                const config = JSON.parse('${safeConfigStr}');
-                const symbol = config.symbol || 'BTCUSDT';
-                const exchange = config.exchange || 'BINANCE';
-                
-                document.getElementById('loading').style.display = 'none';
-
-                const chart = new klinechartspro.KLineChartPro({
-                    container: document.getElementById('chart-container'),
-                    theme: 'dark',
-                    locale: 'en-US',
-                    symbol: { ticker: symbol, name: symbol, exchange: exchange, shortName: symbol },
-                    period: { multiplier: 1, timespan: 'day', text: 'D' },
-                    datafeed: new BinanceDatafeed()
-                });
-
-                window.tvWidget = chart;
-
-                const lines = config.lines || [];
-                const overlays = config.overlays || [];
-                const allOverlays = [...lines, ...overlays];
-                
-                if (allOverlays.length > 0) {
-                    allOverlays.forEach(overlay => {
-                        if (overlay.price !== undefined) {
-                            chart.createOverlay({
-                                name: 'horizontalStraightLine',
-                                extendData: overlay.title,
-                                points: [{ value: parseFloat(overlay.price) }],
-                                styles: {
-                                    line: {
-                                        color: overlay.color || '#2962ff'
-                                    }
-                                }
-                            });
-                        } else if (overlay.name) {
-                            chart.createOverlay(overlay);
-                        }
-                    });
-                }
-            } catch(e) {
-                const loader = document.getElementById('loading');
-                loader.style.display = 'flex';
-                loader.innerHTML = '<div style="color:#f23645; text-align:center;"><b>Engine Error:</b><br/>' + e.message + '</div>';
-            }
-        }
-        loadChart();
-    </script>
-</body>
-</html>`;
-                                        iframe.srcdoc = chartHtml;
-                                        iframe.style.height = '500px';
-                                        iframe.style.borderRadius = '8px';
-                                        iframe.style.border = '1px solid rgba(255,255,255,0.05)';
-                                        iframe.style.boxShadow = '0 10px 30px rgba(0,0,0,0.5)';
-                                        iframe.style.margin = '16px 0';
+                                        iframe.srcdoc = buildDeusTradingChartHtml(config);
+                                        iframe.className = 'deus-chart-frame';
+                                        previewContainer.classList.add('deus-chart-embed', 'deus-trading-chart');
+                                        previewContainer.style.padding = '0';
+                                        previewContainer.style.borderTop = 'none';
+                                        previewContainer.style.background = '#131722';
+                                        markChartMessageContext(previewContainer);
                                     } catch(e) {
                                         iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:#ef5350; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
                                     }
@@ -3403,7 +3559,7 @@ exec(code)
                     const codeCode = document.createElement('code');
                     codeCode.className = 'language-' + (lang || 'plaintext');
                     codeCode.textContent = codeText;
-                    if (window.hljs) {
+                    if (window.hljs && l !== 'trading') {
                         hljs.highlightElement(codeCode);
                     }
                     codePre.appendChild(codeCode);
@@ -3443,14 +3599,10 @@ exec(code)
                         const src = img.getAttribute('src');
                         
                         if (src && src.includes('tradingview.com/widgetembed')) {
-                            const iframe = document.createElement('iframe');
+                            const { wrap, iframe } = createDeusChartEmbed('TradingView Chart');
                             iframe.src = src;
-                            iframe.style.width = '100%';
-                            iframe.style.height = '500px';
-                            iframe.style.border = 'none';
-                            iframe.style.borderRadius = '8px';
-                            iframe.style.margin = '10px 0';
-                            img.parentNode.replaceChild(iframe, img);
+                            img.parentNode.replaceChild(wrap, img);
+                            markChartMessageContext(wrap);
                             continue;
                         }
                         
@@ -3781,7 +3933,7 @@ exec(code)
             currentQuestion = question;
             currentFullText = "";
 
-            chatInput.value = ""; chatInput.style.height = "";
+            chatInput.value = ""; adjustTextareaHeight(chatInput);
             setMode("thinking", thinkingBtn);
             
             isLoadingChat = true;
@@ -3850,25 +4002,30 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
                 AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-You are an expert technical analyst and professional trader. When the user asks for chart analysis, you must proactively apply advanced trading techniques (Support/Resistance, Fibonacci Retracements, Breakouts, Trendlines) and explain your reasoning.
-1. If the user asks about crypto or stocks (current price, graphs, or technical analysis like support/resistance lines or Fibonacci), you MUST output a code block with language \`trading\` containing a JSON payload to render the DEUS Advanced Chart.
-2. If the user asks for Fibonacci retracements, or if it fits the analysis, automatically generate multiple lines in the \`lines\` array representing the standard Fibonacci levels (0%, 23.6%, 38.2%, 50%, 61.8%, 78.6%, 100%) calculated between the relevant high and low prices. Label them in the \`title\` field (e.g. "Fib 0.618" or "Fib 0.618 (Support)").
-3. If the user asks you to analyze based on "current price" or "how you think is right", make an educated estimate of the current major support/resistance levels or swing highs/lows for the given asset, and plot them.
-Example for Bitcoin with lines and markers:
+You are an expert trading assistant. Do ONLY what the user asks — never add unsolicited technical analysis.
+1. For price quotes or simple "show me the chart" requests, output a minimal \`\`\`trading\`\`\` JSON block with ONLY \`symbol\` and \`exchange\`. Do NOT include \`swing_high\`, \`swing_low\`, \`lines\`, \`drawings\`, or Fibonacci unless the user explicitly asks for analysis, support/resistance, fibonacci, trendlines, or similar.
+2. When the user explicitly asks for chart analysis, add only the tools they requested in \`drawings\` and/or \`lines\`. Include \`swing_high\` / \`swing_low\` only when Fibonacci or swing-based tools are needed.
+3. PROFESSIONAL DRAWING TOOLS (use in \`drawings\` array with \`tool\`, \`points\` or \`use_swing:true\`):
+   Fibonacci: \`fibonacciSegment\`, \`fibonacciExtension\`, \`fibonacciCircle\`, \`fibonacciSpiral\`, \`fibonacciSpeedResistanceFan\`
+   Lines: \`horizontalStraightLine\`, \`horizontalRayLine\`, \`verticalStraightLine\`, \`segment\`, \`rayLine\`, \`straightLine\`, \`parallelStraightLine\`, \`priceLine\`, \`arrow\`
+   Advanced: \`gannBox\`, \`circle\`, \`rect\`
+   Colors: support #089981, resistance #f23645, neutral #2962ff
+4. Examples:
+Price only:
 \`\`\`trading
-{ "symbol": "BTCUSDT", "exchange": "BINANCE", "lines": [ { "price": 65000, "color": "#f23645", "title": "Resistance" }, { "price": 60000, "color": "#089981", "title": "Support" } ], "markers": [ { "time": 1700000000, "position": "belowBar", "color": "#089981", "shape": "arrowUp", "text": "Buy" } ] }
+{ "symbol": "BTCUSDT", "exchange": "BINANCE" }
 \`\`\`
-Example for Apple (stock):
+Full analysis (only when user asks):
 \`\`\`trading
-{ "symbol": "AAPL", "exchange": "NASDAQ", "lines": [] }
+{ "symbol": "BTCUSDT", "exchange": "BINANCE", "swing_high": 73777, "swing_low": 59500, "drawings": [ { "tool": "fibonacciSegment", "use_swing": true }, { "tool": "horizontalStraightLine", "title": "Resistance", "color": "#f23645", "points": [{ "price": 70000 }] } ], "lines": [{ "title": "Support", "price": 62000, "color": "#089981" }] }
 \`\`\`
-4. The UI will automatically render a highly advanced interactive candlestick chart from this JSON with your custom lines plotted.
-5. Act as an expert trading assistant.]`;
+5. The chart renders: candlesticks, optional analysis lines/table, left drawing toolbar, top LIVE button, zoom/fullscreen. Never output plain text tables instead of the trading block.
+6. Answer briefly for simple price questions; explain reasoning only when analysis was requested.]`;
             }
 
             let fullPromptText = question;
             // After a soft clear the visible history is empty, but we still know the project context.
-            if (workingMemory && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
+            if (workingMemory && !isIncognito && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
                 fullPromptText =
                     `[Working memory from earlier in this session — keep using it]\n${workingMemory.slice(-4000)}\n[/Working memory]\n\n` +
                     fullPromptText;
@@ -3925,7 +4082,10 @@ Example for Apple (stock):
                 if (aiProvider === 'local') {
                     const model = getResolvedLocalModel();
                     if (!model) { chatResponse.innerText = "Select a local model."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: Select Local Model"); return null; }
-                    
+                    aiModel = model.id;
+                    const idx = localModels.findIndex((m) => m.id === model.id);
+                    if (idx >= 0) deusStorage.setItem('deus_local_model_index', String(idx));
+                    persistAiSelection();
                     const mappedMessages = [ { role: "system", content: AI_SYSTEM } ];
                     if (extraTurns.length > 0) {
                         const searchUser = extraTurns.find(t => t.role === 'user');
@@ -4363,6 +4523,8 @@ Example for Apple (stock):
                     } else if (/agent .+ not found|not found/i.test(low) && aiProvider === 'cursor') {
                         currentCursorAgentId = null;
                         friendly = "The previous Cursor agent expired (usually after a server restart). Send your message again — a fresh agent will start automatically and keep your working memory.";
+                    } else if (low.includes('plan_required') || low.includes('not available for free')) {
+                        friendly = "Cursor Cloud Agent requires a Pro plan.\n\nFor free use: switch the provider to Local (Ollama) and pick a local model (e.g. gemma, llama).\n\nOr use an OpenAI / Gemini / Anthropic API key instead of Cursor.";
                     } else if (low.includes('model') && (low.includes('not found') || low.includes('invalid') || low.includes('unavailable') || low.includes('unsupported') || low.includes('does not exist'))) {
                         friendly = "The selected model isn't available for this API key. Open the model list and pick one of the auto-detected models.";
                     } else if (low.includes('repo') || low.includes('repository') || low.includes('source')) {
@@ -4394,6 +4556,122 @@ Example for Apple (stock):
         });
         
         let swipeStartY = 0;
+        let chatScrollPrimed = false;
+        let chatScrollPrimedAt = 0;
+        let chatScrollWheelAccum = 0;
+        let chatScrollWheelIdleTimer = null;
+        let chatScrollWheelTarget = null;
+        let touchSwipeDelta = 0;
+        let touchSwipeTarget = null;
+        const CHAT_SCROLL_STEP_GAP_MS = 480;
+        const CHAT_SCROLL_WHEEL_IDLE_MS = 140;
+        const CHAT_SCROLL_WHEEL_IDLE_SMALL_MS = 45;
+        const CHAT_SCROLL_WHEEL_THRESHOLD = 36;
+        const CHAT_SCROLL_WHEEL_THRESHOLD_SMALL = 12;
+        const CHAT_SWIPE_THRESHOLD = 50;
+        const CHAT_SWIPE_THRESHOLD_SMALL = 28;
+
+        function resetChatScrollPrime() {
+            chatScrollPrimed = false;
+            chatScrollPrimedAt = 0;
+            chatScrollWheelAccum = 0;
+            chatScrollWheelTarget = null;
+            if (chatScrollWheelIdleTimer) {
+                clearTimeout(chatScrollWheelIdleTimer);
+                chatScrollWheelIdleTimer = null;
+            }
+            document.body.classList.remove('chat-scroll-primed');
+        }
+
+        function isInsideChatScrollArea(target) {
+            return !!(target && (
+                target.classList?.contains('chat-history')
+                || target.classList?.contains('chat-response')
+                || target.closest?.('.chat-history')
+                || target.closest?.('.chat-response')
+            ));
+        }
+
+        function isInsideSmallChatUI(target) {
+            return !!(target && target.closest?.('.controls-wrapper'));
+        }
+
+        function canScrollInsideChat(target) {
+            if (!isInsideChatScrollArea(target)) return false;
+            const scrollEl = target.closest('.chat-history') || target.closest('.chat-response') || target;
+            if (!scrollEl) return false;
+            const isScrollable = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+            const isAtBottom = scrollEl.scrollHeight - scrollEl.scrollTop <= scrollEl.clientHeight + 1;
+            return isScrollable && !isAtBottom;
+        }
+
+        function shouldExpandSmallChatOnWheel(target) {
+            if (!isInsideSmallChatUI(target)) return false;
+            return !canScrollInsideChat(target);
+        }
+
+        function handleScrollExpandGesture(target) {
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+
+            if (isInsideSmallChatUI(target)) {
+                if (!shouldExpandSmallChatOnWheel(target)) return;
+            } else if (canScrollInsideChat(target)) {
+                return;
+            }
+
+            resetChatScrollPrime();
+            expandChatToFullscreen({ animate: true, fast: true });
+        }
+
+        function getScrollWheelThreshold(target) {
+            return isInsideSmallChatUI(target)
+                ? CHAT_SCROLL_WHEEL_THRESHOLD_SMALL
+                : CHAT_SCROLL_WHEEL_THRESHOLD;
+        }
+
+        function commitMainViewScrollStep() {
+            chatScrollWheelIdleTimer = null;
+            const threshold = getScrollWheelThreshold(chatScrollWheelTarget);
+            if (chatScrollWheelAccum < threshold) {
+                chatScrollWheelAccum = 0;
+                chatScrollWheelTarget = null;
+                return;
+            }
+            chatScrollWheelAccum = 0;
+
+            handleScrollExpandGesture(chatScrollWheelTarget);
+            chatScrollWheelTarget = null;
+        }
+
+        function queueMainViewScrollStep(deltaY, target) {
+            if (deltaY <= 0) return;
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+            if (canScrollInsideChat(target)) return;
+
+            chatScrollWheelAccum += deltaY;
+            chatScrollWheelTarget = target;
+            if (chatScrollWheelIdleTimer) clearTimeout(chatScrollWheelIdleTimer);
+            const idleMs = isInsideSmallChatUI(target)
+                ? CHAT_SCROLL_WHEEL_IDLE_SMALL_MS
+                : CHAT_SCROLL_WHEEL_IDLE_MS;
+            chatScrollWheelIdleTimer = setTimeout(commitMainViewScrollStep, idleMs);
+        }
+
+        function handleMainViewSwipeStep(deltaY, target) {
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+
+            const swipeThreshold = isInsideSmallChatUI(target)
+                ? CHAT_SWIPE_THRESHOLD_SMALL
+                : CHAT_SWIPE_THRESHOLD;
+
+            if (deltaY > swipeThreshold) {
+                handleScrollExpandGesture(target);
+            }
+        }
+
         window.addEventListener('touchstart', (e) => {
             if (e.touches.length > 0) {
                 swipeStartY = e.touches[0].clientY;
@@ -4407,29 +4685,40 @@ Example for Apple (stock):
                 
                 if (document.body.classList.contains('intro-mode-active')) return;
                 
-                const deltaY = swipeStartY - e.touches[0].clientY;
-                
-                if (!document.body.classList.contains('chat-scrolled-down')) {
-                    if (deltaY > 50) {
-                        document.body.classList.add('chat-scrolled-down');
+                touchSwipeDelta = swipeStartY - e.touches[0].clientY;
+                touchSwipeTarget = e.target;
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', () => {
+            if (document.body.classList.contains('intro-mode-active')) return;
+
+            if (!document.body.classList.contains('chat-scrolled-down')) {
+                handleMainViewSwipeStep(touchSwipeDelta, touchSwipeTarget);
+            } else if (document.body.classList.contains('chat-scrolled-down') && !isChatExpanding && !isChatCollapsing) {
+                if (touchSwipeDelta < -50) {
+                    const target = touchSwipeTarget;
+                    const inChatHistory = target && (
+                        target.classList?.contains('chat-history')
+                        || target.classList?.contains('chat-response')
+                        || target.closest?.('.chat-history')
+                        || target.closest?.('.chat-response')
+                    );
+
+                    let isAtTop = false;
+                    if (inChatHistory) {
+                        const scrollTarget = target.closest('.chat-history') || target.closest('.chat-response') || target;
+                        isAtTop = scrollTarget.scrollTop === 0;
                     }
-                } else if (document.body.classList.contains('chat-scrolled-down')) {
-                    if (deltaY < -50) {
-                        const target = e.target;
-                        const inChatHistory = target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response');
-                        
-                        let isAtTop = false;
-                        if (inChatHistory) {
-                            const scrollTarget = target.closest('.chat-history') || target.closest('.chat-response') || target;
-                            isAtTop = scrollTarget.scrollTop === 0;
-                        }
-                        
-                        if (!inChatHistory || isAtTop) {
-                            document.body.classList.remove('chat-scrolled-down');
-                        }
+
+                    if (!inChatHistory || isAtTop) {
+                        collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
                     }
                 }
             }
+
+            touchSwipeDelta = 0;
+            touchSwipeTarget = null;
         }, { passive: true });
         
         window.addEventListener('wheel', (e) => {
@@ -4441,15 +4730,18 @@ Example for Apple (stock):
             }
             
             if (!document.body.classList.contains('chat-scrolled-down') && e.deltaY > 0) {
-                // Don't expand if scrolling inside a scrollable element that has room to scroll
-                const target = e.target;
-                const isScrollable = target.scrollHeight > target.clientHeight;
-                const isAtBottom = target.scrollHeight - target.scrollTop === target.clientHeight;
-                
-                if (!(isScrollable && !isAtBottom && (target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response')))) {
-                    document.body.classList.add('chat-scrolled-down');
+                if (isInsideSmallChatUI(e.target)) {
+                    if (canScrollInsideChat(e.target)) return;
+                    e.preventDefault();
+                    handleScrollExpandGesture(e.target);
+                    return;
                 }
-            } else if (document.body.classList.contains('chat-scrolled-down') && e.deltaY < 0) {
+                if (canScrollInsideChat(e.target)) return;
+                e.preventDefault();
+                handleScrollExpandGesture(e.target);
+            } else if (!document.body.classList.contains('chat-scrolled-down') && e.deltaY < 0 && chatScrollPrimed) {
+                resetChatScrollPrime();
+            } else if (document.body.classList.contains('chat-scrolled-down') && !isChatExpanding && !isChatCollapsing && e.deltaY < 0) {
                 const target = e.target;
                 const inChatHistory = target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response');
                 
@@ -4460,10 +4752,10 @@ Example for Apple (stock):
                 }
                 
                 if (!inChatHistory || isAtTop) {
-                    document.body.classList.remove('chat-scrolled-down');
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
                 }
             }
-        }, { passive: true });
+        }, { passive: false });
 
         const get_surface_radius = (angle) => {
             let normalized = (angle % (2 * Math.PI)) / (2 * Math.PI);
@@ -4510,7 +4802,401 @@ Example for Apple (stock):
         
         let wanderInterval;
         let asciiInterval;
-        
+        let isChatExpanding = false;
+        let isChatCollapsing = false;
+        let lastExpandAnimationFast = true;
+        let savedChatExpandSnapshot = null;
+        const CHAT_EXPAND_MS = 460;
+        const CHAT_EXPAND_FAST_MS = 460;
+        const CHAT_SMALL_BG_REVEAL_MS = 900;
+        const CHAT_EXPAND_EASE = 'cubic-bezier(0.33, 1, 0.68, 1)';
+        const CHAT_EXPAND_FAST_EASE = 'cubic-bezier(0.33, 1, 0.68, 1)';
+
+        function primeChatExpandAnimationHints(container, asciiBg) {
+            [container, asciiBg].filter(Boolean).forEach((el) => {
+                el.style.setProperty('will-change', 'transform, border-radius', 'important');
+                el.style.setProperty('backface-visibility', 'hidden', 'important');
+            });
+        }
+
+        function clearChatExpandAnimationHints(container, asciiBg) {
+            [container, asciiBg].filter(Boolean).forEach((el) => {
+                el.style.removeProperty('will-change');
+                el.style.removeProperty('backface-visibility');
+            });
+        }
+
+        function scheduleChatExpandFrame(callback) {
+            requestAnimationFrame(callback);
+        }
+
+        function setSyncedChatExpandTransition(container, asciiBg, transition) {
+            const value = transition || 'none';
+            container.style.setProperty('transition', value, 'important');
+            if (asciiBg) asciiBg.style.setProperty('transition', value, 'important');
+        }
+
+        function setSyncedChatExpandLayers(container, asciiBg, metrics, expanded, borderRadius) {
+            const radius = expanded ? '0px' : borderRadius;
+            setChatExpandLayer(container, metrics, expanded, {
+                zIndex: 10,
+                overflow: 'hidden',
+                borderRadius: radius,
+            });
+            setChatExpandLayer(asciiBg, metrics, expanded, {
+                zIndex: 1,
+                backgroundColor: '#050507',
+                opacity: 1,
+                borderRadius: radius,
+                overflow: 'hidden',
+            });
+        }
+
+        function getChatExpandMetrics(originRect) {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const cx = originRect.left + originRect.width / 2;
+            const cy = originRect.top + originRect.height / 2;
+            const scaleX = Math.max(0.01, originRect.width / vw);
+            const scaleY = Math.max(0.01, originRect.height / vh);
+            const scale = Math.max(scaleX, scaleY);
+            return { cx, cy, scaleX: scale, scaleY: scale };
+        }
+
+        function setChatExpandLayer(el, metrics, expanded, options = {}) {
+            if (!el) return;
+            const { cx, cy, scaleX, scaleY } = metrics;
+            el.style.setProperty('position', 'fixed', 'important');
+            el.style.setProperty('top', '0', 'important');
+            el.style.setProperty('left', '0', 'important');
+            el.style.setProperty('width', '100%', 'important');
+            el.style.setProperty('height', '100dvh', 'important');
+            el.style.setProperty('transform-origin', `${cx}px ${cy}px`, 'important');
+            el.style.setProperty(
+                'transform',
+                expanded ? 'translate3d(0, 0, 0) scale(1, 1)' : `translate3d(0, 0, 0) scale(${scaleX}, ${scaleY})`,
+                'important'
+            );
+            if (options.zIndex != null) el.style.setProperty('z-index', String(options.zIndex), 'important');
+            if (options.backgroundColor) el.style.setProperty('background-color', options.backgroundColor, 'important');
+            if (options.opacity != null) el.style.setProperty('opacity', String(options.opacity), 'important');
+            if (options.borderRadius != null) el.style.setProperty('border-radius', options.borderRadius, 'important');
+            if (options.overflow) el.style.setProperty('overflow', 'hidden', 'important');
+        }
+
+        function clearChatExpandLayerStyles(el) {
+            if (!el) return;
+            [
+                'position', 'top', 'left', 'width', 'height', 'transform-origin', 'transform',
+                'z-index', 'background-color', 'opacity', 'border-radius', 'overflow', 'transition'
+            ].forEach((prop) => el.style.removeProperty(prop));
+        }
+
+        function clearSmallChatLayoutInline(container) {
+            if (!container) return;
+            [
+                'position', 'top', 'left', 'right', 'bottom', 'width', 'max-width', 'max-height',
+                'transform', 'transform-origin', 'margin', 'padding', 'gap', 'z-index', 'transition',
+            ].forEach((prop) => container.style.removeProperty(prop));
+        }
+
+        function resetSmallViewEyePosition() {
+            const eye = document.getElementById('eyeCanvas');
+            if (!eye) return;
+            [
+                'left', 'top', 'right', 'bottom', 'width', 'height', 'transform', 'transition', 'margin-left', 'margin-right',
+            ].forEach((prop) => eye.style.removeProperty(prop));
+            eye.classList.add('eye-wandering');
+            eye.classList.remove('chat-floating');
+            if (eye.parentElement !== document.body) {
+                document.body.appendChild(eye);
+            }
+            targetEyeX = window.innerWidth / 2;
+            targetEyeY = window.innerHeight * SMALL_VIEW_EYE_TOP_RATIO;
+            currentEyeX = targetEyeX;
+            currentEyeY = targetEyeY;
+        }
+
+        function enforceSmallViewCentering(container) {
+            const chatContainer = container || document.querySelector('.container');
+            if (!chatContainer) return;
+            if (document.body.classList.contains('chat-scrolled-down') || document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-small-view-locked')) return;
+            resetSmallViewEyePosition();
+            [
+                'position', 'top', 'left', 'right', 'bottom', 'width', 'max-width', 'max-height',
+                'transform', 'transform-origin', 'margin', 'margin-left', 'margin-right', 'padding', 'gap', 'z-index', 'transition',
+            ].forEach((prop) => chatContainer.style.removeProperty(prop));
+        }
+
+        function applyCenteredSmallChatLayout(container) {
+            if (!container) return;
+            document.body.classList.add('chat-small-view-locked');
+            clearSmallChatLayoutInline(container);
+            applySmallChatLayoutInline(container);
+        }
+
+        function releaseSmallChatLayoutLock(container) {
+            if (container) clearSmallChatLayoutInline(container);
+            document.body.classList.remove('chat-small-view-locked', 'chat-small-bg-reveal');
+        }
+
+        function applySmallChatLayoutInline(container) {
+            if (!container) return;
+
+            [
+                'right', 'bottom', 'background-color', 'opacity', 'border-radius', 'overflow', 'height',
+            ].forEach((prop) => container.style.removeProperty(prop));
+
+            const incognito = document.body.classList.contains('incognito-mode-active');
+            const primed = document.body.classList.contains('chat-scroll-primed');
+
+            container.style.setProperty('position', 'fixed', 'important');
+            container.style.setProperty('left', '0', 'important');
+            container.style.setProperty('right', '0', 'important');
+            container.style.setProperty('margin-left', 'auto', 'important');
+            container.style.setProperty('margin-right', 'auto', 'important');
+            container.style.setProperty('width', 'min(540px, calc(100vw - 32px))', 'important');
+            container.style.setProperty('max-width', '540px', 'important');
+            container.style.setProperty('transform-origin', 'top center', 'important');
+            container.style.setProperty('z-index', '2', 'important');
+            container.style.setProperty('transition', 'none', 'important');
+            container.style.setProperty('padding', '0', 'important');
+            container.style.setProperty('gap', '25px', 'important');
+
+            if (incognito) {
+                container.style.setProperty('top', primed ? SMALL_VIEW_LAYOUT.chatTopIncognitoPrimed : SMALL_VIEW_LAYOUT.chatTopIncognito, 'important');
+                container.style.setProperty(
+                    'transform',
+                    primed ? 'scale(0.84)' : 'scale(0.78)',
+                    'important'
+                );
+                container.style.setProperty('max-height', 'calc(100vh - 33%)', 'important');
+            } else {
+                container.style.setProperty('top', primed ? SMALL_VIEW_LAYOUT.chatTopPrimed : SMALL_VIEW_LAYOUT.chatTop, 'important');
+                container.style.setProperty(
+                    'transform',
+                    primed ? 'scale(0.93)' : 'scale(0.85)',
+                    'important'
+                );
+                container.style.setProperty('max-height', 'calc(100vh - 30%)', 'important');
+            }
+        }
+
+        function measureSmallChatTargetMetrics() {
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            if (!container || !chatShell) return null;
+
+            const wasExpanded = document.body.classList.contains('chat-scrolled-down');
+            document.body.classList.add('chat-layout-measure');
+            if (wasExpanded) document.body.classList.remove('chat-scrolled-down');
+            void container.offsetHeight;
+
+            const rect = chatShell.getBoundingClientRect();
+            const metrics = getChatExpandMetrics(rect);
+            const radius = window.getComputedStyle(chatShell).borderRadius || '30px';
+
+            if (wasExpanded) document.body.classList.add('chat-scrolled-down');
+            document.body.classList.remove('chat-layout-measure');
+            void container.offsetHeight;
+
+            return { metrics, radius };
+        }
+
+        function expandChatToFullscreen(options = {}) {
+            const { animate = true, fast = false } = options;
+            if (isChatExpanding || isChatCollapsing) return;
+            if (document.body.classList.contains('chat-scrolled-down') && !document.body.classList.contains('chat-expand-flip') && !document.body.classList.contains('chat-collapse-flip')) return;
+
+            if (document.body.classList.contains('intro-mode-active')) {
+                if (typeof startChatTransition === 'function') startChatTransition();
+                setTimeout(() => expandChatToFullscreen({ animate }), 650);
+                return;
+            }
+
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            const asciiBg = document.getElementById('asciiBackgroundPattern');
+            if (!animate || !container || !chatShell) {
+                if (typeof window.deusPrepareFullscreenAsciiBackground === 'function') {
+                    window.deusPrepareFullscreenAsciiBackground();
+                }
+                document.body.classList.add('chat-scrolled-down');
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                return;
+            }
+
+            isChatExpanding = true;
+            resetChatScrollPrime();
+            document.body.classList.remove('chat-small-view-locked', 'chat-small-bg-reveal');
+            clearChatExpandLayerStyles(container);
+            clearSmallChatLayoutInline(container);
+            clearChatExpandAnimationHints(container, asciiBg);
+            const expandMs = CHAT_EXPAND_FAST_MS;
+            const expandEase = CHAT_EXPAND_FAST_EASE;
+            const expandTransition = `transform ${expandMs}ms ${expandEase}, border-radius ${expandMs}ms ${expandEase}`;
+            lastExpandAnimationFast = true;
+
+            const startRect = chatShell.getBoundingClientRect();
+            const startStyles = window.getComputedStyle(chatShell);
+            const startRadius = startStyles.borderRadius || '30px';
+            const metrics = getChatExpandMetrics(startRect);
+            savedChatExpandSnapshot = {
+                metrics: { ...metrics },
+                radius: startRadius,
+                fast: true,
+            };
+
+            primeChatExpandAnimationHints(container, asciiBg);
+            setSyncedChatExpandLayers(container, asciiBg, metrics, false, startRadius);
+            setSyncedChatExpandTransition(container, asciiBg, 'none');
+
+            document.body.classList.add('chat-expand-flip', 'chat-scrolled-down');
+            void container.offsetHeight;
+
+            let expandFinished = false;
+            const finishExpand = () => {
+                if (expandFinished) return;
+                expandFinished = true;
+                isChatExpanding = false;
+                document.body.classList.remove('chat-expand-flip', 'chat-expand-fast');
+                clearChatExpandLayerStyles(container);
+                clearChatExpandLayerStyles(asciiBg);
+                clearChatExpandAnimationHints(container, asciiBg);
+                clearSmallChatLayoutInline(container);
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+            };
+
+            const startExpandTransition = () => {
+                setSyncedChatExpandTransition(container, asciiBg, expandTransition);
+                setSyncedChatExpandLayers(container, asciiBg, metrics, true, startRadius);
+            };
+
+            requestAnimationFrame(() => {
+                if (typeof window.deusPrepareFullscreenAsciiBackground === 'function') {
+                    window.deusPrepareFullscreenAsciiBackground();
+                }
+                scheduleChatExpandFrame(startExpandTransition);
+            });
+
+            container.addEventListener('transitionend', function onExpandEnd(e) {
+                if (e.target !== container || e.propertyName !== 'transform') return;
+                container.removeEventListener('transitionend', onExpandEnd);
+                finishExpand();
+            });
+
+            setTimeout(finishExpand, expandMs + 80);
+        }
+
+        function collapseChatFromFullscreen(options = {}) {
+            const { animate = true, fast = true } = options;
+            if (isChatExpanding || isChatCollapsing) return;
+            if (!document.body.classList.contains('chat-scrolled-down')) return;
+            if (document.body.classList.contains('chat-expand-flip') || document.body.classList.contains('chat-collapse-flip')) return;
+
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            const asciiBg = document.getElementById('asciiBackgroundPattern');
+            if (!animate || !container || !chatShell) {
+                document.body.classList.remove('chat-scrolled-down');
+                resetChatScrollPrime();
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                return;
+            }
+
+            let metrics;
+            let targetRadius;
+            if (savedChatExpandSnapshot) {
+                metrics = { ...savedChatExpandSnapshot.metrics };
+                targetRadius = savedChatExpandSnapshot.radius;
+            } else {
+                const measuredTarget = measureSmallChatTargetMetrics();
+                if (!measuredTarget) {
+                    document.body.classList.remove('chat-scrolled-down');
+                    resetChatScrollPrime();
+                    return;
+                }
+                metrics = measuredTarget.metrics;
+                targetRadius = measuredTarget.radius;
+            }
+
+            const expandMs = CHAT_EXPAND_FAST_MS;
+            const expandEase = CHAT_EXPAND_FAST_EASE;
+            const expandTransition = `transform ${expandMs}ms ${expandEase}, border-radius ${expandMs}ms ${expandEase}`;
+
+            isChatCollapsing = true;
+            lastExpandAnimationFast = true;
+            primeChatExpandAnimationHints(container, asciiBg);
+            setSyncedChatExpandLayers(container, asciiBg, metrics, true, '0px');
+            setSyncedChatExpandTransition(container, asciiBg, 'none');
+
+            document.body.classList.add('chat-collapse-flip');
+            void container.offsetHeight;
+
+            let collapseFinished = false;
+            let bgRevealStarted = false;
+            const startBgReveal = () => {
+                if (bgRevealStarted || collapseFinished) return;
+                bgRevealStarted = true;
+                document.body.classList.add('chat-small-bg-reveal');
+            };
+
+            setTimeout(startBgReveal, Math.max(120, expandMs - 240));
+
+            const finishCollapse = () => {
+                if (collapseFinished) return;
+                collapseFinished = true;
+                isChatCollapsing = false;
+
+                startBgReveal();
+                setSyncedChatExpandTransition(container, asciiBg, 'none');
+                document.body.classList.remove('chat-scrolled-down', 'chat-collapse-flip', 'chat-expand-fast', 'chat-collapse-settling');
+                clearChatExpandLayerStyles(container);
+                clearChatExpandLayerStyles(asciiBg);
+                clearChatExpandAnimationHints(container, asciiBg);
+
+                requestAnimationFrame(() => {
+                    applyCenteredSmallChatLayout(container);
+                    resetSmallViewEyePosition();
+                    void container.offsetHeight;
+
+                    if (typeof window.deusResumeSmallViewBackgrounds === 'function') {
+                        window.deusResumeSmallViewBackgrounds();
+                    } else if (typeof window.deusResumeCompactAsciiBackground === 'function') {
+                        window.deusResumeCompactAsciiBackground();
+                    }
+                    resetChatScrollPrime();
+                    if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                });
+
+                setTimeout(() => {
+                    document.body.classList.remove('chat-small-bg-reveal');
+                    releaseSmallChatLayoutLock(container);
+                    enforceSmallViewCentering(container);
+                }, CHAT_SMALL_BG_REVEAL_MS);
+            };
+
+            const startCollapseTransition = () => {
+                setSyncedChatExpandTransition(container, asciiBg, expandTransition);
+                setSyncedChatExpandLayers(container, asciiBg, metrics, false, targetRadius);
+            };
+
+            scheduleChatExpandFrame(startCollapseTransition);
+
+            container.addEventListener('transitionend', function onCollapseEnd(e) {
+                if (e.target !== container || e.propertyName !== 'transform') return;
+                container.removeEventListener('transitionend', onCollapseEnd);
+                finishCollapse();
+            });
+
+            setTimeout(finishCollapse, expandMs + 80);
+        }
+
+        window.deusExpandChatToFullscreen = expandChatToFullscreen;
+        window.deusCollapseChatFromFullscreen = collapseChatFromFullscreen;
+
+
         const startChatTransition = () => {
             if (isIntroMode && !isTransitioningToChat) {
                 isTransitioningToChat = true;
@@ -4530,6 +5216,7 @@ Example for Apple (stock):
                 setTimeout(() => {
                     mainContainer.classList.remove('hide-controls-temp');
                     isTransitioningToChat = false;
+                    enforceSmallViewCentering(mainContainer);
                 }, 600); // Wait 600ms matching the eye transition duration
             }
         };
@@ -4589,6 +5276,7 @@ Example for Apple (stock):
                 eyeCanvasEl.classList.remove('chat-floating');
                 document.body.classList.remove('chat-scrolled-down');
                 document.body.classList.add('intro-mode-active');
+                resetChatScrollPrime();
                 setMode(userSelectedMode, userSelectedBtn);
                 
                 // Return eyeCanvasEl back to body
@@ -4600,6 +5288,7 @@ Example for Apple (stock):
                 asciiContainer.classList.add('hidden');
                 mainContainer.classList.remove('intro-mode');
                 document.body.classList.remove('intro-mode-active');
+                resetSmallViewEyePosition();
                 blink_state = "closing"; setMode(userSelectedMode, userSelectedBtn);
                 
                 if (document.body.classList.contains('chat-scrolled-down')) {
@@ -4664,170 +5353,15 @@ Example for Apple (stock):
 
         function renderRecentConversations() {
             const container = document.getElementById('recentConversationsOutside');
-            if (!container) return;
+            if (container) {
+                container.innerHTML = '';
+                container.style.display = 'none';
+            }
 
-            // Only clear the chat history container if there is no active chat session
             if (currentChatMessages.length === 0) {
                 chatHistoryContainer.innerHTML = '';
                 chatHistoryContainer.classList.add('empty');
             }
-
-            if (isIncognito) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            // Hide/empty if the chat view is expanded (chat-scrolled-down active)
-            const isExpanded = document.body.classList.contains('chat-scrolled-down');
-            if (isExpanded) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            // Filter out archived notes
-            const activeNotes = stickyNotes.filter(note => !note.isArchived);
-
-            if (activeNotes.length === 0) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            container.style.display = 'flex';
-            container.innerHTML = '';
-
-            const header = document.createElement('div');
-            header.className = 'recent-outside-header';
-            header.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V12L14 14"/><path d="M20.83 14.17a9 9 0 1 1-3.61-7.16L21 9"/><path d="M21 4v5h-5"/></svg>
-                <span>RECENT CONVERSATIONS</span>
-            `;
-            container.appendChild(header);
-
-            const listContainer = document.createElement('div');
-            listContainer.className = 'recent-outside-list';
-
-            // Sort notes: pinned first, then by ID descending (most recent first)
-            const sortedNotes = [...activeNotes].sort((a, b) => {
-                const pinA = a.isPinned ? 1 : 0;
-                const pinB = b.isPinned ? 1 : 0;
-                if (pinA !== pinB) {
-                    return pinB - pinA;
-                }
-                return b.id.localeCompare(a.id);
-            });
-
-            sortedNotes.forEach(note => {
-                const item = document.createElement('div');
-                item.className = 'recent-outside-item';
-                if (note.isPinned) {
-                    item.classList.add('pinned');
-                }
-                if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                    item.classList.add('active-chat-highlight');
-                }
-                item.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openChatFromNote(note);
-                });
-
-                const info = document.createElement('div');
-                info.className = 'recent-outside-info';
-
-                const name = document.createElement('div');
-                name.className = 'recent-outside-name';
-                name.innerText = note.name || 'Task Note';
-
-                const preview = document.createElement('div');
-                preview.className = 'recent-outside-preview';
-                const firstMsg = note.messages && note.messages.length > 0 ? note.messages[0].text : 'Empty conversation...';
-                preview.innerText = firstMsg;
-
-                info.appendChild(name);
-                info.appendChild(preview);
-
-                const meta = document.createElement('div');
-                meta.className = 'recent-outside-meta';
-
-                const time = document.createElement('div');
-                time.className = 'recent-outside-time';
-                
-                let displayTime = note.timestamp;
-                if (!displayTime) {
-                    const date = new Date(parseInt(note.id, 10));
-                    displayTime = isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-                time.innerText = displayTime || 'Recent';
-
-                const metaActions = document.createElement('div');
-                metaActions.className = 'recent-outside-meta-actions';
-                metaActions.style.display = 'flex';
-                metaActions.style.alignItems = 'center';
-                metaActions.style.gap = '4px';
-
-                const pinBtn = document.createElement('button');
-                pinBtn.className = 'recent-outside-pin-btn';
-                if (note.isPinned) {
-                    pinBtn.classList.add('active');
-                }
-                pinBtn.title = note.isPinned ? "Unpin Conversation" : "Pin Conversation";
-                pinBtn.innerHTML = `
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="12" y1="17" y2="22"></line>
-                        <path d="M5 17h14v-1.76a2 2 0 0 0-.44-1.24l-2.18-2.6A2 2 0 0 1 15.94 10V3a1 1 0 0 0-1-1h-5.88a1 1 0 0 0-1 1v7a2 2 0 0 1-.44 1.4l-2.18 2.6a2 2 0 0 0-.44 1.24Z"></path>
-                    </svg>
-                `;
-
-                pinBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    note.isPinned = !note.isPinned;
-                    saveStickyNotesToStorage();
-                    renderRecentConversations();
-                    showAlert(note.isPinned ? "CONVERSATION PINNED" : "CONVERSATION UNPINNED");
-                });
-
-                const deleteBtn = document.createElement('button');
-                deleteBtn.className = 'recent-outside-delete-btn';
-                deleteBtn.innerHTML = `
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                `;
-                deleteBtn.title = "Delete Conversation";
-                
-                deleteBtn.addEventListener('click', async (e) => {
-                    e.stopPropagation(); // Prevent loading/opening the chat on click
-                    if (confirm('Are you sure you want to permanently delete this conversation?')) {
-                        // If it's the active chat, clear it FIRST so syncChats doesn't push it
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderRecentConversations();
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
-                        showAlert("CONVERSATION DELETED");
-                    }
-                });
-
-                metaActions.appendChild(pinBtn);
-                metaActions.appendChild(deleteBtn);
-
-                meta.appendChild(time);
-                meta.appendChild(metaActions);
-
-                item.appendChild(info);
-                item.appendChild(meta);
-                listContainer.appendChild(item);
-            });
-
-            container.appendChild(listContainer);
         }
 
         
@@ -5069,6 +5603,13 @@ const loadStickyNotesFromStorage = () => {
             saveStickyNotesToStorage();
         };
 
+        function getNotePreviewText(note) {
+            const raw = note.messages && note.messages.length > 0
+                ? note.messages[0].text
+                : 'Empty conversation...';
+            return String(raw).replace(/\s+/g, ' ').trim();
+        }
+
         function renderStickyNotes() {
             const container = document.getElementById('stickyNotesContainer');
             if (!container) return;
@@ -5098,7 +5639,7 @@ const loadStickyNotesFromStorage = () => {
             if (!floatBtn) {
                 floatBtn = document.createElement('button');
                 floatBtn.id = 'stickyLayoutFloatBtn';
-                floatBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:0px; display:block;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
+                floatBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
                 floatBtn.title = 'Dock chat history to the side';
                 floatBtn.addEventListener('click', () => setStickyLayout('docked'));
                 document.body.appendChild(floatBtn);
@@ -5140,12 +5681,24 @@ const loadStickyNotesFromStorage = () => {
                 container.ondrop = null;
             }
 
-            stickyNotes.forEach(note => {
-                if (note.isArchived) return; // Don't render archived notes here
-                
+            const visibleNotes = stickyNotes.filter(note => !note.isArchived);
+            const notesToRender = docked
+                ? [...visibleNotes].sort((a, b) => {
+                    const pinA = a.isPinned ? 1 : 0;
+                    const pinB = b.isPinned ? 1 : 0;
+                    if (pinA !== pinB) return pinB - pinA;
+                    return b.id.localeCompare(a.id);
+                })
+                : visibleNotes;
+
+            notesToRender.forEach(note => {
                 const noteEl = document.createElement('div');
                 noteEl.className = 'sticky-note';
-                if (note.isMinimized) noteEl.classList.add('minimized');
+                if (note.isMinimized && !docked) noteEl.classList.add('minimized');
+                if (note.isPinned) noteEl.classList.add('pinned');
+                if (docked && typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
+                    noteEl.classList.add('active-chat-highlight');
+                }
                 
                 noteEl.id = `note-${note.id}`;
                 if (docked) {
@@ -5186,15 +5739,15 @@ const loadStickyNotesFromStorage = () => {
                 header.appendChild(title);
 
                 // Add Timestamp to the header if available
-                if (note.timestamp) {
+                let displayTime = note.timestamp;
+                if (!displayTime) {
+                    const date = new Date(parseInt(note.id, 10));
+                    displayTime = isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                }
+                if (displayTime) {
                     const timeLabel = document.createElement('span');
                     timeLabel.className = 'sticky-note-time';
-                    timeLabel.innerText = note.timestamp;
-                    timeLabel.style.fontSize = '8.5px';
-                    timeLabel.style.opacity = '0.4';
-                    timeLabel.style.marginLeft = 'auto';
-                    timeLabel.style.marginRight = '4px';
-                    timeLabel.style.whiteSpace = 'nowrap';
+                    timeLabel.innerText = displayTime;
                     header.appendChild(timeLabel);
                 }
                 
@@ -5258,7 +5811,9 @@ const loadStickyNotesFromStorage = () => {
                 });
                 
                 actions.appendChild(configBtn);
-                actions.appendChild(minimizeBtn);
+                if (!docked) {
+                    actions.appendChild(minimizeBtn);
+                }
                 actions.appendChild(deleteBtn);
                 header.appendChild(actions);
                 noteEl.appendChild(header);
@@ -5352,19 +5907,17 @@ const loadStickyNotesFromStorage = () => {
                     configPanel.appendChild(colorsContainer);
                     configPanel.appendChild(doneBtn);
                     noteEl.appendChild(configPanel);
-                } else if (!note.isMinimized) {
+                } else if (!note.isMinimized || docked) {
                     const body = document.createElement('div');
                     body.className = 'sticky-note-body';
-                    const previewText = note.messages && note.messages.length > 0 
-                        ? note.messages[0].text 
-                        : 'Empty conversation...';
-                    body.innerText = previewText;
+                    body.innerText = getNotePreviewText(note);
                     body.title = 'Click to open this chat';
                     body.addEventListener('click', () => {
                         openChatFromNote(note);
                     });
                     noteEl.appendChild(body);
                     
+                    if (!docked) {
                     const footer = document.createElement('div');
                     footer.className = 'sticky-note-footer';
                     
@@ -5381,6 +5934,13 @@ const loadStickyNotesFromStorage = () => {
                     footer.appendChild(emptySpace);
                     footer.appendChild(openBtn);
                     noteEl.appendChild(footer);
+                    }
+                    if (docked) {
+                        noteEl.addEventListener('click', (e) => {
+                            if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn')) return;
+                            openChatFromNote(note);
+                        });
+                    }
                 } else {
                     noteEl.addEventListener('click', (e) => {
                         if (noteEl.dataset.dragged === 'true') return;
@@ -5424,28 +5984,28 @@ const loadStickyNotesFromStorage = () => {
             if (typeof renderRecentConversations === 'function') {
                 renderRecentConversations();
             }
+            if (typeof renderStickyNotes === 'function') {
+                renderStickyNotes();
+            }
             
             toggleIntroMode(false);
             // Chat can be used in windowed mode without automatically scrolling down
         };
 
         function ensureHistoryToggle() {
-            let btn = document.getElementById('historyToggleBtn');
-            if (!btn) {
-                btn = document.createElement('button');
-                btn.id = 'historyToggleBtn';
-                btn.title = 'Toggle history / notes';
-                btn.style.cssText = 'position:fixed;top:18px;right:18px;z-index:9901;width:46px;height:46px;'
-                    + 'display:flex;align-items:center;justify-content:center;border-radius:50%;cursor:pointer;'
-                    + 'border:none;background:none;color:#888;'
-                    + 'transition:all 0.3s ease;';
-                btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
+            const btn = document.getElementById('historyToggleBtn');
+            if (!btn) return null;
+            if (!btn.dataset.bound) {
+                btn.dataset.bound = '1';
                 btn.addEventListener('click', () => {
-                    deusHistoryOpen = !deusHistoryOpen;
+                    const opening = !deusHistoryOpen;
+                    if (opening && pluginsPanel?.classList.contains('open')) {
+                        togglePluginsPanel(false);
+                    }
+                    deusHistoryOpen = opening;
                     deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
                     updateStickyNotesVisibility();
                 });
-                document.body.appendChild(btn);
             }
             return btn;
         }
@@ -5464,11 +6024,7 @@ const loadStickyNotesFromStorage = () => {
             // The toggle is always available so history can be opened/closed anytime, EVEN on the main screen.
             if (toggleBtn) {
                 toggleBtn.style.display = 'flex';
-                toggleBtn.style.color = deusHistoryOpen ? '#fff' : '#888';
-                
-                // Add hover effect manually since it's an inline style
-                toggleBtn.onmouseenter = () => { if (!deusHistoryOpen) toggleBtn.style.color = '#fff'; };
-                toggleBtn.onmouseleave = () => { if (!deusHistoryOpen) toggleBtn.style.color = '#888'; };
+                toggleBtn.classList.toggle('active', deusHistoryOpen);
             }
             void isMainView;
             if (container) {
@@ -5734,6 +6290,7 @@ const loadStickyNotesFromStorage = () => {
                     updateAiAlertVisibility();
                     renderRecentConversations();
                     if (typeof updateStickyNotesVisibility === 'function') updateStickyNotesVisibility();
+                    if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
                     
                     // Handle eye movement based on full-screen chat mode
                     const isExpanded = document.body.classList.contains('chat-scrolled-down');
@@ -5746,14 +6303,8 @@ const loadStickyNotesFromStorage = () => {
                         // Let the CSS transition handle sliding it up.
                         // It stays in document.body.
                     } else if (!isIntro) {
-                        eyeEl.classList.add('eye-wandering');
-                        eyeEl.classList.remove('chat-floating');
-                        if (eyeEl.parentElement !== document.body) {
-                            document.body.appendChild(eyeEl);
-                        }
+                        enforceSmallViewCentering();
                         clearInterval(wanderInterval);
-                        wanderInterval = setInterval(moveEye, 3000);
-                        moveEye();
                     }
                 }
             });
@@ -6052,6 +6603,8 @@ const loadStickyNotesFromStorage = () => {
                 
                 eyeCanvasEl.style.left = `${currentEyeX}px`;
                 eyeCanvasEl.style.top = `${currentEyeY}px`;
+            } else {
+                enforceSmallViewCentering(mainContainer);
             }
         });
 
@@ -7092,7 +7645,7 @@ const loadStickyNotesFromStorage = () => {
         })();
 
 setTimeout(() => {
-    if (typeof window.deusInitAsciiBackgrounds === 'function') {
-        window.deusInitAsciiBackgrounds();
+    if (typeof window.deusSyncAsciiBackgrounds === 'function') {
+        window.deusSyncAsciiBackgrounds();
     }
 }, 100);

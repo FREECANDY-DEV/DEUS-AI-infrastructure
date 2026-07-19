@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Neutral gray (#808080) = zero displacement on both axes -->
+  <rect width="256" height="256" fill="#808080"/>
+  <!-- Irregular edge gradients (article: non-uniform displacement at borders) -->
+  <defs>
+    <radialGradient id="edgeX" cx="50%" cy="50%" r="72%">
+      <stop offset="62%" stop-color="#808080"/>
+      <stop offset="88%" stop-color="#9A7070"/>
+      <stop offset="100%" stop-color="#704848"/>
+    </radialGradient>
+    <radialGradient id="edgeY" cx="50%" cy="50%" r="72%">
+      <stop offset="62%" stop-color="#808080"/>
+      <stop offset="88%" stop-color="#709A70"/>
+      <stop offset="100%" stop-color="#487048"/>
+    </radialGradient>
+  </defs>
+  <rect width="256" height="256" fill="url(#edgeX)" style="mix-blend-mode: screen; opacity: 0.85"/>
+  <rect width="256" height="256" fill="url(#edgeY)" style="mix-blend-mode: screen; opacity: 0.85"/>
+  <!-- Blurred rounded mask — smooth border refraction transition (ekino article) -->
+  <rect x="6" y="6" width="244" height="244" rx="36" ry="36" fill="#FFFFFF" style="filter: blur(10px)"/>
+</svg>

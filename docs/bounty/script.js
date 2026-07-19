@@ -654,7 +654,7 @@
                     : (i === 3 || text.includes('exploitation')) ? 'exploit'
                     : null;
                 const el = document.createElement('div');
-                el.className = `kill-chain-item ${t.completed ? 'completed' : ''}`;
+                el.className = `kill-chain-item${phase === 'recon' ? ' kill-chain-item--recon' : ''}${t.completed ? ' completed' : ''}`;
                 el.innerHTML = `
                     <div class="kill-chain-circle" onclick="toggleTask(${i})">
                         ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
@@ -663,6 +663,10 @@
                         <span class="kill-chain-text">${t.text}</span>
                         ${phase ? renderPhaseToolbox(phase) : ''}
                     </div>
+                    ${phase === 'recon' ? `
+                    <div class="kill-chain-asset" aria-hidden="true">
+                        <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
+                    </div>` : ''}
                 `;
                 list.appendChild(el);
             });
