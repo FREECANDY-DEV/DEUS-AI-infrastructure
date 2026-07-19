@@ -5004,6 +5004,7 @@
                     };
                 });
             } catch (e) { /* ignore */ }
+            try { fetch('/api/archive', { method: 'DELETE' }).catch(() => {}); } catch (e) {}
         };
 
         const resetDocsArchiveCompletely = async ({ skipConfirm = false } = {}) => {

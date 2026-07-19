@@ -35,5 +35,11 @@ router.post('/', async (req, res) => {
         res.status(500).json({ ok: false, error: e.message });
     }
 });
+router.delete('/', async (req, res) => {
+    try {
+        await fs.unlink(archiveFile());
+    } catch (e) {}
+    res.json({ ok: true });
+});
 
 module.exports = router;
