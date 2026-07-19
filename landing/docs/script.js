@@ -4612,8 +4612,16 @@
             await executeImportLoop(file, startBatch, detected || resumeDetected);
             return true;
         };
+        let globalImportIdb = null;
+        const closeImportIdb = () => {
+            if (globalImportIdb) {
+                globalImportIdb.close();
+                globalImportIdb = null;
+            }
+        };
 
         const openImportIdb = () => new Promise((resolve, reject) => {
+            if (globalImportIdb) return resolve(globalImportIdb);
             const req = indexedDB.open(IMPORT_IDB_NAME, IMPORT_IDB_VERSION);
             req.onupgradeneeded = (ev) => {
                 const db = ev.target.result;
@@ -4631,9 +4639,12 @@
                 }
             };
             req.onsuccess = () => {
-                const db = req.result;
-                db.onversionchange = () => db.close();
-                resolve(db);
+                globalImportIdb = req.result;
+                globalImportIdb.onversionchange = () => {
+                    if (globalImportIdb) globalImportIdb.close();
+                    globalImportIdb = null;
+                };
+                resolve(globalImportIdb);
             };
             req.onerror = () => reject(req.error);
         });
@@ -4977,6 +4988,7 @@
                 }
             } catch (e) { /* ignore */ }
             try {
+                closeImportIdb(); // Close our global connection before deleting!
                 await new Promise((resolve, reject) => {
                     const req = indexedDB.deleteDatabase(IMPORT_IDB_NAME);
                     req.onsuccess = () => resolve();
