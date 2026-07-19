@@ -361,8 +361,8 @@
             window.matchMedia('(hover: none), (pointer: coarse)').matches
             || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)
         );
-        const isStackTouchLayout = () => isTouchDevice() || window.matchMedia('(max-width: 960px)').matches;
-        const isCompactHomeLayout = () => isTouchDevice() || window.matchMedia('(max-width: 960px)').matches;
+        const isStackTouchLayout = () => window.matchMedia('(max-width: 960px)').matches;
+        const isCompactHomeLayout = () => window.matchMedia('(max-width: 960px)').matches;
         const isMobileBookLayout = () => window.matchMedia('(max-width: 720px)').matches;
 
         let homeBookTouchAt = 0;
@@ -1696,7 +1696,7 @@
 
             const singlesGrid = document.createElement('div');
             singlesGrid.className = 'books-grid';
-            setupUngroupDropZone(singlesGrid);
+            setupUngroupDropZone(notebooksSection);
 
             uncategorized.forEach(book => {
                 singlesGrid.appendChild(createSingleBookWrap(book));
@@ -1708,7 +1708,7 @@
             // Section 2: Collections / Stacks
             const collsWrapper = document.createElement('div');
             collsWrapper.className = 'collections-wrapper';
-            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 0 24px; align-items: start;';
+            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 0 24px; align-items: stretch; justify-items: stretch;';
             homeContentArea.appendChild(collsWrapper);
 
             const updateCollsLayout = () => {
