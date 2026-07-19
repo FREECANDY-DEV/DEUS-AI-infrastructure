@@ -1132,13 +1132,30 @@
             notebooksSection.appendChild(singlesGrid);
             homeContentArea.appendChild(notebooksSection);
 
-            // Section 2: one bordered box per collection, vertical name on the left
+            // Section 2: Collections / Stacks
+            const collsWrapper = document.createElement('div');
+            collsWrapper.className = 'collections-wrapper';
+            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 0 24px; align-items: start;';
+            homeContentArea.appendChild(collsWrapper);
+
+            const updateCollsLayout = () => {
+                const hasExpanded = collsWrapper.querySelector('.stack-wrapper.expanded');
+                if (hasExpanded) {
+                    collsWrapper.style.display = 'flex';
+                    collsWrapper.style.flexDirection = 'column';
+                } else {
+                    collsWrapper.style.display = 'grid';
+                }
+            };
+
             activeCollections.forEach(col => {
                 const booksInCol = grouped[col.id];
                 if (!booksInCol || booksInCol.length === 0) return;
 
                 const collSection = document.createElement('div');
                 collSection.className = 'collection-section';
+                // Override margin so it fits the grid
+                collSection.style.margin = '0';
 
                 const inner = document.createElement('div');
                 inner.className = 'collection-with-spine';
@@ -1150,13 +1167,44 @@
 
                 const booksArea = document.createElement('div');
                 booksArea.className = 'collection-books-area';
-                booksArea.appendChild(renderStack(col, booksInCol));
+                
+                const stackEl = renderStack(col, booksInCol);
+                
+                // Watch for expanded class changes
+                const observer = new MutationObserver(() => updateCollsLayout());
+                observer.observe(stackEl, { attributes: true, attributeFilter: ['class'] });
+
+                booksArea.appendChild(stackEl);
 
                 inner.appendChild(spine);
                 inner.appendChild(booksArea);
                 collSection.appendChild(inner);
-                homeContentArea.appendChild(collSection);
+                
+                // Allow dropping a notebook onto the entire collection section
+                collSection.ondragover = (e) => {
+                    e.preventDefault();
+                    if (draggedBookId) collSection.classList.add('drag-over');
+                };
+                collSection.ondragleave = (e) => {
+                    collSection.classList.remove('drag-over');
+                };
+                collSection.ondrop = (e) => {
+                    e.preventDefault();
+                    collSection.classList.remove('drag-over');
+                    if (draggedBookId) {
+                        const sourceBook = notebookData.books.find(b => b.id === draggedBookId);
+                        if (sourceBook && sourceBook.collectionId !== col.id) {
+                            sourceBook.collectionId = col.id;
+                            saveData();
+                            renderHomeView();
+                        }
+                        draggedBookId = null;
+                    }
+                };
+
+                collsWrapper.appendChild(collSection);
             });
+            updateCollsLayout();
 
 
             // 2. Deep Search Notes
