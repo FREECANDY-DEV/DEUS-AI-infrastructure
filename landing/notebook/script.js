@@ -1735,7 +1735,7 @@
             // Section 2: Collections / Stacks
             const collsWrapper = document.createElement('div');
             collsWrapper.className = 'collections-wrapper';
-            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 0 24px; align-items: stretch; justify-items: stretch;';
+            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, 280px); gap: 24px; padding: 0 24px; align-items: stretch; justify-content: start;';
             homeContentArea.appendChild(collsWrapper);
 
             const updateCollsLayout = () => {
