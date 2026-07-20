@@ -135,7 +135,9 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                     style={{
                         position: 'absolute',
                         bottom: inline ? '130%' : 56,
-                        right: 0,
+                        right: inline ? 'auto' : 0,
+                        left: inline ? '50%' : 'auto',
+                        transform: inline ? 'translateX(-50%)' : 'none',
                         width: 340,
                         maxWidth: 'calc(100vw - 40px)',
                         maxHeight: 'min(420px, 60vh)',
