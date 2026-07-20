@@ -120,7 +120,8 @@ app.post('/api/open-folder', (req, res) => {
     const { exec } = require('child_process');
     let command;
     if (process.platform === 'win32') {
-        command = `start "" "${path}"`;
+        const winPath = path.replace(/\//g, '\\');
+        command = `explorer "${winPath}"`;
     } else if (process.platform === 'darwin') {
         command = `open "${path}"`;
     } else {

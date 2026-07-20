@@ -2527,10 +2527,11 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative' }}>
-                <div id="asciiBackgroundPattern" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 0.2 : 0, overflow: 'hidden', transition: 'opacity 0.5s' }}></div>
-                <div id="chatPatternBg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length > 0 ? 0.2 : 0, overflow: 'hidden', transition: 'opacity 0.5s' }}></div>
-                
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative', backgroundColor: '#050507' }}>
+                <div id="asciiBackgroundPattern" aria-hidden="true" style={{ display: 'none' }}></div>
+                <div id="chatPatternBg" className="chat-pattern-bg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 1 : 0.05, overflow: 'hidden', transition: 'opacity 0.5s' }}>
+                    <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 80%, #000 100%)', zIndex: 2 }}></div>
+                </div>
                 {!chatId && (
                     <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px', zIndex: 1 }}>
                         <p style={{ fontSize: '14px' }}>Select or create a chat history to begin.</p>
