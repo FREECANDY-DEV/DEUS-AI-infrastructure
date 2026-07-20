@@ -125,7 +125,7 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
     }, {});
 
     const wrapperStyle = inline
-        ? { position: 'relative', display: 'inline-flex', zIndex: 100 }
+        ? { display: 'inline-flex', zIndex: 100 }
         : { position: 'fixed', right: 20, bottom: 20, zIndex: 3000 };
 
     return (

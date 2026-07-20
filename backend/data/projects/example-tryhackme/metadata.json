@@ -84,6 +84,21 @@
           "id": "task_1784533952815",
           "text": "Run Nmap Scan on 10.112.189.153 via wsl",
           "state": "done"
+        },
+        {
+          "id": "task_1784553368636",
+          "text": "Run Nmap Scan on 10.112.189.153 via wsl",
+          "state": "done"
+        },
+        {
+          "id": "task_1784553374213",
+          "text": "Run Nmap Scan on 10.112.189.153 via wsl",
+          "state": "done"
+        },
+        {
+          "id": "task_1784553379864",
+          "text": "Run Nmap Scan on 10.112.189.153 via wsl",
+          "state": "done"
         }
       ],
       "notebook": [
@@ -91,6 +106,21 @@
           "title": "Nmap Scan Results",
           "content": "Executed via wsl: \"C:\\Program Files (x86)\\Nmap\\nmap.exe\" -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
           "timestamp": 1784533955826
+        },
+        {
+          "title": "Nmap Scan Results",
+          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
+          "timestamp": 1784553371644
+        },
+        {
+          "title": "Nmap Scan Results",
+          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
+          "timestamp": 1784553377223
+        },
+        {
+          "title": "Nmap Scan Results",
+          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
+          "timestamp": 1784553382874
         }
       ]
     }
