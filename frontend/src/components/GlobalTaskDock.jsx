@@ -113,6 +113,9 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
     };
 
     const count = tasks.length;
+    const badgeCount = (inline && currentChatId) 
+        ? tasks.filter(t => String(t.chatId) === String(currentChatId)).length 
+        : count;
 
     // Group tasks by chat for a tidy, professional listing
     const groups = tasks.reduce((acc, t) => {
@@ -134,7 +137,8 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                         bottom: inline ? '130%' : 56,
                         right: 0,
                         width: 340,
-                        maxHeight: 420,
+                        maxWidth: 'calc(100vw - 40px)',
+                        maxHeight: 'min(420px, 60vh)',
                         display: 'flex',
                         flexDirection: 'column',
                         background: 'rgba(16,16,20,0.98)',
@@ -255,14 +259,14 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
             <button
                 type="button"
                 onClick={() => setOpen(v => !v)}
-                title={count ? `${count} running process${count === 1 ? '' : 'es'}` : 'Running processes'}
+                title={badgeCount ? `${badgeCount} running process${badgeCount === 1 ? '' : 'es'} in this chat` : 'Running processes'}
                 style={inline ? {
                     position: 'relative',
                     width: 28, height: 28, borderRadius: 'var(--radius-sm)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: open ? 'var(--accent-primary)' : 'transparent',
-                    border: `1px solid ${open ? 'var(--accent-primary)' : (count ? 'rgba(96,165,250,0.4)' : 'var(--border-color)')}`,
-                    color: open ? '#000' : (count ? '#60a5fa' : 'var(--text-secondary)'),
+                    border: `1px solid ${open ? 'var(--accent-primary)' : (badgeCount ? 'rgba(96,165,250,0.4)' : 'var(--border-color)')}`,
+                    color: open ? '#000' : (badgeCount ? '#60a5fa' : 'var(--text-secondary)'),
                     cursor: 'pointer', transition: 'all 0.2s ease',
                 } : {
                     position: 'relative',
@@ -270,22 +274,22 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: open ? 'rgba(96,165,250,0.18)' : 'rgba(20,20,26,0.95)',
                     border: '1px solid',
-                    borderColor: open ? 'rgba(96,165,250,0.55)' : (count ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
-                    color: count ? '#60a5fa' : '#a1a1aa',
+                    borderColor: open ? 'rgba(96,165,250,0.55)' : (badgeCount ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
+                    color: badgeCount ? '#60a5fa' : '#a1a1aa',
                     cursor: 'pointer',
                     boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
                     transition: 'all 0.2s ease',
                 }}
             >
-                <ListChecks size={inline ? 14 : 20} style={{ animation: count ? 'deusDockPulse 1.8s infinite' : 'none' }} />
-                {count > 0 && (
+                <ListChecks size={inline ? 14 : 20} style={{ animation: badgeCount ? 'deusDockPulse 1.8s infinite' : 'none' }} />
+                {badgeCount > 0 && (
                     <span style={{
                         position: 'absolute', top: -6, right: -6, minWidth: inline ? 15 : 18, height: inline ? 15 : 18, padding: '0 4px',
                         borderRadius: 10, background: '#3b82f6', color: '#fff',
                         fontSize: inline ? 9 : 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center',
                         boxShadow: '0 0 0 2px var(--bg-primary, rgba(16,16,20,0.95))',
                     }}>
-                        {count > 99 ? '99+' : count}
+                        {badgeCount > 99 ? '99+' : badgeCount}
                     </span>
                 )}
             </button>
