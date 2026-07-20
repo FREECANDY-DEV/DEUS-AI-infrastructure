@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCw, ExternalLink, Globe, ArrowLeft, ArrowRight } from 'lucide-react';
 
-const DEFAULT_URL = 'http://127.0.0.1:5000';
+const DEFAULT_URL = 'http://127.0.0.1:3000';
 const STORAGE_KEY = 'deus_project_preview_url';
 
 const guessUrlFromTasks = (tasks) => {
@@ -14,9 +14,9 @@ const guessUrlFromTasks = (tasks) => {
             const port = portMatch[1];
             if (port !== '3001') return `http://127.0.0.1:${port}`;
         }
-        if (/\b(flask|uvicorn|gunicorn|http\.server)\b/i.test(cmd)) return 'http://127.0.0.1:5000';
+        if (/\b(flask|uvicorn|gunicorn|http\.server|python\s+-m\s+http\.server)\b/i.test(cmd)) return 'http://127.0.0.1:5000';
         if (/\b(vite|next\s+dev|npm\s+run\s+dev|yarn\s+dev)\b/i.test(cmd)) return 'http://127.0.0.1:5173';
-        if (/\b(react-scripts|webpack-dev-server)\b/i.test(cmd)) return 'http://127.0.0.1:3000';
+        if (/\b(react-scripts|webpack-dev-server|npm\s+start|yarn\s+start)\b/i.test(cmd)) return 'http://127.0.0.1:3000';
     }
     return null;
 };
@@ -25,8 +25,9 @@ const guessUrlFromTasks = (tasks) => {
  * In-editor live preview of the project website (iframe).
  */
 const ProjectPreview = ({ chatId }) => {
+    const storageKey = `deus_project_preview_url_${chatId || 'default'}`;
     const [url, setUrl] = useState(() => {
-        try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_URL; } catch (_) { return DEFAULT_URL; }
+        try { return localStorage.getItem(storageKey) || DEFAULT_URL; } catch (_) { return DEFAULT_URL; }
     });
     const [inputUrl, setInputUrl] = useState(url);
     const [frameKey, setFrameKey] = useState(0);
@@ -43,8 +44,8 @@ const ProjectPreview = ({ chatId }) => {
         setLoading(true);
         setError('');
         setFrameKey((k) => k + 1);
-        try { localStorage.setItem(STORAGE_KEY, u); } catch (_) {}
-    }, []);
+        try { localStorage.setItem(storageKey, u); } catch (_) {}
+    }, [storageKey]);
 
     useEffect(() => {
         let cancelled = false;
@@ -54,7 +55,7 @@ const ProjectPreview = ({ chatId }) => {
                 const res = await fetch(`http://localhost:3001/api/tasks${q}`);
                 const tasks = await res.json().catch(() => []);
                 const guessed = guessUrlFromTasks(tasks);
-                if (!cancelled && guessed && !localStorage.getItem(STORAGE_KEY)) {
+                if (!cancelled && guessed && !localStorage.getItem(storageKey)) {
                     applyUrl(guessed);
                 }
             } catch (_) { /* ignore */ }

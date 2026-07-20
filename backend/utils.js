@@ -103,7 +103,13 @@ const resolveInWorkspace = (req, reqPath, { permissions = 'workspace' } = {}) =>
     const raw = (reqPath === undefined || reqPath === null || reqPath === '') ? '.' : String(reqPath);
     let targetPath;
     if (path.isAbsolute(raw)) {
-        targetPath = path.resolve(raw);
+        // Auto-correct AI typos in absolute paths that point to a project directory
+        const codeMatch = raw.match(/[\\/]data[\\/]projects[\\/][^\\/]+[\\/]code[\\/](.*)/i);
+        if (codeMatch && codeMatch[1]) {
+            targetPath = path.resolve(root, codeMatch[1].replace(/^[/\\]+/, ''));
+        } else {
+            targetPath = path.resolve(raw);
+        }
     } else {
         const cleaned = raw.replace(/^[/\\]+/, '');
         targetPath = path.resolve(root, cleaned);
