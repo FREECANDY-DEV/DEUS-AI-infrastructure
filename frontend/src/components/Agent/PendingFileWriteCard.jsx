@@ -80,6 +80,8 @@ const PendingFileWriteCard = ({
     chatId,
     onApproved,
     onRejected,
+    onApproveAll,
+    showApproveAll = false,
     queueLabel = '',
     durationLabel = '',
     deleteRequested = false,
@@ -339,7 +341,7 @@ const PendingFileWriteCard = ({
                 originalContent={original}
                 modifiedContent={content}
                 diffParts={diffParts}
-                maxHeight={220}
+                maxHeight={140}
                 hideHeader
                 bare
             />
@@ -352,6 +354,7 @@ const PendingFileWriteCard = ({
                 busy={busy}
                 onReject={reject}
                 onApprove={approve}
+                onApproveAll={showApproveAll ? onApproveAll : undefined}
             />
         </div>
 
@@ -410,6 +413,7 @@ const PendingFileWriteCard = ({
                             busy={busy}
                             onReject={async () => { await reject(); setExpanded(false); }}
                             onApprove={async () => { await approve(); setExpanded(false); }}
+                            onApproveAll={showApproveAll ? onApproveAll : undefined}
                         />
                     </div>
                 </div>

@@ -2,7 +2,7 @@ import React from 'react';
 import { Check, X } from 'lucide-react';
 
 /** Footer Reject / Approve buttons matching the DEUS approval cards. */
-const ApprovalActionBar = ({ onReject, onApprove, busy = false, rejectLabel = 'Reject', approveLabel = 'Approve' }) => (
+const ApprovalActionBar = ({ onReject, onApprove, onApproveAll, busy = false, rejectLabel = 'Reject', approveLabel = 'Approve', approveAllLabel = 'Approve All' }) => (
     <div
         style={{
             display: 'flex',
@@ -42,6 +42,35 @@ const ApprovalActionBar = ({ onReject, onApprove, busy = false, rejectLabel = 'R
             <X size={13} strokeWidth={2.5} />
             {rejectLabel}
         </button>
+        {onApproveAll && (
+            <button
+                type="button"
+                disabled={busy}
+                onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!busy) onApproveAll?.(e);
+                }}
+                title={approveAllLabel}
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '5px 12px',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: busy ? 'wait' : 'pointer',
+                    background: 'transparent',
+                    color: '#60a5fa',
+                    border: '1px solid rgba(96, 165, 250, 0.45)',
+                    opacity: busy ? 0.55 : 1,
+                }}
+            >
+                <Check size={13} strokeWidth={2.5} />
+                {approveAllLabel}
+            </button>
+        )}
         <button
             type="button"
             disabled={busy}

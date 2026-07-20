@@ -85,8 +85,8 @@ const FileChangeReview = ({
                     maxHeight,
                     overflow: 'auto',
                     fontFamily: 'var(--font-mono, ui-monospace, Menlo, Consolas, monospace)',
-                    fontSize: 12,
-                    lineHeight: 1.55,
+                    fontSize: 11,
+                    lineHeight: 1.5,
                 }}
             >
                 {rows.length === 0 ? (

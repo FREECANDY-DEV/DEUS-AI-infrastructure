@@ -786,6 +786,8 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                             durationLabel={dur ? `⏱ ${dur}` : ''}
                                             onApproved={(finalContent) => onToolAction(idx, i, 'approved', { finalContent, alreadyCommitted: true })}
                                             onRejected={() => onToolAction(idx, i, 'rejected', { alreadyCommitted: true })}
+                                            onApproveAll={handleApproveAll}
+                                            showApproveAll={pendingIndexes.length > 1}
                                         />
                                     );
                                 }
