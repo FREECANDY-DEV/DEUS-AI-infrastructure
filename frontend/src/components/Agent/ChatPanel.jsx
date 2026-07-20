@@ -8,6 +8,7 @@ import PlanChecklist from './PlanChecklist';
 import GlobalTaskDock from '../GlobalTaskDock';
 import PendingFileWriteCard from './PendingFileWriteCard';
 import PendingCommandCard from './PendingCommandCard';
+import AsciiBackground from '../Sidebar/AsciiBackground';
 
 const TERMINAL_SHELL_STORAGE_KEY = 'deus_terminal_shell';
 
@@ -475,19 +476,39 @@ const ERROR_KIND_META = {
     error: { Icon: AlertTriangle, accent: '#ef4444' },
 };
 
-const deriveErrorInfoFromText = (text) => {
+const deriveErrorInfoFromText = (text, provider) => {
     const t = (text || '').toLowerCase();
-    if (t.includes('quota') || t.includes('rate limit') || t.includes('429') || t.includes('resource_exhausted') || t.includes('usage limit')) {
-        return { kind: 'quota', title: 'Usage limit reached', detail: 'The AI provider rejected the request because you hit your quota or rate limit.', hint: 'Wait a bit and retry, switch model/provider, or upgrade your plan.' };
+    // Ollama models don't have quotas — never classify local model errors as rate-limit issues
+    if (provider !== 'ollama' && (t.includes('quota') || t.includes('rate limit') || t.includes('429') || t.includes('resource_exhausted') || t.includes('usage limit'))) {
+        return { kind: 'quota', title: 'Rate Limit / Quota', detail: t, hint: 'Wait a bit and retry, or check your API setup.' };
     }
     if (t.includes('api key') || t.includes('unauthorized') || t.includes('401') || t.includes('403')) {
         return { kind: 'auth', title: 'Invalid or missing API key', detail: 'The provider could not authenticate the request.', hint: 'Check your API key in Settings.' };
     }
+    if (provider === 'ollama' && (t.includes('econnrefused') || t.includes('fetch failed') || t.includes('network') || t.includes('timeout') || t.includes('connection'))) {
+        return { kind: 'network', title: 'Ollama Connection Issue', detail: 'Could not reach the local Ollama server.', hint: 'Ensure Ollama is running locally (e.g. `ollama serve`) and the model is downloaded.' };
+    }
     return { kind: 'error', title: 'Something went wrong', detail: text || 'An unexpected error occurred.', hint: '' };
 };
 
-const ErrorCard = ({ info, fallbackText, onRetry }) => {
-    const data = info || deriveErrorInfoFromText(fallbackText);
+const sanitizeErrorInfo = (info, provider) => {
+    if (!info) return null;
+    // Local Ollama models do not have quotas; if the backend mistakenly identified an error
+    // as a quota error due to matching keywords, downgrade it to a generic local-model error.
+    if (provider === 'ollama' && info.kind === 'quota') {
+        return {
+            kind: 'error',
+            title: 'Ollama Error',
+            detail: info.detail || 'An error occurred with the local Ollama model.',
+            hint: 'Check if Ollama is running and the model is available. Try running `ollama serve` and `ollama list` to verify.'
+        };
+    }
+    return info;
+};
+
+const ErrorCard = ({ info, fallbackText, onRetry, provider }) => {
+    const actualProvider = info?.provider || provider;
+    const data = sanitizeErrorInfo(info, actualProvider) || deriveErrorInfoFromText(fallbackText, actualProvider);
     const meta = ERROR_KIND_META[data.kind] || ERROR_KIND_META.error;
     const { Icon, accent } = meta;
     return (
@@ -526,7 +547,7 @@ const ErrorCard = ({ info, fallbackText, onRetry }) => {
     );
 };
 
-const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId }) => {
+const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId, provider }) => {
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(msg.content);
     const [showRunMenuId, setShowRunMenuId] = useState(null);
@@ -986,7 +1007,27 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                     </div>
                 ) : (
                     (msg.isError || msg.errorInfo) ? (
-                        <ErrorCard info={msg.errorInfo} fallbackText={parsed.actualContent} onRetry={onRetry ? () => onRetry(idx) : null} />
+                        (() => {
+                            // Check if there's real AI content beyond just the error message
+                            const rawContent = parsed.actualContent || '';
+                            const errorTitle = msg.errorInfo?.title || '';
+                            const isOnlyError = !rawContent || rawContent.startsWith('### ⚠️') || rawContent.toLowerCase().startsWith(errorTitle.toLowerCase());
+                            if (isOnlyError) {
+                                return <ErrorCard info={msg.errorInfo} fallbackText={rawContent} onRetry={onRetry ? () => onRetry(idx) : null} provider={provider} />;
+                            }
+                            // Has real content + error: show content first, error card below
+                            const contentBeforeError = rawContent.split('### ⚠️')[0].trim();
+                            return (
+                                <>
+                                    <div className="markdown-body" dir="auto">
+                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{contentBeforeError}</ReactMarkdown>
+                                    </div>
+                                    <div style={{ marginTop: '12px' }}>
+                                        <ErrorCard info={msg.errorInfo} fallbackText={''} onRetry={onRetry ? () => onRetry(idx) : null} provider={provider} />
+                                    </div>
+                                </>
+                            );
+                        })()
                     ) : isUser || isSystem ? (
                         <div dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{parsed.actualContent}</div>
                     ) : (
@@ -1050,6 +1091,23 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
 
 const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles }) => {
     const [messages, setMessages] = useState([]);
+    const [pendingImages, setPendingImages] = useState([]);
+    const pendingImagesRef = useRef(pendingImages);
+    useEffect(() => { pendingImagesRef.current = pendingImages; }, [pendingImages]);
+
+    useEffect(() => {
+        // Initialize the animated matrix ASCII background if available
+        if (window.deusInitAsciiBackgrounds) {
+            window.deusInitAsciiBackgrounds(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (messages.length > 0 && window.deusResumeCompactAsciiBackground) {
+            window.deusResumeCompactAsciiBackground();
+        }
+    }, [messages.length]);
+
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [messageQueue, setMessageQueue] = useState([]);
@@ -1467,7 +1525,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         const trimmed = messages.slice(0, idx);
         if (trimmed.length === 0) return;
         setMessages(trimmed);
-        triggerGeneration(trimmed, chatId);
+        const resumeAssistant = trimmed[trimmed.length - 1].role === 'assistant';
+        triggerGeneration(trimmed, chatId, resumeAssistant);
     };
 
     const handleStop = () => {
@@ -1599,6 +1658,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 const finalMsgs = [...msgsArray, errMsg];
                 setMessages(finalMsgs);
                 await saveMessages(finalMsgs, targetChatId);
+                setLoading(false);
+                window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
                 return;
             }
 
@@ -1616,6 +1677,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 const finalMsgs = [...msgsArray, errMsg];
                 setMessages(finalMsgs);
                 await saveMessages(finalMsgs, targetChatId);
+                setLoading(false);
+                window.dispatchEvent(new CustomEvent('ai-thinking', { detail: false }));
                 return;
             }
 
@@ -1728,11 +1791,16 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (parsed.error) {
                                     const errContent = parsed.message?.content
                                         || `Error from backend: ${parsed.error}`;
+                                    // Preserve any text that was already streamed before the error
+                                    const preservedText = currentText ? cleanAssistantDisplayContent(currentText) : '';
+                                    const finalContent = preservedText
+                                        ? preservedText + '\n\n' + errContent
+                                        : errContent;
                                     finalMsgs = [...msgsArray, {
                                         role: 'assistant',
-                                        content: errContent,
+                                        content: finalContent,
                                         responseTime: totalTime,
-                                        isError: true,
+                                        isError: !preservedText, // Only mark as error if there's no real content
                                         errorInfo: parsed.errorInfo || parsed.message?.errorInfo || null
                                     }];
                                     setMessages(finalMsgs);
@@ -2438,36 +2506,40 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative' }}>
+                <div id="asciiBackgroundPattern" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 0.2 : 0, overflow: 'hidden', transition: 'opacity 0.5s' }}></div>
+                <div id="chatPatternBg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length > 0 ? 0.2 : 0, overflow: 'hidden', transition: 'opacity 0.5s' }}></div>
+                
                 {!chatId && (
-                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px' }}>
+                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px', zIndex: 1 }}>
                         <p style={{ fontSize: '14px' }}>Select or create a chat history to begin.</p>
                     </div>
                 )}
 
                 {chatId && messages.length === 0 && (
-                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px' }}>
-                        <Cpu size={32} style={{ opacity: 0.5, marginBottom: '8px' }} />
-                        <p style={{ fontSize: '14px' }}>I am ready to help you write code.</p>
+                    <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                        <AsciiBackground />
                     </div>
                 )}
 
                 {messages.map((msg, idx) => (
-                    <MessageBubble
-                        key={idx}
-                        msg={msg}
-                        idx={idx}
-                        liveToolOutput={liveToolOutput}
-                        toolStatuses={toolStatuses}
-                        toolTimings={toolTimings}
-                        onDelete={handleDeleteMsg}
-                        onEdit={handleEditMsg}
-                        onRewind={handleRewind}
-                        onToolAction={handleToolAction}
-                        onOpenFile={onOpenFile}
-                        onRetry={handleRetry}
-                        chatId={chatId}
-                    />
+                    <div key={idx} style={{ zIndex: 1 }}>
+                        <MessageBubble
+                            msg={msg}
+                            idx={idx}
+                            liveToolOutput={liveToolOutput}
+                            toolStatuses={toolStatuses}
+                            toolTimings={toolTimings}
+                            onDelete={handleDeleteMsg}
+                            onEdit={handleEditMsg}
+                            onRewind={handleRewind}
+                            onToolAction={handleToolAction}
+                            onOpenFile={onOpenFile}
+                            onRetry={handleRetry}
+                            chatId={chatId}
+                            provider={provider}
+                        />
+                    </div>
                 ))}
                 {loading && <ThinkingIndicator elapsed={elapsed} />}
                 {messageQueue.length > 0 && (

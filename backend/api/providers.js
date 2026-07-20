@@ -159,16 +159,37 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
         cancel: async () => {},
         status: 'starting',
     });
-    try {
-        run = await agent.send(prompt, { mode: 'agent' });
-    } catch (sendErr) {
-        if (!isMissing(sendErr)) {
-            cursorActiveRuns.delete(chatKey);
-            throw sendErr;
+    
+    let attempts = 0;
+    while (attempts < 3) {
+        attempts++;
+        try {
+            run = await agent.send(prompt, { mode: 'agent' });
+            break;
+        } catch (sendErr) {
+            const errStr = String(sendErr?.message || sendErr || '').toLowerCase();
+            if (isMissing(sendErr)) {
+                cursorAgents.delete(chatKey);
+                agent = await createAgent();
+                if (attempts < 3) continue;
+                cursorActiveRuns.delete(chatKey);
+                throw sendErr;
+            } else if (errStr.includes('quota') || errStr.includes('usage limit') || errStr.includes('resource_exhausted')) {
+                cursorActiveRuns.delete(chatKey);
+                throw sendErr;
+            } else if (errStr.includes('429') || errStr.includes('too many') || errStr.includes('rate limit')) {
+                if (attempts < 3) {
+                    console.log(`[cursor] Rate limit hit. Retrying in ${attempts * 5}s...`);
+                    await new Promise(resolve => setTimeout(resolve, attempts * 5000));
+                    continue;
+                }
+                cursorActiveRuns.delete(chatKey);
+                throw sendErr;
+            } else {
+                cursorActiveRuns.delete(chatKey);
+                throw sendErr;
+            }
         }
-        cursorAgents.delete(chatKey);
-        agent = await createAgent();
-        run = await agent.send(prompt, { mode: 'agent' });
     }
 
     if (isChatCancelled(chatKey)) {
@@ -337,7 +358,12 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
                 }
             } catch (streamErr) {
                 console.warn('[cursor] stream error:', streamErr?.message || streamErr);
-                // Fall through to wait() if streaming shape differs.
+                const errStr = String(streamErr?.message || streamErr || '').toLowerCase();
+                if (errStr.includes('quota') || errStr.includes('usage limit') || errStr.includes('resource_exhausted') || errStr.includes('429') || errStr.includes('rate limit') || errStr.includes('too many')) {
+                    streamErr.partialText = content;
+                    throw streamErr;
+                }
+                // Fall through to wait() if streaming shape differs but it's not a hard quota/rate limit error.
             }
         }
 
@@ -386,7 +412,9 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
         }
 
         if (result?.status === 'error' || result?.status === 'ERROR') {
-            throw new Error(result?.error?.message || finalText || 'Cursor run failed');
+            const err = new Error(result?.error?.message || finalText || 'Cursor run failed');
+            err.partialText = content;
+            throw err;
         }
 
         return {

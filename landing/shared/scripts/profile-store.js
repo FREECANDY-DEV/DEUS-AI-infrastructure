@@ -21,7 +21,14 @@
 
     const openDb = () => {
         if (dbPromise) return dbPromise;
+        let hasTimedOut = false;
         dbPromise = new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                hasTimedOut = true;
+                console.warn('DeusProfileStore DB open timed out');
+                dbPromise = null;
+                reject(new Error('DB_OPEN_TIMEOUT'));
+            }, 30000);
             const req = indexedDB.open(DB_NAME, DB_VERSION);
             req.onupgradeneeded = (ev) => {
                 const db = ev.target.result;
@@ -39,14 +46,27 @@
                 }
             };
             req.onsuccess = () => {
+                clearTimeout(timeout);
                 const db = req.result;
+                if (hasTimedOut) {
+                    try { db.close(); } catch (e) {}
+                    return;
+                }
                 db.onversionchange = () => {
                     db.close();
                     dbPromise = null;
                 };
                 resolve(db);
             };
-            req.onerror = () => reject(req.error);
+            req.onerror = () => {
+                clearTimeout(timeout);
+                if (!hasTimedOut) reject(req.error);
+            };
+            req.onblocked = () => {
+                clearTimeout(timeout);
+                console.warn('DeusProfileStore DB open blocked');
+                reject(new Error('DB_BLOCKED'));
+            };
         });
         return dbPromise;
     };
@@ -54,8 +74,11 @@
     const closeDb = async () => {
         if (dbPromise) {
             try {
-                const db = await dbPromise;
-                db.close();
+                const db = await Promise.race([
+                    dbPromise,
+                    new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 500))
+                ]);
+                if (db && typeof db.close === 'function') db.close();
             } catch (e) { /* ignore */ }
             dbPromise = null;
         }
@@ -64,41 +87,62 @@
     const deleteDb = async () => {
         await closeDb();
         return new Promise((resolve, reject) => {
-            const req = indexedDB.deleteDatabase(DB_NAME);
-            req.onsuccess = () => resolve();
-            req.onerror = () => reject(req.error);
-            req.onblocked = () => resolve(); // continue if blocked
+            const timeout = setTimeout(() => {
+                console.warn('DB delete timed out');
+                resolve(); // Treat timeout as success to prevent hangs
+            }, 2000);
+            try {
+                const req = indexedDB.deleteDatabase(DB_NAME);
+                req.onsuccess = () => { clearTimeout(timeout); resolve(); };
+                req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+                req.onblocked = () => { clearTimeout(timeout); resolve(); }; // continue if blocked
+            } catch (e) {
+                clearTimeout(timeout);
+                reject(e);
+            }
         });
     };
 
     const txGet = (storeName, key) => openDb().then(db => new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).get(key);
-        req.onsuccess = () => resolve(req.result ?? null);
-        req.onerror = () => reject(req.error);
+        const timeout = setTimeout(() => reject(new Error('TX_GET_TIMEOUT')), 30000);
+        try {
+            const tx = db.transaction(storeName, 'readonly');
+            const req = tx.objectStore(storeName).get(key);
+            req.onsuccess = () => { clearTimeout(timeout); resolve(req.result ?? null); };
+            req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+        } catch(e) { clearTimeout(timeout); reject(e); }
     }));
 
     const txPut = (storeName, value, key) => openDb().then(db => new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        const req = key !== undefined
-            ? tx.objectStore(storeName).put(value, key)
-            : tx.objectStore(storeName).put(value);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        const timeout = setTimeout(() => reject(new Error('TX_PUT_TIMEOUT')), 30000);
+        try {
+            const tx = db.transaction(storeName, 'readwrite');
+            const req = key !== undefined
+                ? tx.objectStore(storeName).put(value, key)
+                : tx.objectStore(storeName).put(value);
+            req.onsuccess = () => { clearTimeout(timeout); resolve(); };
+            req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+        } catch(e) { clearTimeout(timeout); reject(e); }
     }));
 
     const txDelete = (storeName, key) => openDb().then(db => new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        const req = tx.objectStore(storeName).delete(key);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        const timeout = setTimeout(() => reject(new Error('TX_DELETE_TIMEOUT')), 30000);
+        try {
+            const tx = db.transaction(storeName, 'readwrite');
+            const req = tx.objectStore(storeName).delete(key);
+            req.onsuccess = () => { clearTimeout(timeout); resolve(); };
+            req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+        } catch(e) { clearTimeout(timeout); reject(e); }
     }));
 
     const txClear = (storeName) => openDb().then(db => new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        const req = tx.objectStore(storeName).clear();
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        const timeout = setTimeout(() => reject(new Error('TX_CLEAR_TIMEOUT')), 30000);
+        try {
+            const tx = db.transaction(storeName, 'readwrite');
+            const req = tx.objectStore(storeName).clear();
+            req.onsuccess = () => { clearTimeout(timeout); resolve(); };
+            req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+        } catch(e) { clearTimeout(timeout); reject(e); }
     }));
 
     const normalizeRecord = (rec) => {
@@ -118,18 +162,24 @@
     const hasAny = async () => {
         const db = await openDb();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(PROFILES_STORE, 'readonly');
-            const req = tx.objectStore(PROFILES_STORE).openCursor();
-            req.onsuccess = () => resolve(!!req.result);
-            req.onerror = () => reject(req.error);
+            const timeout = setTimeout(() => reject(new Error('HAS_ANY_TIMEOUT')), 30000);
+            try {
+                const tx = db.transaction(PROFILES_STORE, 'readonly');
+                const req = tx.objectStore(PROFILES_STORE).openCursor();
+                req.onsuccess = () => { clearTimeout(timeout); resolve(!!req.result); };
+                req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+            } catch(e) { clearTimeout(timeout); reject(e); }
         });
     };
 
     const countRecords = () => openDb().then(db => new Promise((resolve, reject) => {
-        const tx = db.transaction(PROFILES_STORE, 'readonly');
-        const req = tx.objectStore(PROFILES_STORE).count();
-        req.onsuccess = () => resolve(req.result || 0);
-        req.onerror = () => reject(req.error);
+        const timeout = setTimeout(() => reject(new Error('COUNT_TIMEOUT')), 30000);
+        try {
+            const tx = db.transaction(PROFILES_STORE, 'readonly');
+            const req = tx.objectStore(PROFILES_STORE).count();
+            req.onsuccess = () => { clearTimeout(timeout); resolve(req.result || 0); };
+            req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+        } catch(e) { clearTimeout(timeout); reject(e); }
     }));
 
     const count = async () => {
@@ -405,27 +455,32 @@
     };
 
     const hasLegacyArchive = async () => {
-        const archiveMeta = await txGet(ARCHIVE_STORE, LEGACY_META_KEY);
-        if (archiveMeta?.shards > 0) {
-            return { present: true, count: archiveMeta.count || 0, shards: archiveMeta.shards };
-        }
-        const legacy = await txGet(ARCHIVE_STORE, LEGACY_KEY);
-        if (Array.isArray(legacy) && legacy.length) {
-            return { present: true, count: legacy.length, shards: 0 };
-        }
-        const shard0 = await txGet(ARCHIVE_STORE, SHARD_PREFIX + '0');
-        if (Array.isArray(shard0) && shard0.length) {
-            let shards = 1;
-            let count = shard0.length;
-            for (let s = 1; s < 512; s++) {
-                const shard = await txGet(ARCHIVE_STORE, SHARD_PREFIX + s);
-                if (!Array.isArray(shard) || !shard.length) break;
-                shards++;
-                count += shard.length;
+        try {
+            const archiveMeta = await txGet(ARCHIVE_STORE, LEGACY_META_KEY);
+            if (archiveMeta?.shards > 0) {
+                return { present: true, count: archiveMeta.count || 0, shards: archiveMeta.shards };
             }
-            return { present: true, count, shards, orphan: true };
+            const legacy = await txGet(ARCHIVE_STORE, LEGACY_KEY);
+            if (Array.isArray(legacy) && legacy.length) {
+                return { present: true, count: legacy.length, shards: 0 };
+            }
+            const shard0 = await txGet(ARCHIVE_STORE, SHARD_PREFIX + '0');
+            if (Array.isArray(shard0) && shard0.length) {
+                let shards = 1;
+                let count = shard0.length;
+                for (let s = 1; s < 512; s++) {
+                    const next = await txGet(ARCHIVE_STORE, SHARD_PREFIX + s);
+                    if (!Array.isArray(next) || !next.length) break;
+                    shards++;
+                    count += next.length;
+                }
+                return { present: true, count, shards, orphan: true };
+            }
+            return { present: false, count: 0, shards: 0 };
+        } catch (e) {
+            console.warn('hasLegacyArchive failed:', e.message);
+            return { present: false, count: 0, shards: 0 };
         }
-        return { present: false, count: 0, shards: 0 };
     };
 
     const clearLegacyArchive = async () => {

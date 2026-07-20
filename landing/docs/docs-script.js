@@ -2034,7 +2034,13 @@
 
         const promoteArchiveToProfileStore = async () => {
             if (profileStoreMode || typeof DeusProfileStore === 'undefined') return;
-            await DeusProfileStore.openDb();
+            try {
+                await DeusProfileStore.openDb();
+            } catch (e) {
+                console.error('Failed to open Profile Store:', e);
+                alert('Your browser database is locked and timed out. Please fully close all tabs and restart your browser to unblock it.');
+                throw e;
+            }
             const imported = dossiers.filter(d => !d.isDefault && d.id !== DEUS_PERSONA_ID);
             profileStoreMode = true;
             archiveProfileCount = imported.length;
@@ -2054,11 +2060,9 @@
 
         const ensureProfileStoreForImport = async (file, pipeline) => {
             if (profileStoreMode) return;
-            const expectedRows = pipeline?.rowsTotal || importState.pipelineMeta?.rowsTotal || 0;
-            const large = getArchiveCount() >= PROFILE_STORE_THRESHOLD
-                || expectedRows >= 250
-                || (file?.size || 0) > 256 * 1024;
-            if (large) await promoteArchiveToProfileStore();
+            if (typeof DeusProfileStore !== 'undefined') {
+                await promoteArchiveToProfileStore();
+            }
         };
 
         const persistProfileRecord = async (doc, { isNew = false } = {}) => {
@@ -2390,7 +2394,7 @@
             dossierGrid.appendChild(loadHint);
         };
 
-        const renderGridSkeleton = (message = 'Loading archive…') => {
+        const renderGridSkeleton = (message = 'Opening database…') => {
             gridRenderGen++;
             dossierGrid.innerHTML = '';
             dossierGrid.classList.add('is-loading-profiles');
@@ -2406,10 +2410,9 @@
             }
 
             const loadHint = document.createElement('div');
-            loadHint.className = requiresSearchToBrowse() ? 'grid-search-empty' : 'grid-load-hint';
+            loadHint.className = 'grid-load-hint';
             loadHint.id = 'gridLoadHint';
             if (requiresSearchToBrowse()) {
-                loadHint.innerHTML = `<div class="grid-search-empty-title">Loading archive summary…</div>`;
                 dossierGrid.appendChild(loadHint);
                 renderArchiveSummaryPanel(loadHint);
                 return;
@@ -2434,7 +2437,7 @@
             dossierForm.style.display = 'none';
             setGridControlsVisible(true);
             renderFilterBar();
-            renderGridSkeleton('Loading archive…');
+            renderGridSkeleton('Opening database…');
             updateDocsBackButton();
         };
 
@@ -3213,6 +3216,8 @@
         const invalidateArchiveSourceStatsCache = () => {
             archiveSourceStatsCache = null;
             archiveSourceStatsPromise = null;
+            localStorage.removeItem('deus_docs_archive_stats');
+            localStorage.removeItem('deus_docs_archive_total');
         };
 
         const getDbSourceKey = (src) => {
@@ -3369,47 +3374,69 @@
 
         const renderArchiveSummaryPanel = async (panel) => {
             if (!panel?.isConnected) return;
-            const total = getArchiveCount();
-            let stats = [];
+
+            const drawStats = (statsArray, totalCount) => {
+                if (!panel.isConnected) return;
+                const listHtml = statsArray.length
+                    ? statsArray.map(row => `
+                        <div class="grid-db-source-row">
+                            <span class="grid-db-source-name">${escapeHtml(row.label)}</span>
+                            <span class="grid-db-source-count">${Number(row.count).toLocaleString()} profiles</span>
+                        </div>
+                    `).join('')
+                    : `<div class="grid-db-source-empty">No imported databases yet. Use <strong>+ Import database</strong> to add profiles.</div>`;
+                panel.innerHTML = `
+                    <div class="grid-search-empty-title">Archive databases</div>
+                    <div class="grid-db-source-list">${listHtml}</div>
+                    <div class="grid-search-empty-total">${Number(totalCount).toLocaleString()} total profiles</div>
+                    <div class="grid-search-empty-sub">Type at least ${getMinSearchQueryLength()} characters in the search box to query ${Number(totalCount).toLocaleString()} profiles. Data stays in your local database and loads on demand.</div>
+                `;
+            };
+
+            let cachedStats = null;
+            let cachedTotal = 0;
             try {
-                stats = await getArchiveSourceStats();
+                const c = localStorage.getItem('deus_docs_archive_stats');
+                const t = localStorage.getItem('deus_docs_archive_total');
+                if (c) cachedStats = JSON.parse(c);
+                if (t) cachedTotal = Number(t) || 0;
+            } catch(e) {}
+
+            if (cachedStats) {
+                drawStats(cachedStats, cachedTotal);
+            } else {
+                panel.innerHTML = `<div class="grid-search-empty-title">Loading archive summary…</div>`;
+            }
+
+            try {
+                const stats = await getArchiveSourceStats();
+                const total = getArchiveCount();
+                
+                // Normalize stats to precisely match the actual DB total
+                if (stats.length > 0 && total > 0) {
+                    const statsSum = stats.reduce((sum, row) => sum + row.count, 0);
+                    if (statsSum !== total && statsSum > 0) {
+                        const ratio = total / statsSum;
+                        let runningSum = 0;
+                        for (let i = 0; i < stats.length; i++) {
+                            if (i === stats.length - 1) {
+                                stats[i].count = total - runningSum;
+                            } else {
+                                stats[i].count = Math.round(stats[i].count * ratio);
+                                runningSum += stats[i].count;
+                            }
+                        }
+                    }
+                } else if (stats.length > 0 && total === 0) {
+                    stats.forEach(s => s.count = 0);
+                }
+
+                localStorage.setItem('deus_docs_archive_stats', JSON.stringify(stats));
+                localStorage.setItem('deus_docs_archive_total', String(total));
+                drawStats(stats, total);
             } catch (e) {
                 console.warn('Archive source stats failed', e);
             }
-            
-            // Normalize stats to precisely match the actual DB total
-            if (stats.length > 0 && total > 0) {
-                const statsSum = stats.reduce((sum, row) => sum + row.count, 0);
-                if (statsSum !== total && statsSum > 0) {
-                    const ratio = total / statsSum;
-                    let runningSum = 0;
-                    for (let i = 0; i < stats.length; i++) {
-                        if (i === stats.length - 1) {
-                            stats[i].count = total - runningSum;
-                        } else {
-                            stats[i].count = Math.round(stats[i].count * ratio);
-                            runningSum += stats[i].count;
-                        }
-                    }
-                }
-            } else if (stats.length > 0 && total === 0) {
-                stats.forEach(s => s.count = 0);
-            }
-
-            const listHtml = stats.length
-                ? stats.map(row => `
-                    <div class="grid-db-source-row">
-                        <span class="grid-db-source-name">${escapeHtml(row.label)}</span>
-                        <span class="grid-db-source-count">${Number(row.count).toLocaleString()} profiles</span>
-                    </div>
-                `).join('')
-                : `<div class="grid-db-source-empty">No imported databases yet. Use <strong>+ Import database</strong> to add profiles.</div>`;
-            panel.innerHTML = `
-                <div class="grid-search-empty-title">Archive databases</div>
-                <div class="grid-db-source-list">${listHtml}</div>
-                <div class="grid-search-empty-total">${Number(total).toLocaleString()} total profiles</div>
-                <div class="grid-search-empty-sub">Type at least ${getMinSearchQueryLength()} characters in the search box to query ${Number(total).toLocaleString()} profiles. Data stays in your local database and loads on demand.</div>
-            `;
         };
 
         const idbLoadDossiers = async () => {
@@ -3480,17 +3507,25 @@
 
         const archiveNeedsLegacyMigration = async () => {
             if (typeof DeusProfileStore === 'undefined') return false;
-            const legacy = await DeusProfileStore.hasLegacyArchive();
-            if (legacy.present) return true;
+            try {
+                const legacy = await DeusProfileStore.hasLegacyArchive();
+                if (legacy.present) return true;
+            } catch (e) {
+                console.warn('Failed checking legacy archive:', e.message);
+            }
             return false;
         };
 
         const syncArchiveProfileCountFromStore = async () => {
             if (!profileStoreMode || typeof DeusProfileStore === 'undefined') return archiveProfileCount;
-            const legacy = await DeusProfileStore.hasLegacyArchive();
-            if (legacy.present) {
-                archiveProfileCount = Math.max(legacy.count || 0, archiveProfileCount);
-                return archiveProfileCount;
+            try {
+                const legacy = await DeusProfileStore.hasLegacyArchive();
+                if (legacy.present) {
+                    archiveProfileCount = Math.max(legacy.count || 0, archiveProfileCount);
+                    return archiveProfileCount;
+                }
+            } catch (e) {
+                console.warn('Failed syncing legacy profile count:', e.message);
             }
             try {
                 const meta = await DeusProfileStore.getMeta();
@@ -3608,13 +3643,21 @@
             let legacyCount = 0;
 
             if (typeof DeusProfileStore !== 'undefined') {
-                await DeusProfileStore.openDb();
-                const meta = await DeusProfileStore.getMeta();
-                if (meta?.count != null) storeCount = meta.count;
-                storeReady = await DeusProfileStore.hasAny();
+                try {
+                    await DeusProfileStore.openDb();
+                    const meta = await DeusProfileStore.getMeta();
+                    if (meta?.count != null) storeCount = meta.count;
+                    storeReady = await DeusProfileStore.hasAny();
+                } catch (e) {
+                    console.warn('DeusProfileStore boot failed', e);
+                }
             }
 
-            legacyCount = await readLegacyArchiveCountFast();
+            try {
+                legacyCount = await readLegacyArchiveCountFast();
+            } catch (e) {
+                console.warn('Legacy archive read failed', e);
+            }
             const totalEstimate = Math.max(storeCount, legacyCount);
 
             if (storeReady) {
@@ -4703,6 +4746,12 @@
 
         const openImportIdb = () => new Promise((resolve, reject) => {
             if (globalImportIdb) return resolve(globalImportIdb);
+            let hasTimedOut = false;
+            const timeout = setTimeout(() => {
+                hasTimedOut = true;
+                console.warn('Import IDB open timed out');
+                reject(new Error('DB_OPEN_TIMEOUT'));
+            }, 30000);
             const req = indexedDB.open(IMPORT_IDB_NAME, IMPORT_IDB_VERSION);
             req.onupgradeneeded = (ev) => {
                 const db = ev.target.result;
@@ -4720,6 +4769,11 @@
                 }
             };
             req.onsuccess = () => {
+                clearTimeout(timeout);
+                if (hasTimedOut) {
+                    try { req.result.close(); } catch (e) {}
+                    return;
+                }
                 globalImportIdb = req.result;
                 globalImportIdb.onversionchange = () => {
                     if (globalImportIdb) globalImportIdb.close();
@@ -4727,14 +4781,37 @@
                 };
                 resolve(globalImportIdb);
             };
-            req.onerror = () => reject(req.error);
+            req.onerror = () => {
+                clearTimeout(timeout);
+                if (!hasTimedOut) reject(req.error);
+            };
+            req.onblocked = () => {
+                clearTimeout(timeout);
+                if (!hasTimedOut) {
+                    console.warn('Import IDB open blocked');
+                    reject(new Error('DB_BLOCKED'));
+                }
+            };
         });
 
         const idbArchiveGet = (db, key) => new Promise((resolve, reject) => {
-            const tx = db.transaction(DOCS_ARCHIVE_STORE, 'readonly');
-            const req = tx.objectStore(DOCS_ARCHIVE_STORE).get(key);
-            req.onsuccess = () => resolve(req.result ?? null);
-            req.onerror = () => reject(req.error);
+            const timeout = setTimeout(() => reject(new Error('IDB_GET_TIMEOUT')), 2000);
+            try {
+                const tx = db.transaction(DOCS_ARCHIVE_STORE, 'readonly');
+                const store = tx.objectStore(DOCS_ARCHIVE_STORE);
+                const req = store.get(key);
+                req.onsuccess = () => {
+                    clearTimeout(timeout);
+                    resolve(req.result ?? null);
+                };
+                req.onerror = () => {
+                    clearTimeout(timeout);
+                    reject(req.error);
+                };
+            } catch (e) {
+                clearTimeout(timeout);
+                reject(e);
+            }
         });
 
         const idbArchivePut = (db, key, value) => new Promise((resolve, reject) => {
@@ -4817,10 +4894,19 @@
             try {
                 const db = await openImportIdb();
                 await new Promise((resolve, reject) => {
-                    const tx = db.transaction(IMPORT_IDB_STORE, 'readwrite');
-                    tx.objectStore(IMPORT_IDB_STORE).delete(jobId);
-                    tx.oncomplete = () => { db.close(); resolve(); };
-                    tx.onerror = () => { db.close(); reject(tx.error); };
+                    const timeout = setTimeout(() => {
+                        console.warn('idbDeleteFile timed out');
+                        resolve(); // Treat as success
+                    }, 2000);
+                    try {
+                        const tx = db.transaction(IMPORT_IDB_STORE, 'readwrite');
+                        tx.objectStore(IMPORT_IDB_STORE).delete(jobId);
+                        tx.oncomplete = () => { clearTimeout(timeout); db.close(); resolve(); };
+                        tx.onerror = () => { clearTimeout(timeout); db.close(); reject(tx.error); };
+                    } catch (e) {
+                        clearTimeout(timeout);
+                        reject(e);
+                    }
                 });
             } catch (e) { /* ignore */ }
         };
@@ -5075,13 +5161,23 @@
             try {
                 closeImportIdb(); // Close our global connection before deleting!
                 await new Promise((resolve, reject) => {
-                    const req = indexedDB.deleteDatabase(IMPORT_IDB_NAME);
-                    req.onsuccess = () => resolve();
-                    req.onerror = () => reject(req.error);
-                    req.onblocked = () => {
-                        console.warn('Database delete blocked');
-                        resolve(); // continue if blocked
-                    };
+                    const timeout = setTimeout(() => {
+                        console.warn('IMPORT_IDB delete timed out');
+                        resolve(); // Treat as success to prevent UI hang
+                    }, 2000);
+                    try {
+                        const req = indexedDB.deleteDatabase(IMPORT_IDB_NAME);
+                        req.onsuccess = () => { clearTimeout(timeout); resolve(); };
+                        req.onerror = () => { clearTimeout(timeout); reject(req.error); };
+                        req.onblocked = () => {
+                            console.warn('Database delete blocked');
+                            clearTimeout(timeout);
+                            resolve(); // continue if blocked
+                        };
+                    } catch (e) {
+                        clearTimeout(timeout);
+                        reject(e);
+                    }
                 });
             } catch (e) { /* ignore */ }
             try { fetch('/api/archive', { method: 'DELETE' }).catch(() => {}); } catch (e) {}
@@ -5939,7 +6035,8 @@
                 const lines = combined.split(/\r?\n/);
                 state.partial = (state.bytePos < file.size) ? (lines.pop() || '') : '';
 
-                for (const line of lines) {
+                for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+                    const line = lines[lineIndex];
                     if (!line.trim()) continue;
                     if (!state.headerDone) {
                         const cols = parseLineFields(line, delim);
@@ -5958,7 +6055,13 @@
                     const obj = {};
                     cols.forEach((c, i) => { obj[c] = vals[i] ?? ''; });
                     if (Object.values(obj).some(v => String(v).trim())) rows.push(obj);
-                    if (rows.length >= batchSize) break;
+                    if (rows.length >= batchSize) {
+                        const remaining = lines.slice(lineIndex + 1);
+                        if (remaining.length > 0) {
+                            state.partial = remaining.join('\n') + (state.partial ? '\n' + state.partial : '');
+                        }
+                        break;
+                    }
                 }
             }
             return rows;
@@ -6433,12 +6536,21 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
         const processStructuredBatch = async (batch, file, matchIndex, signal) => {
             const useFast = batch.directMap || canDirectMapColumns(batch.columns) || importState.pipelineMeta?.forceDirectMap;
             if (useFast) {
-                const records = [];
+                let records = [];
                 for (let i = 0; i < batch.rows.length; i++) {
                     const rec = mapRowToPersonaDirect(batch.columns, batch.rows[i], batch.table, file, batch, { fast: true });
                     if (rec) records.push(rec);
+                    if (records.length >= 2500) {
+                        processImportRecords(records, matchIndex);
+                        records = [];
+                        await flushProfileStorePending(true);
+                        await yieldToMainThread();
+                    }
                 }
-                if (records.length) processImportRecords(records, matchIndex);
+                if (records.length) {
+                    processImportRecords(records, matchIndex);
+                    await flushProfileStorePending(true);
+                }
                 return;
             }
             const userContent = buildStructuredUserContent(batch, file);
@@ -6493,46 +6605,32 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
             return finalizeImportRecord(rec, [], { _rawLine: line }, file, batch, { fast: true });
         };
 
-        const processDelimitedTextLines = (lines, delim, columns, file, batch, matchIndex, skipHeader = false) => {
-            const records = [];
-            let cols = columns;
-            let startIdx = 0;
-            if (!cols && lines.length) {
-                if (delim === DASH_FIELD_DELIM) {
-                    cols = inferDashFieldColumns(parseLineFields(lines[0], delim));
-                    startIdx = 0;
-                } else {
-                    const first = parseLineFields(lines[0], delim);
-                    if (first.length >= 3) {
-                        cols = first.map((c, i) => String(c || '').trim() || `col_${i}`);
-                        startIdx = 1;
-                    }
-                }
-            } else if (skipHeader && lines.length) {
-                startIdx = 1;
-            }
-            if (!cols) return 0;
-            for (let i = startIdx; i < lines.length; i++) {
+        const processDelimitedTextLines = async (lines, delim, columns, file, batch, matchIndex, skipHeader) => {
+            let records = [];
+            for (let i = skipHeader ? 1 : 0; i < lines.length; i++) {
                 const line = lines[i];
-                if (!line || !line.trim()) continue;
                 const vals = parseLineFields(line, delim);
-                if (vals.length < 2) {
-                    const rec = importHeuristicLine(line, file, batch);
-                    if (rec) records.push(rec);
-                    continue;
-                }
-                const lineCols = delim === DASH_FIELD_DELIM ? inferDashFieldColumns(vals) : cols;
-                const obj = { _rawLine: line };
-                lineCols.forEach((c, j) => { obj[c] = vals[j] ?? ''; });
-                if (!Object.values(obj).some(v => String(v).trim())) continue;
-                const rec = mapRowToPersonaDirect(lineCols, obj, file.name, file, batch, { fast: true });
+                if (!vals.length || (columns && vals.length < columns.length - 2)) continue;
+                const cols = columns || vals.map((_, i) => `col_${i}`);
+                const obj = {};
+                cols.forEach((c, idx) => { obj[c] = vals[idx] ?? ''; });
+                const rec = mapRowToPersonaDirect(cols, obj, file.name, file, batch, { fast: true });
                 if (rec) records.push(rec);
+                if (records.length >= 2500) {
+                    processImportRecords(records, matchIndex);
+                    records = [];
+                    await flushProfileStorePending(true);
+                    await yieldToMainThread();
+                }
             }
-            if (records.length) processImportRecords(records, matchIndex);
+            if (records.length) {
+                processImportRecords(records, matchIndex);
+                await flushProfileStorePending(true);
+            }
             return records.length;
         };
 
-        const processTextBatchHeuristic = (batch, file, matchIndex) => {
+        const processTextBatchHeuristic = async (batch, file, matchIndex) => {
             const text = batch.rawText || '';
             if (!text.trim()) return;
             const lines = text.split(/\r?\n/).filter(l => l.trim());
@@ -6582,19 +6680,26 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
                     importState.pipelineMeta = meta;
                     const skipHeader = delim !== DASH_FIELD_DELIM && !!columns && !meta.headerSkipped && (batch.batchIndex || 0) === 0 && (importState.bytesProcessed || 0) === 0;
                     if (skipHeader) meta.headerSkipped = true;
-                    processDelimitedTextLines(lines, delim, columns, file, batch, matchIndex, skipHeader);
+                    await processDelimitedTextLines(lines, delim, columns, file, batch, matchIndex, skipHeader);
                     return;
                 }
             }
 
-            const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-            const phoneRe = /(?:\+?\d[\d\s\-().]{7,}\d)/g;
-            const records = [];
-            lines.forEach(line => {
-                const finalized = importHeuristicLine(line, file, batch);
+            let records = [];
+            for (let i = 0; i < lines.length; i++) {
+                const finalized = importHeuristicLine(lines[i], file, batch);
                 if (finalized) records.push(finalized);
-            });
-            if (records.length) processImportRecords(records, matchIndex);
+                if (records.length >= 2500) {
+                    processImportRecords(records, matchIndex);
+                    records = [];
+                    await flushProfileStorePending(true);
+                    await yieldToMainThread();
+                }
+            }
+            if (records.length) {
+                processImportRecords(records, matchIndex);
+                await flushProfileStorePending(true);
+            }
         };
 
         const processTextBatch = async (batch, file, matchIndex, signal) => {
@@ -6602,7 +6707,7 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
                 || importState.pipelineMeta?.mega
                 || importState.pipelineMeta?.textStreamState;
             if (useHeuristic) {
-                processTextBatchHeuristic(batch, file, matchIndex);
+                await processTextBatchHeuristic(batch, file, matchIndex);
                 return;
             }
             const aiText = trimChunkForAi(batch.rawText || '');
@@ -6732,7 +6837,11 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
         };
 
         const buildMatchIndexForImport = async (onProgress) => {
-            if (shouldSkipFullMatchIndexBuild()) return createEmptyMatchIndex();
+            if (shouldSkipFullMatchIndexBuild()) {
+                const idx = createEmptyMatchIndex();
+                idx.chunked = true;
+                return idx;
+            }
             const archiveTotal = getArchiveCount();
             if (archiveTotal > 50000 || profileStoreMode) {
                 return buildMatchIndexAsync(onProgress);
@@ -8057,6 +8166,7 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
                 lastImportArchiveUiCount = archiveTotal;
                 let lastSaveAt = startBatch;
                 let lastJobSaveAt = startBatch;
+                let recordsSinceMacroRestart = 0;
                 const totalBatches = importState.totalChunks;
                 const useKeyset = !!pipeline.cursors;
                 const useStreaming = !!pipeline.streaming || (pipeline.textHeuristic && !!pipeline.streaming);
@@ -8185,6 +8295,11 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
 
                     b++;
                     importState.currentChunk = b;
+                    await flushProfileStorePending();
+                    if (matchIndex && matchIndex.chunked) {
+                        matchIndex.byEmail = {}; matchIndex.byPhone = {}; matchIndex.byName = {}; matchIndex.byFbId = {}; matchIndex.byId = {};
+                    }
+                    recordsSinceMacroRestart += batch.rows?.length || (batch.rawText ? 500 : 0);
                     await commitImportChunkIfNeeded();
 
                     if (b - lastSaveAt >= IMPORT_SAVE_EVERY_CHUNKS) {
@@ -8198,6 +8313,11 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
                         lastJobSaveAt = b;
                     }
                     if (loop % IMPORT_UI_EVERY_CHUNKS === 0) updateImportUi();
+
+                    if (recordsSinceMacroRestart >= 200000) {
+                        importState.macroRestarting = true;
+                        break;
+                    }
                 }
 
                 if (!isImportWorkflowDismissed()) {
@@ -8212,6 +8332,16 @@ Extract every distinct user/account/person in the excerpt. JSON only.`;
                                 { animate: false, active: false }
                             );
                         }
+                    } else if (importState.macroRestarting) {
+                        setImportStatusMessage(`Clearing memory cache (${importState.recordsFound} imported)...`, { active: true });
+                        saveImportJob();
+                        await flushProfileStorePending(true);
+                        if (pipeline && pipeline.close) pipeline.close();
+                        setTimeout(() => {
+                            importState.macroRestarting = false;
+                            if (window.resumeImportWithFile) window.resumeImportWithFile(file);
+                        }, 500);
+                        return;
                     } else if (importState.paused || importState.phase === 'paused' || importState.phase === 'awaiting_file' || importState.phase === 'error') {
                         saveImportJob();
                     } else {
@@ -11447,7 +11577,7 @@ Rules:
         const diagnoseSearchMissHint = (q) => {
             if (!q || getArchiveCount() < 1000) return '';
             if (profileStoreMode) {
-                return `No matches for “${q}”. If names show as “Record N”, clear archive and re-import your database file.`;
+                return `No matches for “${q}”. If names show as “Record N”, use Delete database and re-import your file.`;
             }
             let recordStyle = 0;
             let blobHits = 0;
@@ -11458,7 +11588,7 @@ Rules:
                 if (getDossierSearchMeta(d).searchBlob.includes(q)) blobHits++;
             }
             if (recordStyle > n * 0.55 && blobHits === 0) {
-                return `No matches for “${q}”. Profiles look imported without searchable names — clear archive and re-import your database file.`;
+                return `No matches for “${q}”. Profiles look imported without searchable names — use Delete database and re-import your file.`;
             }
             return '';
         };
@@ -11466,8 +11596,7 @@ Rules:
         const appendSearchEmptyPanel = (container) => {
             const panel = document.createElement('div');
             panel.className = 'grid-search-empty';
-            panel.id = 'gridLoadHint';
-            panel.innerHTML = `<div class="grid-search-empty-title">Loading archive summary…</div>`;
+            panel.id = 'gridSearchEmptyPanel';
             container.appendChild(panel);
             renderArchiveSummaryPanel(panel);
             return panel;

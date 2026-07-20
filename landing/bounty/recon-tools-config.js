@@ -37,9 +37,9 @@
         censys: { label: 'Censys', tabLabel: 'Censys', accent: 'purple', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'linux' },
         burp: { label: 'Burp Suite', tabLabel: 'Burp Passive', accent: 'amber', targetType: 'url', needsVpn: false, phase: 'recon', category: 'Web', shell: 'any' },
         lfi: { label: 'LFI', tabLabel: 'LFI', accent: 'red', targetType: 'url', needsVpn: true, phase: 'exploit', category: 'Web', shell: 'linux' },
-        msf: { label: 'Metasploit', tabLabel: 'msfconsole', accent: 'purple', targetType: 'ip', needsVpn: true, phase: 'exploit', category: 'Framework', shell: 'linux' },
+        msf: { label: 'Metasploit', tabLabel: 'msfconsole', accent: 'purple', targetType: 'ip', needsVpn: true, phase: 'weaponize', category: 'Framework', shell: 'linux' },
         impacket: { label: 'Impacket', tabLabel: 'Impacket', accent: 'orange', targetType: 'ip', needsVpn: true, phase: 'exploit', category: 'Credentials', shell: 'linux' },
-        linuxenum: { label: 'Linux Enum', tabLabel: 'Linux Enum', accent: 'green', targetType: 'any', needsVpn: false, phase: 'exploit', category: 'Post', shell: 'linux-target' },
+        linuxenum: { label: 'Linux Enum', tabLabel: 'Linux Enum', accent: 'green', targetType: 'any', needsVpn: false, phase: 'actions', category: 'Post', shell: 'linux-target' },
     };
 
     const CATEGORY_ORDER = ['Network', 'DNS', 'Web', 'OSINT', 'Framework', 'Credentials', 'Post'];
@@ -1142,6 +1142,31 @@
         }
         return normalizeConfig(toolId, { ...current, preset: preset || 'custom' });
     }
+
+        function toolsForPhase(phase) {
+            // New kill chain mapping
+            if (phase === 'recon') return ['nmap', 'dig', 'dnsenum', 'dnsrecon', 'subfinder', 'amass', 'sublist3r', 'hosts', 'ffuf', 'curl', 'shodan', 'maltego', 'theharvester', 'whois', 'censys', 'burp'];
+            if (phase === 'weaponize') return ['msf']; // Examples of tools that might fit here
+            if (phase === 'delivery') return ['curl'];
+            if (phase === 'exploit') return ['lfi', 'msf', 'impacket'];
+            if (phase === 'install') return ['impacket']; 
+            if (phase === 'c2') return ['msf', 'impacket'];
+            if (phase === 'actions') return ['linuxenum', 'impacket'];
+            
+            // Fallback to original logic if exact match not found
+            return TOOL_IDS.filter(id => TOOL_META[id]?.phase === phase);
+        }
+
+        function groupToolsByCategory(ids) {
+            const groups = {};
+            ids.forEach(id => {
+                const cat = TOOL_META[id]?.category || 'Other';
+                if (!groups[cat]) groups[cat] = [];
+                groups[cat].push(id);
+            });
+            return CATEGORY_ORDER.filter(c => groups[c]).map(c => ({ category: c, tools: groups[c] }))
+                .concat(Object.keys(groups).filter(c => !CATEGORY_ORDER.includes(c)).map(c => ({ category: c, tools: groups[c] })));
+        }
 
     window.ReconTools = {
         TOOL_META,

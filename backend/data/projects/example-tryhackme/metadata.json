@@ -12,9 +12,9 @@
       "name": "Basic Pentesting",
       "roomName": "basicpentesting1",
       "machineName": "",
-      "targetIp": "10.10.89.158",
+      "targetIp": "10.112.189.153",
       "description": "",
-      "ovpnFile": "",
+      "ovpnFile": "FREECANDY_1784534515530.ovpn",
       "notes": "",
       "checklist": [
         {
@@ -44,6 +44,53 @@
         {
           "text": "Actions on Objectives: Carrying out the intended actions, such as data theft or system damage",
           "completed": false
+        },
+        {
+          "id": "task_1784532045177",
+          "text": "Run Nmap Scan on 10.112.189.153 via wsl",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532068034",
+          "text": "Run Nmap Scan on 10.112.189.153 via cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532070768",
+          "text": "Run Nmap Scan on 10.112.189.153 via cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532071990",
+          "text": "Run Nmap Scan on 10.112.189.153 via cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532072452",
+          "text": "Run Nmap Scan on 10.112.189.153 via cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532085576",
+          "text": "Install Nmap Scan on cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784532085579",
+          "text": "Run Nmap Scan on 10.112.189.153 via cmd",
+          "state": "done"
+        },
+        {
+          "id": "task_1784533952815",
+          "text": "Run Nmap Scan on 10.112.189.153 via wsl",
+          "state": "done"
+        }
+      ],
+      "notebook": [
+        {
+          "title": "Nmap Scan Results",
+          "content": "Executed via wsl: \"C:\\Program Files (x86)\\Nmap\\nmap.exe\" -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
+          "timestamp": 1784533955826
         }
       ]
     }

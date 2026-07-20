@@ -71,14 +71,17 @@ module.exports = (app) => {
         
         if (requestedShell === 'cmd') {
             shell = 'cmd.exe';
-            args = ['/k', 'if not exist .venv python -m venv .venv & .venv\\Scripts\\activate.bat & cls & echo Python Virtual Environment Activated.'];
-        } else if (requestedShell === 'bash' || requestedShell === 'wsl') {
-            shell = requestedShell === 'wsl' ? 'wsl.exe' : 'bash.exe';
-            args = ['-c', "if [ ! -d '.venv' ]; then echo 'Creating Python Virtual Environment...'; python3 -m venv .venv; fi; source .venv/bin/activate; clear; echo -e '\\e[32mPython Virtual Environment Activated.\\e[0m'; exec bash"];
+            args = [];
+        } else if (requestedShell === 'wsl') {
+            shell = 'wsl.exe';
+            args = [];
+        } else if (requestedShell === 'bash') {
+            shell = 'bash.exe';
+            args = [];
         } else {
             // Default to PowerShell
             shell = 'powershell.exe';
-            args = ['-NoExit', '-Command', "if (-Not (Test-Path '.venv')) { Write-Host 'Creating Python Virtual Environment...'; python -m venv .venv } ; .\\.venv\\Scripts\\Activate.ps1; Clear-Host; Write-Host 'Python Virtual Environment Activated.' -ForegroundColor Green"];
+            args = [];
         }
         
         const session = {
@@ -123,6 +126,17 @@ module.exports = (app) => {
                     type: 'dependency_missing',
                     package: 'Python',
                     command: 'winget install Python.Python.3.11 --accept-source-agreements --accept-package-agreements --silent'
+                }));
+            } else {
+                startPty();
+            }
+        } else if (requestedShell === 'wsl') {
+            const wslCheck = spawnSync('wsl.exe', ['--status']);
+            if (wslCheck.error) {
+                if (session.ws) session.ws.send(JSON.stringify({
+                    type: 'dependency_missing',
+                    package: 'WSL (Windows Subsystem for Linux)',
+                    command: "Start-Process wsl.exe -ArgumentList '--install' -Verb RunAs -Wait"
                 }));
             } else {
                 startPty();

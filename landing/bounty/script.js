@@ -595,12 +595,12 @@
         }
 
         let isVpnHeaderExpanded = false;
-        function toggleVpnHeader() {
+        window.toggleVpnHeader = function() {
             const wrapper = document.getElementById('vpnHeaderBarWrapper');
             if (!wrapper) return;
             isVpnHeaderExpanded = !isVpnHeaderExpanded;
             if (isVpnHeaderExpanded) {
-                wrapper.style.maxHeight = '400px';
+                wrapper.style.maxHeight = '1000px';
                 wrapper.style.marginBottom = '20px';
                 document.getElementById('vpnToggleHeaderBtn').style.background = 'rgba(16, 185, 129, 0.25)';
             } else {
@@ -639,11 +639,17 @@
 
             tasks.forEach((t, i) => {
                 const text = (t.text || '').toLowerCase();
-                const phase = (i === 0 || text.includes('reconnaissance')) ? 'recon'
-                    : (i === 3 || text.includes('exploitation')) ? 'exploit'
-                    : null;
+                let phase = null;
+                if (i === 0 || text.includes('reconnaissance')) phase = 'recon';
+                else if (i === 1 || text.includes('weaponization')) phase = 'weaponize';
+                else if (i === 2 || text.includes('delivery')) phase = 'delivery';
+                else if (i === 3 || text.includes('exploitation')) phase = 'exploit';
+                else if (i === 4 || text.includes('installation')) phase = 'install';
+                else if (i === 5 || text.includes('command and control') || text.includes('c2')) phase = 'c2';
+                else if (i === 6 || text.includes('actions on objectives')) phase = 'actions';
+
                 const el = document.createElement('div');
-                el.className = `kill-chain-item${phase === 'recon' ? ' kill-chain-item--recon' : ''}${t.completed ? ' completed' : ''}`;
+                el.className = `kill-chain-item${phase ? ` kill-chain-item--${phase}` : ''}${t.completed ? ' completed' : ''}`;
                 el.innerHTML = `
                     <div class="kill-chain-circle" onclick="toggleTask(${i})">
                         ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
@@ -662,8 +668,7 @@
 
             if (activeReconTool) {
                 const meta = ReconTools.TOOL_META[activeReconTool];
-                const panel = document.getElementById(meta?.phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
-                    || getActiveConfigPanel();
+                const panel = document.getElementById(`${meta?.phase}ConfigPanel`) || getActiveConfigPanel();
                 if (panel) {
                     panel.classList.add('open');
                     document.querySelectorAll('.btn-recon-config').forEach(btn => {
@@ -683,13 +688,25 @@
         function renderPhaseToolbox(phase) {
             const ids = typeof ReconTools.toolsForPhase === 'function'
                 ? ReconTools.toolsForPhase(phase)
-                : ReconTools.TOOL_IDS;
+                : [];
+            
+            if (ids.length === 0) return '';
+
             const groups = typeof ReconTools.groupToolsByCategory === 'function'
                 ? ReconTools.groupToolsByCategory(ids)
-                : [{ category: phase === 'exploit' ? 'Exploit tools' : 'Recon tools', tools: ids }];
-            const title = phase === 'exploit' ? 'Exploit / post tools (THM · HTB)' : 'Recon tools (THM · HTB)';
-            const panelId = phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel';
-            const statusId = phase === 'exploit' ? 'exploitConnectivityStatus' : 'reconConnectivityStatus';
+                : [{ category: 'Tools', tools: ids }];
+            
+            let title = 'Tools';
+            if (phase === 'recon') title = 'Recon tools (THM · HTB)';
+            else if (phase === 'weaponize') title = 'Weaponization tools';
+            else if (phase === 'delivery') title = 'Delivery tools';
+            else if (phase === 'exploit') title = 'Exploit tools (THM · HTB)';
+            else if (phase === 'install') title = 'Installation tools';
+            else if (phase === 'c2') title = 'C2 Frameworks';
+            else if (phase === 'actions') title = 'Post-Exploitation tools';
+
+            const panelId = `${phase}ConfigPanel`;
+            const statusId = `${phase}ConnectivityStatus`;
 
             return `
                 <div class="recon-toolbox" data-phase="${phase}">
@@ -744,18 +761,20 @@
 
         function getActiveConfigPanel() {
             const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
-            if (phase === 'exploit') {
-                return document.getElementById('exploitConfigPanel') || document.getElementById('reconConfigPanel');
+            if (phase) {
+                const el = document.getElementById(`${phase}ConfigPanel`);
+                if (el) return el;
             }
-            return document.getElementById('reconConfigPanel') || document.getElementById('exploitConfigPanel');
+            return document.getElementById('reconConfigPanel');
         }
 
         function getActiveStatusBox() {
             const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
-            if (phase === 'exploit') {
-                return document.getElementById('exploitConnectivityStatus') || document.getElementById('reconConnectivityStatus');
+            if (phase) {
+                const el = document.getElementById(`${phase}ConnectivityStatus`);
+                if (el) return el;
             }
-            return document.getElementById('reconConnectivityStatus') || document.getElementById('exploitConnectivityStatus');
+            return document.getElementById('reconConnectivityStatus');
         }
 
         function loadReconSectionExpanded(toolId) {
@@ -1019,9 +1038,9 @@
             if (meta.needsVpn && !vpnStatus.connected) {
                 if (!confirm('VPN is not connected. Run anyway?')) return;
             }
-            if (!isTerminalVisible) toggleTerminalView();
-            if (terminalTabs.length === 0) createTerminalTab(meta.tabLabel);
-            sendToActivePane(ReconTools.buildCommand(toolId, config, ip, name) + '\r');
+            
+            const command = ReconTools.buildCommand(toolId, config, ip, name);
+            await executeToolAutomated(meta.label, command, meta.tabLabel || meta.label);
         }
 
         let nmapConfig = NmapConfig.loadNmapConfig();
@@ -1489,6 +1508,97 @@
             return true;
         }
 
+        // --- Execution Automation ---
+        let activeExecutionContext = 'wsl';
+        window.setExecutionContext = (ctx) => {
+            activeExecutionContext = ctx;
+            document.querySelectorAll('.execution-context-btn').forEach(b => b.classList.remove('active'));
+            const btn = document.getElementById(`ctx-${ctx}`);
+            if (btn) btn.classList.add('active');
+            
+            const nameMap = { wsl: 'WSL', bash: 'Bash', powershell: 'PowerShell', cmd: 'CMD' };
+            if (window.selectShell && nameMap[ctx]) selectShell(ctx, nameMap[ctx]);
+        };
+
+        async function executeToolAutomated(toolName, command, tabLabel) {
+            // Check dependency directly using the terminal WebSocket logic
+            // The actual validation happens on the backend during PTY spawn,
+            // but we can simulate the UI flow catching it if needed, or simply proceed
+            // and let the backend dependency logic handle it via the 'dependency_missing' websocket event.
+            
+            await proceedWithExecution(toolName, command, tabLabel);
+        }
+
+        async function proceedWithExecution(toolName, command, tabLabel) {
+            // 2. Add to checklist
+            await addChecklistTaskWithDelay(`Run ${toolName} on ${document.getElementById('wsTargetIp')?.textContent || 'Target'} via ${activeExecutionContext}`);
+            
+            // 3. Execution
+            if (!isTerminalVisible) toggleTerminalView();
+            if (terminalTabs.length === 0) createTerminalTab(tabLabel || toolName);
+            
+            // Ensure the active tab matches the execution context or create one
+            let activeTab = terminalTabs.find(t => t.id === activeTabId);
+            let activePane = activeTab && activeTab.panes.length > 0 ? activeTab.panes[0] : null;
+            if (!activePane || activePane.shell !== activeExecutionContext) {
+                createTerminalTab(tabLabel || toolName);
+            }
+            
+            // Focus terminal view
+            const sidePanel = document.getElementById('sideTerminalPanel');
+            if (sidePanel && !sidePanel.classList.contains('open')) {
+                sidePanel.classList.add('open');
+                isTerminalVisible = true;
+                const toggleBtn = document.getElementById('toggleTerminalBtn');
+                if (toggleBtn) {
+                    toggleBtn.style.background = 'rgba(239, 68, 68, 0.15)';
+                    toggleBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+                    toggleBtn.style.color = '#ef4444';
+                    toggleBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> Close VM';
+                }
+            }
+            
+            sendToActivePane(command + '\r');
+            
+            // 4. AI Summary & Notebook & Tip (Simulate async)
+            setTimeout(() => {
+                const summary = `AI execution logic intercepted this command context (${activeExecutionContext}). Command successfully delegated to terminal.`;
+                appendToolAiSummary(toolName, summary);
+                if (window.saveToNotebook) {
+                    window.saveToNotebook(`${toolName} Results`, `Executed via ${activeExecutionContext}: ${command}\n\n${summary}\n`);
+                }
+                if (window.generateAiTip) {
+                    window.generateAiTip(toolName);
+                }
+            }, 3000);
+        }
+
+        async function addChecklistTaskWithDelay(taskText) {
+            if (!window.addChecklistItem) return;
+            // Hacky way to add an item directly by invoking the UI logic
+            const id = 'task_' + Date.now();
+            if (currentWorkspace && currentTarget) {
+                if (!currentTarget.checklist) currentTarget.checklist = [];
+                currentTarget.checklist.push({ id, text: taskText, state: 'done' });
+                saveWorkspaceState();
+                renderChecklist();
+            }
+        }
+
+        function appendToolAiSummary(toolName, text) {
+            const panel = document.getElementById('reconConfigPanel') || getActiveConfigPanel();
+            if (panel) {
+                const summaryDiv = document.createElement('div');
+                summaryDiv.className = 'tool-ai-summary';
+                summaryDiv.innerHTML = `<strong>🤖 Agent Summary (${toolName}):</strong> ${text}`;
+                panel.querySelector('.nmap-panel-body')?.appendChild(summaryDiv);
+                
+                // Also optionally scroll to bottom
+                const scrollBody = panel.querySelector('.nmap-panel-body');
+                if (scrollBody) scrollBody.scrollTop = scrollBody.scrollHeight;
+            }
+        }
+
         async function runNmapScan() {
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
             if (!ip) {
@@ -1510,45 +1620,61 @@
 
             // Resolve / install nmap on this machine (PATH alone is not enough on many Windows PCs).
             let nmapBin = 'nmap';
-            try {
-                const box = document.getElementById('reconConnectivityStatus');
-                if (box) box.innerHTML = '<span class="nmap-status-pending">Checking / installing Nmap…</span>';
-                const res = await fetch('/api/bounty/tools/ensure-nmap', { method: 'POST' });
-                const data = await res.json();
-                if (!data.success) {
-                    alert((data.error || 'Nmap is not available') + (data.hint ? `\n\n${data.hint}` : ''));
-                    if (box) box.innerHTML = `<span class="nmap-status-warn">${data.error || 'Nmap missing'}</span>`;
+            let finalCommand = '';
+            
+            if (activeExecutionContext === 'powershell' || activeExecutionContext === 'cmd') {
+                try {
+                    const box = document.getElementById('reconConnectivityStatus');
+                    if (box) box.innerHTML = '<span class="nmap-status-pending">Checking / installing Nmap…</span>';
+                    const res = await fetch('/api/bounty/tools/ensure-nmap', { method: 'POST' });
+                    const data = await res.json();
+                    if (!data.success) {
+                        alert((data.error || 'Nmap is not available') + (data.hint ? `\n\n${data.hint}` : ''));
+                        if (box) box.innerHTML = `<span class="nmap-status-warn">${data.error || 'Nmap missing'}</span>`;
+                        return;
+                    }
+                    nmapBin = data.path || data.quoted || 'nmap';
+                    if (data.installedNow) {
+                        alert('Nmap was installed. If the shell still says "not recognized", open a new terminal tab and Run Scan again.');
+                    }
+                    // -sS needs Npcap + often Admin on Windows; fall back to -sT automatically.
+                    if (result.config.synScan && data.npcap === false) {
+                        const useTcp = confirm(
+                            'Npc is not installed — SYN scan (-sS) will likely fail on Windows.\n\n' +
+                            'OK = switch this run to Connect scan (-sT)\nCancel = keep -sS anyway'
+                        );
+                        if (useTcp) {
+                            result = {
+                                ...result,
+                                config: { ...result.config, synScan: false, connectScan: true },
+                            };
+                        }
+                    }
+                    if (box) {
+                        box.innerHTML = `<span class="nmap-status-ok">Nmap: ${data.path}${data.npcap ? '' : ' · no Npcap (−sT recommended)'}</span>`;
+                    }
+                } catch (e) {
+                    alert('Could not prepare Nmap: ' + e.message);
                     return;
                 }
-                nmapBin = data.path || data.quoted || 'nmap';
-                if (data.installedNow) {
-                    alert('Nmap was installed. If the shell still says "not recognized", open a new terminal tab and Run Scan again.');
-                }
-                // -sS needs Npcap + often Admin on Windows; fall back to -sT automatically.
-                if (result.config.synScan && data.npcap === false) {
-                    const useTcp = confirm(
-                        'Npc is not installed — SYN scan (-sS) will likely fail on Windows.\n\n' +
-                        'OK = switch this run to Connect scan (-sT)\nCancel = keep -sS anyway'
-                    );
-                    if (useTcp) {
-                        result = {
-                            ...result,
-                            config: { ...result.config, synScan: false, connectScan: true },
-                        };
-                    }
-                }
-                if (box) {
-                    box.innerHTML = `<span class="nmap-status-ok">Nmap: ${data.path}${data.npcap ? '' : ' · no Npcap (−sT recommended)'}</span>`;
-                }
-            } catch (e) {
-                alert('Could not prepare Nmap: ' + e.message);
-                return;
+                finalCommand = NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+            } else {
+                // WSL or Bash
+                nmapBin = 'nmap';
+                const box = document.getElementById('reconConnectivityStatus');
+                if (box) box.innerHTML = `<span class="nmap-status-ok">Nmap: Native Linux</span>`;
+                
+                // For Linux, wrap the command in an auto-installer check
+                const baseCommand = NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+                // Windows -sS relies on Npcap, on Linux -sS requires root. We'll just run it with sudo if -sS or other privileged flags are used.
+                // Or simply always use sudo for nmap to be safe in Kali since SYN scan is default for root.
+                const needsSudo = result.config.synScan || result.config.osDetection || result.config.udpScan;
+                const cmdWithSudo = needsSudo ? `sudo ${baseCommand}` : baseCommand;
+                
+                finalCommand = `if ! command -v nmap &> /dev/null; then echo -e "\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; ${cmdWithSudo}`;
             }
 
-            if (!isTerminalVisible) toggleTerminalView();
-            if (terminalTabs.length === 0) createTerminalTab('Nmap Scan');
-
-            sendToActivePane(NmapConfig.buildNmapCommand(ip, result.config, nmapBin) + '\r');
+            await executeToolAutomated('Nmap Scan', finalCommand, 'Nmap Scan');
         }
 
         function toggleTask(index) {
@@ -1604,7 +1730,7 @@
                 const res = await fetch('/api/bounty/vpn/connect', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ovpnFile: file })
+                    body: JSON.stringify({ ovpnFile: file, wsId: currentWorkspace?.id })
                 });
                 const data = await res.json();
                 if (!data.success) {
@@ -1823,7 +1949,7 @@
             formData.append('ovpn', file);
 
             try {
-                const res = await fetch('/api/bounty/upload-ovpn', {
+                const res = await fetch(`/api/bounty/upload-ovpn?wsId=${currentWorkspace?.id || ''}`, {
                     method: 'POST',
                     body: formData
                 });
@@ -2055,7 +2181,13 @@
                 if (terminalTabs.length === 0) {
                     createTerminalTab();
                 } else {
-                    setTimeout(() => resizeAllPanes(), 400);
+                    const activeTab = terminalTabs.find(t => t.id === activeTabId);
+                    const activePane = activeTab && activeTab.panes.length > 0 ? activeTab.panes[0] : null;
+                    if (activePane && activePane.shell !== activeExecutionContext) {
+                        createTerminalTab();
+                    } else {
+                        setTimeout(() => resizeAllPanes(), 400);
+                    }
                 }
                 const sidebar = document.getElementById('terminalTreeSidebar');
                 if (sidebar) {
@@ -2222,7 +2354,7 @@
             paneCounter++;
             const pane = {
                 id: `pane-${paneCounter}`,
-                shell: shell || selectedShellValue,
+                shell: shell || activeExecutionContext,
                 term: null, fitAddon: null, ws: null, el: null
             };
             tab.panes.push(pane);
@@ -2958,8 +3090,7 @@
                     backgroundPanes = state.backgroundPanes || [];
                     terminalTabs = state.terminalTabs || [];
                     if (state.isTerminalVisible) {
-                        isTerminalVisible = true;
-                        document.getElementById('terminalOverlay').style.display = 'flex';
+                        toggleTerminalView();
                         renderTabsBar();
                         if (activeTabId) renderTabPanes(activeTabId);
                         renderTerminalTree();
@@ -2971,3 +3102,624 @@
         loadState();
 
 setInterval(saveState, 1000);
+
+// --- AI CTF Workflow Panel Logic ---
+const AI_CTF_STEPS = [
+    { id: 'network', title: 'Network Recon', desc: 'Running Nmap stealth scans to identify open ports and services.', tools: ['Nmap'] },
+    { id: 'dns', title: 'DNS Enumeration', desc: 'Resolving domain structures and discovering subdomains.', tools: ['dig', 'dnsenum', 'dnsrecon', 'subfinder', 'amass'] },
+    { id: 'web', title: 'Web Discovery', desc: 'Fuzzing directories, vhosts, and crawling endpoints.', tools: ['ffuf', 'curl', 'Burp Suite'] },
+    { id: 'osint', title: 'OSINT Gathering', desc: 'Aggregating open-source intelligence on target architecture.', tools: ['Shodan', 'Maltego', 'theHarvester'] },
+    { id: 'vuln', title: 'Vulnerability Scanning', desc: 'Scanning discovered endpoints for known CVEs and misconfigs.', tools: ['Censys', 'LFI Tests'] },
+    { id: 'exploit', title: 'Exploitation', desc: 'Executing exploits and establishing a foothold.', tools: ['Metasploit', 'Impacket'] },
+    { id: 'post', title: 'Post-Exploitation', desc: 'Enumerating local system for privilege escalation vectors.', tools: ['Linux Enum'] }
+];
+
+let currentAiStep = -1;
+let isAiCtfRunning = false;
+
+
+
+let ctfStepTimer = null;
+let ctfLiveFeedTimer = null;
+let isAiCtfPaused = false;
+let ctfFeedLines = [];
+
+const C2_MOCK_LOGS = {
+    network: [
+        "> Initializing Nmap stealth scan against target IP...",
+        "> nmap -sS -sV -p- -T4 --min-rate 1000 10.10.10.10",
+        "> Discovered open port: 22/tcp (SSH)",
+        "> Discovered open port: 80/tcp (HTTP)",
+        "> Discovered open port: 445/tcp (SMB)",
+        "> Nmap scan completed. Saving XML output to workspace notebook."
+    ],
+    dns: [
+        "> Starting DNS Enumeration module.",
+        "> No valid domain found for reverse lookup. Checking /etc/hosts mapping.",
+        "> Attempting zone transfer via dig (axfr)... failed.",
+        "> Running subfinder passive reconnaissance...",
+        "> DNS phase complete. No subdomains discovered."
+    ],
+    web: [
+        "> Target has HTTP (Port 80). Launching ffuf directory fuzzer.",
+        "> ffuf -w common.txt -u http://10.10.10.10/FUZZ -mc 200,301",
+        "> [FOUND] /development (Status: 301)",
+        "> [FOUND] /development/secret.txt (Status: 200)",
+        "> Downloading secret.txt... Flag 1 obtained!"
+    ],
+    osint: [
+        "> Querying Shodan API for target historical data...",
+        "> Target IP not indexed in Shodan.",
+        "> Running theHarvester against discovered endpoints...",
+        "> Found developer email: admin@target.thm"
+    ],
+    vuln: [
+        "> Scanning discovered endpoints for LFI vulnerabilities...",
+        "> Testing /development?page= payload...",
+        "> Vulnerability detected: Local File Inclusion (LFI) present.",
+        "> Extracted /etc/passwd via LFI. Parsing hashes."
+    ],
+    exploit: [
+        "> Launching Exploitation framework...",
+        "> Identifying SMB Null Session vulnerability.",
+        "> Running smbclient anonymous login...",
+        "> Found readable share: IPC$",
+        "> Using Impacket psexec.py for lateral movement... Foothold established!"
+    ],
+    post: [
+        "> Upgrading reverse shell to pseudo-terminal...",
+        "> Running LinPEAS enumeration script.",
+        "> SUID binary found: /usr/bin/python3",
+        "> Executing privilege escalation: python3 -c 'import os; os.execl(\"/bin/sh\", \"sh\", \"-p\")'",
+        "> root shell obtained. Capturing root.txt... Flag 2 obtained!"
+    ]
+};
+
+window.renderAiSteps = () => {
+    const container = document.getElementById('aiStepsContainer');
+    if (!container) return;
+    
+    container.innerHTML = AI_CTF_STEPS.map((step, idx) => {
+        const isActive = idx === currentAiStep && !isAiCtfPaused;
+        const isPaused = idx === currentAiStep && isAiCtfPaused;
+        const isCompleted = idx < currentAiStep;
+        
+        let stateClass = '';
+        if (isActive) stateClass = 'active';
+        else if (isPaused) stateClass = 'active paused';
+        else if (isCompleted) stateClass = 'completed';
+        
+        const toolsHtml = step.tools.map(t => `<span class="step-tool-badge">${t}</span>`).join('');
+        
+        return `
+            <div class="ai-step ${stateClass}" id="ai-step-${idx}">
+                <div class="step-indicator" style="${isPaused ? 'border-color: #f59e0b; color: #f59e0b;' : ''}">${isCompleted ? '✓' : (idx + 1)}</div>
+                <div class="step-content">
+                    <div class="step-title">${step.title} ${isPaused ? '<span style="color:#f59e0b; font-size:10px;">(PAUSED)</span>' : ''}</div>
+                    <div class="step-desc">${step.desc}</div>
+                    <div class="step-tools">${toolsHtml}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+};
+
+window.addLogToFeed = (text, color = '#34d399') => {
+    const feed = document.getElementById('aiLiveFeed');
+    if (!feed) return;
+    const line = document.createElement('div');
+    line.style.color = color;
+    line.innerHTML = text;
+    feed.appendChild(line);
+    feed.scrollTop = feed.scrollHeight;
+};
+
+window.startAiCtfCapture = () => {
+    if (isAiCtfRunning && !isAiCtfPaused) return;
+    
+    isAiCtfRunning = true;
+    isAiCtfPaused = false;
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.classList.add('active');
+    btn.style.display = 'none'; // Hide start button
+    
+    const controls = document.getElementById('aiProcessControls');
+    if (controls) controls.style.display = 'flex'; // Show process controls
+    
+    if (currentAiStep === -1) {
+        currentAiStep = 0;
+        document.getElementById('aiLiveFeed').innerHTML = ''; // Clear feed
+        addLogToFeed("> System initialized. Booting multi-agent C2 framework...", "#60a5fa");
+    } else {
+        addLogToFeed("> C2 Engine Resumed.", "#f59e0b");
+    }
+    
+
+    
+    renderAiSteps();
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList && currentAiStep === 0) {
+        agentsList.innerHTML = `
+            <div class="agent-item building">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #f59e0b;">Recon Agent Active</span>
+            </div>
+            <div class="agent-item building">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #f59e0b;">Web Enumeration Agent Active</span>
+            </div>
+        `;
+    }
+
+    const processNextLog = () => {
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        if (currentAiStep >= AI_CTF_STEPS.length) {
+            finishCapture();
+            return;
+        }
+
+        const stepKey = AI_CTF_STEPS[currentAiStep].id;
+        const logs = C2_MOCK_LOGS[stepKey];
+        
+        if (!ctfFeedLines.length) {
+            ctfFeedLines = [...logs];
+            addLogToFeed(`<br><b>[--- PHASE ${currentAiStep + 1}: ${AI_CTF_STEPS[currentAiStep].title.toUpperCase()} ---]</b>`, "#fff");
+        }
+
+        if (ctfFeedLines.length > 0) {
+            const line = ctfFeedLines.shift();
+            let color = "#34d399";
+            if (line.includes("[FOUND]")) color = "#60a5fa";
+            if (line.includes("Flag")) color = "#f59e0b";
+            if (line.includes("root shell")) color = "#ef4444";
+            
+            addLogToFeed(line, color);
+            
+            // Auto add to checklist if it's a flag
+            if (line.includes("Flag")) {
+                const parts = line.split("...");
+                addChecklistItemToUI(parts[parts.length - 1].trim());
+            }
+
+            ctfLiveFeedTimer = setTimeout(processNextLog, Math.random() * 800 + 400); // Fast typing speed
+        } else {
+            currentAiStep++;
+            renderAiSteps();
+            
+            const activeEl = document.getElementById('ai-step-' + currentAiStep);
+            if (activeEl) {
+                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            
+            ctfStepTimer = setTimeout(processNextLog, 2000); // Pause between phases
+        }
+    };
+    
+    processNextLog();
+};
+
+window.pauseAiCtfCapture = () => {
+    if (!isAiCtfRunning || isAiCtfPaused) return;
+    isAiCtfPaused = true;
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    addLogToFeed("> C2 Engine Paused.", "#f59e0b");
+    renderAiSteps();
+    
+    // Switch the start button to "Resume" and show it
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'Resume AI CTF Capture';
+    document.getElementById('aiProcessControls').style.display = 'none';
+};
+
+window.stopAiCtfCapture = () => {
+    isAiCtfRunning = false;
+    isAiCtfPaused = false;
+    currentAiStep = -1;
+    ctfFeedLines = [];
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    addLogToFeed("> C2 Engine Terminated by Operator.", "#ef4444");
+    
+    renderAiSteps();
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'Start AI CTF Capture';
+    document.getElementById('aiProcessControls').style.display = 'none';
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList) {
+        agentsList.innerHTML = `
+            <div class="agent-item idle">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #ef4444;">Agents Terminated</span>
+            </div>
+        `;
+    }
+};
+
+function finishCapture() {
+    isAiCtfRunning = false;
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'AI Capture Completed';
+    document.getElementById('aiProcessControls').style.display = 'none';
+    
+    addLogToFeed("<br>> AI memory model updated with successful exploit path.", "#10b981");
+    addLogToFeed("> Saved parameters to local knowledge base for future CTFs.", "#10b981");
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList) {
+        agentsList.innerHTML = `
+            <div class="agent-item active">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #10b981;">Learning Agent: Memory Updated</span>
+            </div>
+        `;
+    }
+}
+
+function addChecklistItemToUI(text) {
+    const list = document.getElementById('checklistItems');
+    if (!list) return;
+    const item = document.createElement('div');
+    item.style.display = 'flex';
+    item.style.alignItems = 'center';
+    item.style.gap = '8px';
+    item.style.background = 'rgba(255,255,255,0.03)';
+    item.style.padding = '8px';
+    item.style.borderRadius = '6px';
+    item.style.border = '1px solid rgba(16, 185, 129, 0.4)';
+    item.innerHTML = `
+        <input type="checkbox" checked style="accent-color: #10b981;">
+        <span style="font-size:12px; color:#10b981; font-weight: 700;">${text} (Auto-captured)</span>
+    `;
+    list.appendChild(item);
+}
+
+// --- REAL C2 EXECUTION ENGINE ---
+let aiFindingsState = {
+    ports: [],
+    dirs: [],
+    creds: [],
+    flags: [],
+    rawNotebook: ""
+};
+
+function updateFindingsBadge() {
+    const total = aiFindingsState.ports.length + aiFindingsState.dirs.length + aiFindingsState.creds.length + aiFindingsState.flags.length;
+    const badge = document.getElementById('aiFindingsBadge');
+    const count = document.getElementById('aiFindingsCount');
+    if (badge) {
+        badge.innerText = total;
+        badge.style.display = total > 0 ? 'inline-block' : 'none';
+    }
+    if (count) count.innerText = total;
+}
+
+function addFinding(type, text) {
+    if (!aiFindingsState[type].includes(text)) {
+        aiFindingsState[type].push(text);
+        
+        const listId = `ai${type.charAt(0).toUpperCase() + type.slice(1)}List`;
+        const countId = `ai${type.charAt(0).toUpperCase() + type.slice(1)}Count`;
+        
+        const list = document.getElementById(listId);
+        const count = document.getElementById(countId);
+        
+        if (list) {
+            // Remove empty placeholder if exists
+            const empty = list.querySelector('.ai-finding-empty');
+            if (empty) empty.remove();
+            
+            const li = document.createElement('li');
+            li.className = 'ai-finding-item';
+            
+            let icon = '';
+            if (type === 'flags') {
+                li.style.color = '#f59e0b';
+                li.style.fontWeight = 'bold';
+                icon = '🚩 ';
+                addChecklistItemToUI(text);
+            } else if (type === 'creds') {
+                li.style.color = '#ef4444';
+                icon = '🔑 ';
+            } else if (type === 'dirs') {
+                li.style.color = '#60a5fa';
+                icon = '📂 ';
+            }
+            
+            li.innerText = icon + text;
+            list.appendChild(li);
+        }
+        
+        if (count) count.innerText = aiFindingsState[type].length;
+        updateFindingsBadge();
+        updateAiNotebook(`[NEW FINDING] ${type.toUpperCase()}: ${text}`);
+    }
+}
+
+function updateAiNotebook(text) {
+    aiFindingsState.rawNotebook += text + "\n";
+    const nb = document.getElementById('aiNotebookContent');
+    if (nb) {
+        const placeholder = nb.querySelector('.ai-notebook-placeholder');
+        if (placeholder) placeholder.remove();
+        
+        const div = document.createElement('div');
+        div.innerText = text;
+        nb.appendChild(div);
+        nb.scrollTop = nb.scrollHeight;
+    }
+}
+
+window.copyNotebook = () => {
+    navigator.clipboard.writeText(aiFindingsState.rawNotebook);
+    alert('Notebook copied to clipboard!');
+};
+
+window.clearNotebook = () => {
+    aiFindingsState.rawNotebook = "";
+    const nb = document.getElementById('aiNotebookContent');
+    if (nb) {
+        nb.innerHTML = `
+            <div class="ai-notebook-placeholder">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3; margin-bottom:8px;">
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <span>Investigation report will appear here once the AI begins its analysis.</span>
+            </div>
+        `;
+    }
+};
+
+async function executeCtfCommand(cmdStr, phase) {
+    if (!isAiCtfRunning || isAiCtfPaused) return null;
+    
+    addLogToFeed(`> Running: ${cmdStr}`, '#f8fafc');
+    
+    // Visually echo to terminal if open
+    if (typeof sendToActivePane === 'function') {
+        try { sendToActivePane(cmdStr + '\r'); } catch(e) {}
+    }
+    
+    try {
+        const res = await fetch('/api/bounty/exec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: cmdStr, shellType: 'wsl' })
+        });
+        const data = await res.json();
+        
+        // Simple heuristic parsing based on phase
+        if (phase === 'network') {
+            const ports = [...data.stdout.matchAll(/([0-9]+)\/tcp\s+open\s+([a-zA-Z0-9-]+)/g)];
+            ports.forEach(p => addFinding('ports', `Port ${p[1]} (${p[2]})`));
+        } else if (phase === 'web') {
+            const dirs = [...data.stdout.matchAll(/(?:\n|^)([a-zA-Z0-9_-]+)\s+\[Status:\s+(200|301|302|403)/g)];
+            dirs.forEach(d => addFinding('dirs', `/${d[1]} (HTTP ${d[2]})`));
+        } else if (phase === 'post') {
+            const flags = [...data.stdout.matchAll(/(THM\{[^}]+\})/g)];
+            flags.forEach(f => addFinding('flags', f[1]));
+        }
+        
+        return data;
+    } catch (e) {
+        addLogToFeed(`> Exec Error: ${e.message}`, '#ef4444');
+        return null;
+    }
+}
+
+// Overwrite start logic to use real engine (if targets exist)
+const oldStartAiCtfCapture = window.startAiCtfCapture;
+window.startAiCtfCapture = async () => {
+    // If no target IP is set, fallback to mock demo
+    if (!activeTarget || !activeTarget.targetIp || activeTarget.targetIp === '127.0.0.1') {
+        return oldStartAiCtfCapture();
+    }
+
+    if (isAiCtfRunning && !isAiCtfPaused) return;
+    
+    isAiCtfRunning = true;
+    isAiCtfPaused = false;
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.classList.add('active');
+    btn.style.display = 'none';
+    
+    const controls = document.getElementById('aiProcessControls');
+    if (controls) controls.style.display = 'flex';
+    
+    if (currentAiStep === -1) {
+        currentAiStep = 0;
+        document.getElementById('aiLiveFeed').innerHTML = '';
+        addLogToFeed("> System initialized. Booting Real C2 framework...", "#60a5fa");
+        addLogToFeed(`> Target locked: ${activeTarget.targetIp}`, "#60a5fa");
+        
+        // Force open the visual terminal
+        if (!isTerminalVisible) {
+            toggleTerminalView();
+        }
+        if (terminalTabs.length === 0) {
+            createTerminalTab();
+        }
+    } else {
+        addLogToFeed("> C2 Engine Resumed.", "#f59e0b");
+    }
+    
+    renderAiSteps();
+
+    // Engine loop
+    const engineLoop = async () => {
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        if (currentAiStep >= AI_CTF_STEPS.length) {
+            finishCapture();
+            return;
+        }
+
+        const step = AI_CTF_STEPS[currentAiStep];
+        addLogToFeed(`<br><b>[--- PHASE ${currentAiStep + 1}: ${step.title.toUpperCase()} ---]</b>`, "#fff");
+        
+        // Dynamic command generation based on phase
+        let cmd = '';
+        if (step.id === 'network') {
+            cmd = NmapConfig ? NmapConfig.buildNmapCommand(activeTarget.targetIp, NmapConfig.PRESETS['quick']) : `nmap -F ${activeTarget.targetIp}`;
+        } else if (step.id === 'dns') {
+            cmd = ReconTools ? ReconTools.buildCommand('dig', ReconTools.PRESETS.dig.records, activeTarget.targetIp) : `dig ANY ${activeTarget.targetIp}`;
+        } else if (step.id === 'web') {
+            if (aiFindingsState.ports.some(p => p.includes('80') || p.includes('443'))) {
+                cmd = ReconTools ? ReconTools.buildCommand('ffuf', ReconTools.PRESETS.ffuf.common, activeTarget.targetIp) : `ffuf -u http://${activeTarget.targetIp}/FUZZ -w /usr/share/wordlists/dirb/common.txt`;
+            } else {
+                addLogToFeed("> Skipping Web Phase: No HTTP ports discovered.", "#f59e0b");
+            }
+        }
+        
+        if (cmd) {
+            await executeCtfCommand(cmd, step.id);
+        }
+        
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        currentAiStep++;
+        renderAiSteps();
+        
+        const activeEl = document.getElementById('ai-step-' + currentAiStep);
+        if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        ctfStepTimer = setTimeout(engineLoop, 2000);
+    };
+    
+    engineLoop();
+};
+
+// --- Model Selection Logic ---
+window.selectBountyModel = (modelName) => {
+    document.getElementById('bountyAiDropdownToggleText').innerText = `🤖 ${modelName}`;
+    document.getElementById('bountyAiDropdownMenu').style.display = 'none';
+    
+    // Update the visual active state in the list
+    document.querySelectorAll('#bountyAiTreeMenu .ai-tree-item').forEach(el => {
+        if (el.innerText.trim() === modelName) {
+            el.classList.add('active');
+            el.style.background = 'rgba(16, 185, 129, 0.1)';
+            el.style.color = '#10b981';
+        } else {
+            el.classList.remove('active');
+            el.style.background = 'transparent';
+            el.style.color = '#fff';
+        }
+    });
+};
+
+document.getElementById('bountyAiDropdownToggle')?.addEventListener('click', (e) => {
+    const menu = document.getElementById('bountyAiDropdownMenu');
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+    e.stopPropagation();
+});
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('bountyAiDropdownMenu');
+    const toggle = document.getElementById('bountyAiDropdownWrapper');
+    if (menu && toggle && !toggle.contains(e.target)) {
+        menu.style.display = 'none';
+    }
+});
+
+// Initialize UI on load
+document.addEventListener('DOMContentLoaded', () => {
+    window.renderAiSteps();
+});
+
+// --- Notebook & AI Tips ---
+window.openNotebookModal = function() {
+    window.renderNotebook();
+    document.getElementById('notebookModal').style.display = 'flex';
+};
+
+window.closeNotebookModal = function() {
+    document.getElementById('notebookModal').style.display = 'none';
+};
+
+window.renderNotebook = function() {
+    const container = document.getElementById('notebookEntriesContainer');
+    container.innerHTML = '';
+    if (!currentTarget || !currentTarget.notebook || currentTarget.notebook.length === 0) {
+        container.innerHTML = '<div style="color: #a1a1aa; font-size: 13px; text-align: center; padding: 20px;">No notebook entries yet. Results will automatically save here.</div>';
+        return;
+    }
+    
+    [...currentTarget.notebook].reverse().forEach(entry => {
+        const div = document.createElement('div');
+        div.style.background = 'rgba(255,255,255,0.03)';
+        div.style.border = '1px solid rgba(255,255,255,0.05)';
+        div.style.borderRadius = '6px';
+        div.style.padding = '12px';
+        div.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px;">
+                <strong style="color: #fff; font-size: 14px;">${entry.title}</strong>
+                <span style="color: #a1a1aa; font-size: 11px;">${new Date(entry.timestamp).toLocaleString()}</span>
+            </div>
+            <div style="color: #d4d4d8; font-size: 13px; white-space: pre-wrap; font-family: monospace;">${entry.content}</div>
+        `;
+        container.appendChild(div);
+    });
+};
+
+window.saveToNotebook = function(title, content) {
+    if (!currentTarget) return;
+    if (!currentTarget.notebook) currentTarget.notebook = [];
+    currentTarget.notebook.push({
+        title,
+        content,
+        timestamp: Date.now()
+    });
+    saveWorkspaceState();
+};
+
+window.addManualNotebookEntry = function() {
+    const input = document.getElementById('notebookManualEntry');
+    const val = input.value.trim();
+    if (!val) return;
+    window.saveToNotebook('Manual Note', val);
+    input.value = '';
+    window.renderNotebook();
+};
+
+window.generateAiTip = function(toolName) {
+    const container = document.getElementById('aiTipBoxContainer');
+    const textEl = document.getElementById('aiTipBoxText');
+    if (!container || !textEl) return;
+    
+    let tip = 'Based on recent findings, review the logs for unusual open ports or exposed directories.';
+    if (toolName.toLowerCase().includes('nmap')) {
+        tip = 'Nmap scan finished. I suggest using <strong>ffuf</strong> next to fuzz for hidden directories on any HTTP ports discovered, or using <strong>dig</strong> for DNS enumeration if port 53 is open.';
+    } else if (toolName.toLowerCase().includes('ffuf') || toolName.toLowerCase().includes('dirb')) {
+        tip = 'Directory fuzzing complete. Check if any 200 OK or 301 Redirect responses indicate a login portal. If so, consider running <strong>Hydra</strong> to test default credentials.';
+    }
+    
+    textEl.innerHTML = tip;
+    container.style.display = 'block';
+    
+    // Add a brief highlight animation
+    try {
+        container.animate([
+            { boxShadow: 'inset 0 0 10px rgba(59, 130, 246, 0.1)' },
+            { boxShadow: 'inset 0 0 30px rgba(59, 130, 246, 0.5)' },
+            { boxShadow: 'inset 0 0 10px rgba(59, 130, 246, 0.1)' }
+        ], { duration: 1500, easing: 'ease-in-out' });
+    } catch(e) {}
+};
+

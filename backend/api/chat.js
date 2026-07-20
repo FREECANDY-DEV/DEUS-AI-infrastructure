@@ -11,6 +11,9 @@ const {
     getWorkspaceRoot, resolveInWorkspace, extractBalancedJson, tryParseToolJson, getChatIdFromReq
 } = require('../utils');
 const {
+    supportsQuotaTracking, recordUsage
+} = require('../utils/usage-store');
+const {
     formatTerminalResult,
     formatTerminalSummaryForChat,
     stripAnsi: stripAnsiTerminal
@@ -99,7 +102,7 @@ const humanizeProviderError = (rawError, provider = '') => {
     let hint = '';
     let kind = 'error';
 
-    if (statusNum === 429 || blob.includes('quota') || blob.includes('rate limit') || blob.includes('resource_exhausted')) {
+    if ((statusNum === 429 || blob.includes('quota') || blob.includes('rate limit') || blob.includes('resource_exhausted')) && provider !== 'ollama') {
         kind = 'quota';
         title = 'Usage limit reached';
         detail = `${providerLabel} rejected the request because you hit your quota or rate limit.`;
@@ -895,8 +898,22 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     }
                 } catch (ollamaErr) {
                     const msg = ollamaErr.message || 'Ollama request failed';
+                    console.warn('[ollama] Stream error:', msg, '| Content so far:', (currentResponse?.message?.content || '').substring(0, 100));
                     if (isStreaming) {
-                        sendStreamError(res, ollamaErr, null, 'ollama');
+                        const info = humanizeProviderError(ollamaErr, 'ollama');
+                        const existingText = currentResponse?.message?.content ? currentResponse.message.content.trim() : '';
+                        if (existingText) {
+                            // Model responded with real content before the error — keep the content clean
+                            // Only append error info, don't mark the whole message as isError
+                            currentResponse.message.content = existingText;
+                            streamChunk('');
+                        } else {
+                            currentResponse.message.content = formatErrorForChat(info);
+                            currentResponse.message.isError = true;
+                            currentResponse.message.errorInfo = info;
+                            streamChunk('\n\n' + formatErrorForChat(info));
+                        }
+                        sendStreamFinish(res, { message: currentResponse.message });
                         return;
                     }
                     const info = humanizeProviderError(ollamaErr, 'ollama');
@@ -1377,17 +1394,24 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                         currentResponse = await ollama.chat(nextChatOptions);
                     }
                 } catch (ollamaErr) {
+                    console.warn('[ollama] Tool follow-up error:', ollamaErr.message);
                     const info = humanizeProviderError(ollamaErr, 'ollama');
-                    currentResponse = {
-                        message: {
-                            role: 'assistant',
-                            content: formatErrorForChat(info),
-                            isError: true,
-                            errorInfo: info,
-                            tool_calls: []
-                        }
-                    };
-                    if (isStreaming) streamChunk(currentResponse.message.content);
+                    const existingText = currentResponse?.message?.content ? currentResponse.message.content.trim() : '';
+                    if (existingText) {
+                        // Keep the real content, don't mark as error
+                        currentResponse.message.tool_calls = [];
+                    } else {
+                        currentResponse = {
+                            message: {
+                                role: 'assistant',
+                                content: formatErrorForChat(info),
+                                isError: true,
+                                errorInfo: info,
+                                tool_calls: []
+                            }
+                        };
+                        if (isStreaming) streamChunk('\n\n' + formatErrorForChat(info));
+                    }
                     finalResponse = currentResponse;
                     break;
                 }
@@ -1428,16 +1452,17 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     currentResponse = { message: aiMsg };
                 } catch (providerErr) {
                     const info = humanizeProviderError(providerErr, provider);
+                    const partialText = providerErr.partialText ? providerErr.partialText + '\n\n' : '';
                     currentResponse = {
                         message: {
                             role: 'assistant',
-                            content: formatErrorForChat(info),
+                            content: partialText + formatErrorForChat(info),
                             isError: true,
                             errorInfo: info,
                             tool_calls: []
                         }
                     };
-                    if (isStreaming) streamChunk(currentResponse.message.content);
+                    if (isStreaming) streamChunk('\n\n' + formatErrorForChat(info));
                     finalResponse = currentResponse;
                     break;
                 }
@@ -1482,8 +1507,17 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             cleanupFinishedAgentProcesses(getChatIdFromReq(req));
         } catch (_) {}
 
+        // Safeguard: strip stale error flags from successful responses.
+        // If the message has real content and wasn't intentionally marked as an error
+        // by a catch block, clear the error fields to prevent false error cards in the UI.
+        const outMsg = finalResponse.message || finalResponse;
+        if (outMsg && outMsg.content && !outMsg.content.startsWith('### ⚠️') && outMsg.isError) {
+            delete outMsg.isError;
+            delete outMsg.errorInfo;
+        }
+
         if (isStreaming) {
-            sendStreamFinish(res, { message: finalResponse.message || finalResponse, usage: finalResponse.usage });
+            sendStreamFinish(res, { message: outMsg, usage: finalResponse.usage });
         } else {
             res.json(finalResponse);
         }

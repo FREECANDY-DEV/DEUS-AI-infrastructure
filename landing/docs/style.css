@@ -2892,6 +2892,35 @@ html.import-background-mode,
         }
 
         /* Dossier buttons */
+        .docs-import-btn {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: rgba(255, 255, 255, 0.7);
+            padding: 0 16px;
+            height: 36px;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+        }
+        .docs-import-btn:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: #fff;
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .docs-import-btn.docs-clear-btn {
+            border-color: rgba(255, 80, 80, 0.3);
+            color: rgba(255, 80, 80, 0.8);
+        }
+        .docs-import-btn.docs-clear-btn:hover {
+            background: rgba(255, 80, 80, 0.1);
+            border-color: rgba(255, 80, 80, 0.6);
+            color: #ff5050;
+        }
         .btn {
             padding: 8px 16px;
             border-radius: 6px;

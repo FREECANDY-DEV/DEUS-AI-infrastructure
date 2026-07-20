@@ -25,6 +25,12 @@ if (!fs.existsSync(imagesDir)) fs.mkdirSync(imagesDir, { recursive: true });
 // Multer for OVPN upload
 const ovpnStorage = multer.diskStorage({
     destination: (req, file, cb) => {
+        const wsId = req.query.wsId;
+        if (wsId) {
+            const wsDir = path.join(projectsDir, wsId, 'vpn configuration files');
+            if (!fs.existsSync(wsDir)) fs.mkdirSync(wsDir, { recursive: true });
+            return cb(null, wsDir);
+        }
         cb(null, ovpnDir);
     },
     filename: (req, file, cb) => {
@@ -525,7 +531,10 @@ function startVpnLogTail(logPath, exitPath, pidPath) {
                 clearVpnElevatedMeta();
             }
         } catch (e) {
-            // ignore transient read errors while log is being written
+            // Only log if it's not a generic ENOENT, to avoid spam
+            if (e.code !== 'ENOENT') {
+                pushVpnLog(`[Tail Error] ${e.message}`);
+            }
         }
     }, 400);
 }
@@ -560,8 +569,10 @@ function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
     try { fs.unlinkSync(pidPath); } catch { /* ignore */ }
 
     const q = (s) => String(s).replace(/'/g, "''");
+    const ps1DebugPath = path.join(os.tmpdir(), `deus-ovpn-${id}-debug.log`);
     const ps1 = [
         "$ErrorActionPreference = 'Continue'",
+        `Start-Transcript -Path '${q(ps1DebugPath)}' -Append`,
         `$bin = '${q(openVpnBin)}'`,
         `$config = '${q(safeConfigPath)}'`,
         `$log = '${q(logPath)}'`,
@@ -570,18 +581,20 @@ function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
         // disable-dco: OpenVPN 2.7 otherwise grabs NordVPN's ovpn-dco adapter and fails with Access denied.
         `$argList = @('--config', $config, '--route-delay', '2', '--disable-dco', '--windows-driver', 'tap-windows6', '--log', $log, '--verb', '3')`,
         'try {',
-        '  if (-not (Test-Path -LiteralPath $bin)) { Set-Content -Path $exitFile -Value 1; exit 1 }',
-        '  if (-not (Test-Path -LiteralPath $config)) { Set-Content -Path $exitFile -Value 1; exit 1 }',
+        '  if (-not (Test-Path -LiteralPath $bin)) { Set-Content -Path $exitFile -Value 1; Stop-Transcript; exit 1 }',
+        '  if (-not (Test-Path -LiteralPath $config)) { Set-Content -Path $exitFile -Value 1; Stop-Transcript; exit 1 }',
         // Do NOT write into $log while OpenVPN holds it open — causes IOException lock errors.
         '  $p = Start-Process -FilePath $bin -ArgumentList $argList -PassThru -WindowStyle Hidden',
-        '  if ($null -eq $p) { Set-Content -Path $exitFile -Value 1223; exit 1223 }',
+        '  if ($null -eq $p) { Set-Content -Path $exitFile -Value 1223; Stop-Transcript; exit 1223 }',
         '  Set-Content -Path $pidFile -Value $p.Id -Encoding ascii',
         '  Wait-Process -Id $p.Id',
         '  $code = if ($null -ne $p.ExitCode) { $p.ExitCode } else { 1 }',
         '  Set-Content -Path $exitFile -Value $code -Encoding ascii',
         '} catch {',
+        '  Write-Error $_',
         '  Set-Content -Path $exitFile -Value 1 -Encoding ascii',
         '}',
+        'Stop-Transcript'
     ].join('\r\n');
 
     fs.writeFileSync(ps1Path, ps1, 'utf8');
@@ -592,7 +605,11 @@ function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
     const launcher = spawn('powershell.exe', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
         `Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','${q(ps1Path)}') -Verb RunAs`,
-    ], { windowsHide: true });
+    ], { 
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore'
+    });
 
     vpnElevatedMeta = { logPath, exitPath, pidPath, pid: null, ps1Path, safeConfigPath };
 
@@ -648,12 +665,19 @@ function spawnOpenVpnProcess(openVpnBin, configPath, onLog = () => {}) {
 }
 
 router.post('/vpn/connect', async (req, res) => {
-    const { ovpnFile } = req.body;
+    const { ovpnFile, wsId } = req.body;
     if (!ovpnFile) return res.status(400).json({ error: 'ovpnFile is required' });
 
-    const safePath = path.resolve(ovpnDir, path.basename(ovpnFile));
+    let safePath = path.resolve(ovpnDir, path.basename(ovpnFile));
+    if (wsId) {
+        const wsSafePath = path.join(projectsDir, wsId, 'vpn configuration files', path.basename(ovpnFile));
+        if (fs.existsSync(wsSafePath)) {
+            safePath = wsSafePath;
+        }
+    }
+
     if (!fs.existsSync(safePath)) {
-        return res.status(400).json({ error: 'VPN configuration file not found' });
+        return res.status(400).json({ error: 'VPN configuration file not found at: ' + safePath });
     }
 
     if (activeVpnProcess) {
@@ -770,6 +794,55 @@ router.post('/vpn/disconnect', (req, res) => {
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: `Failed to terminate VPN: ${e.message}` });
+    }
+});
+
+// --- NEW ENHANCEMENT: Sync Execution API for AI CTF Engine ---
+// This allows the frontend script to execute a command and capture the output JSON
+// instead of only pushing it to the interactive WebSocket PTY.
+router.post('/exec', (req, res) => {
+    const { command, shellType, cwd } = req.body;
+    if (!command) return res.status(400).json({ error: "Missing command" });
+
+    try {
+        const platform = os.platform();
+        let finalCwd = cwd || path.resolve(__dirname, '../..'); // Default to repo root
+        
+        let shellCmd = os.platform() === 'win32' ? 'powershell.exe' : 'bash';
+        let args = [];
+        
+        if (platform === 'win32') {
+            if (shellType === 'wsl') {
+                shellCmd = 'wsl.exe';
+                args = ['bash', '-lc', command];
+            } else if (shellType === 'cmd') {
+                shellCmd = 'cmd.exe';
+                args = ['/c', command];
+            } else {
+                shellCmd = 'powershell.exe';
+                args = ['-ExecutionPolicy', 'Bypass', '-NoProfile', '-Command', command];
+            }
+        } else {
+            args = ['-c', command];
+        }
+
+        const child = spawnSync(shellCmd, args, {
+            cwd: finalCwd,
+            encoding: 'utf8',
+            timeout: 120000, // 2 minutes max per command
+            windowsHide: true,
+            env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+        });
+
+        res.json({
+            command,
+            stdout: child.stdout || '',
+            stderr: child.stderr || '',
+            status: child.status,
+            error: child.error ? child.error.message : null
+        });
+    } catch (e) {
+        res.status(500).json({ error: `Failed to execute: ${e.message}` });
     }
 });
 
