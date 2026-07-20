@@ -560,7 +560,7 @@ const ErrorCard = ({ info, fallbackText, onRetry, provider }) => {
     );
 };
 
-const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId, provider }) => {
+const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId, provider, onApproveAll, pendingCount }) => {
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(msg.content);
     const [showRunMenuId, setShowRunMenuId] = useState(null);
@@ -786,8 +786,8 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                             durationLabel={dur ? `⏱ ${dur}` : ''}
                                             onApproved={(finalContent) => onToolAction(idx, i, 'approved', { finalContent, alreadyCommitted: true })}
                                             onRejected={() => onToolAction(idx, i, 'rejected', { alreadyCommitted: true })}
-                                            onApproveAll={handleApproveAll}
-                                            showApproveAll={pendingIndexes.length > 1}
+                                            onApproveAll={onApproveAll}
+                                            showApproveAll={pendingCount > 1}
                                         />
                                     );
                                 }
@@ -2544,25 +2544,31 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     </div>
                 )}
 
-                {messages.map((msg, idx) => (
-                    <div key={idx} style={{ zIndex: 1 }}>
-                        <MessageBubble
-                            msg={msg}
-                            idx={idx}
-                            liveToolOutput={liveToolOutput}
-                            toolStatuses={toolStatuses}
-                            toolTimings={toolTimings}
-                            onDelete={handleDeleteMsg}
-                            onEdit={handleEditMsg}
-                            onRewind={handleRewind}
-                            onToolAction={handleToolAction}
-                            onOpenFile={onOpenFile}
-                            onRetry={handleRetry}
-                            chatId={chatId}
-                            provider={provider}
-                        />
-                    </div>
-                ))}
+                {(() => {
+                    const totalPendingQueue = collectPendingApprovalQueue();
+                    const totalPendingCount = totalPendingQueue.length;
+                    return messages.map((msg, idx) => (
+                        <div key={idx} style={{ zIndex: 1 }}>
+                            <MessageBubble
+                                msg={msg}
+                                idx={idx}
+                                liveToolOutput={liveToolOutput}
+                                toolStatuses={toolStatuses}
+                                toolTimings={toolTimings}
+                                onDelete={handleDeleteMsg}
+                                onEdit={handleEditMsg}
+                                onRewind={handleRewind}
+                                onToolAction={handleToolAction}
+                                onOpenFile={onOpenFile}
+                                onRetry={handleRetry}
+                                chatId={chatId}
+                                provider={provider}
+                                onApproveAll={handleApproveAll}
+                                pendingCount={totalPendingCount}
+                            />
+                        </div>
+                    ));
+                })()}
                 {loading && <ThinkingIndicator elapsed={elapsed} />}
                 {messageQueue.length > 0 && (
                     <div style={{
