@@ -2508,20 +2508,18 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 </span>
 
                 {/* Model Capabilities Tags */}
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
+                <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
                     {getModelCapabilities(model, provider).map((cap, i) => (
-                        <span key={i} title={cap.label} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(0, 255, 70, 0.05)', border: '1px solid rgba(0, 255, 70, 0.2)', padding: '3px 8px', borderRadius: '10px', color: 'var(--accent-primary)', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(0,255,70,0.05)' }}>
-                            {cap.icon}
-                            <span className="toolbar-text">{cap.label}</span>
+                        <span key={i} title={cap.label} aria-label={cap.label} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '6px', background: 'rgba(0, 255, 70, 0.06)', border: '1px solid rgba(0, 255, 70, 0.22)', color: '#00ff46', flexShrink: 0, boxShadow: '0 0 8px rgba(0, 255, 70, 0.06)' }}>
+                            {React.cloneElement(cap.icon, { size: 11 })}
                         </span>
                     ))}
-                    <span title="DEUS Web Search" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.2)', padding: '3px 8px', borderRadius: '10px', color: '#3b82f6', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(59, 130, 246, 0.05)' }}>
-                        <Globe size={12} />
-                        <span className="toolbar-text">Web Search</span>
+                    <div style={{ width: '1px', height: '16px', background: 'rgba(255, 255, 255, 0.12)', margin: '0 2px' }}></div>
+                    <span title="DEUS Web Search" aria-label="DEUS Web Search" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '6px', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.38)', color: '#38bdf8', flexShrink: 0, boxShadow: '0 0 8px rgba(56, 189, 248, 0.14)' }}>
+                        <Globe size={11} />
                     </span>
-                    <span title="Finance Intelligence" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(239, 68, 68, 0.05)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '3px 8px', borderRadius: '10px', color: '#ef4444', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(239, 68, 68, 0.05)' }}>
-                        <LineChart size={12} />
-                        <span className="toolbar-text">Finance</span>
+                    <span title="Finance Intelligence" aria-label="Finance Intelligence" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', borderRadius: '6px', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.38)', color: '#38bdf8', flexShrink: 0, boxShadow: '0 0 8px rgba(56, 189, 248, 0.14)' }}>
+                        <LineChart size={11} />
                     </span>
                 </div>
 
