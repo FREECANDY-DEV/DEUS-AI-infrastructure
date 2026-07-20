@@ -40,10 +40,14 @@ async function readContentFromCenterEditor(filePath) {
     });
 }
 
+/** Provider tool-call ids (Cursor/OpenAI/Z.AI/Anthropic) are NOT staged pending-write ids —
+ *  resolve those by file path instead of hitting a doomed GET that 404-spams the console. */
+const looksLikeProviderToolId = (id) => /^(tool[_-]|call[_-]|fc_|toolu_|chatcmpl)/i.test(String(id || ''));
+
 /** Resolve real pending-write id (Cursor tool ids often differ from staged ids). */
 async function resolvePendingId(pendingId, filePath, chatId) {
     const headers = { 'x-chat-id': chatId || '' };
-    const looksLikeToolId = pendingId && /^tool[_-]/i.test(String(pendingId));
+    const looksLikeToolId = pendingId && looksLikeProviderToolId(pendingId);
 
     // Prefer path lookup — Cursor call ids are not pending-write ids (avoids 404 spam/crash)
     if (filePath) {

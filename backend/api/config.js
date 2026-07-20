@@ -19,7 +19,7 @@ const getConfigData = async () => {
             ollamaUrl: parsed.ollamaUrl || 'http://localhost:11434',
             defaultModel: parsed.defaultModel || 'llama3',
             provider: parsed.provider || 'ollama',
-            apiKeys: parsed.apiKeys || { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '' },
+            apiKeys: parsed.apiKeys || { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', zai: '' },
             roles: parsed.roles || []
         };
     } catch(e) {
@@ -27,7 +27,7 @@ const getConfigData = async () => {
             ollamaUrl: 'http://localhost:11434', 
             defaultModel: 'llama3', 
             provider: 'ollama',
-            apiKeys: { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '' },
+            apiKeys: { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', zai: '' },
             roles: []
         };
     }

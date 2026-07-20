@@ -1,7 +1,54 @@
 const os = require('os');
+const path = require('path');
+const fs = require('fs');
 const pty = require('node-pty');
 const { spawnSync, spawn } = require('child_process');
 const { getWorkspaceRoot } = require('../utils');
+
+const WIN_ROOT = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+
+/** Resolve an executable to an absolute path via `where`, so node-pty never gets a bare name it can't find. */
+const whichExe = (exe) => {
+    try {
+        const r = spawnSync('where', [exe], { encoding: 'utf8' });
+        if (!r.error && r.status === 0) {
+            const first = String(r.stdout || '').split(/\r?\n/).find(Boolean);
+            if (first && fs.existsSync(first.trim())) return first.trim();
+        }
+    } catch (_) { /* ignore */ }
+    return null;
+};
+
+/** Absolute path to a working PowerShell — prefer PowerShell 7 (pwsh), else Windows PowerShell. */
+const resolvePowerShell = () => {
+    const pwsh = whichExe('pwsh.exe');
+    if (pwsh) return pwsh;
+    const winPs = path.join(WIN_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    if (fs.existsSync(winPs)) return winPs;
+    return whichExe('powershell.exe') || 'powershell.exe';
+};
+
+/** Map a requested shell kind to a concrete { shell, args } with absolute paths on Windows. */
+const resolveShellSpec = (kind) => {
+    if (os.platform() !== 'win32') {
+        if (kind === 'bash') return { shell: whichExe('bash') || 'bash', args: [] };
+        return { shell: process.env.SHELL || '/bin/bash', args: [] };
+    }
+    switch (kind) {
+        case 'cmd': {
+            const cmd = path.join(WIN_ROOT, 'System32', 'cmd.exe');
+            return { shell: fs.existsSync(cmd) ? cmd : 'cmd.exe', args: [] };
+        }
+        case 'wsl': {
+            const wsl = path.join(WIN_ROOT, 'System32', 'wsl.exe');
+            return { shell: fs.existsSync(wsl) ? wsl : 'wsl.exe', args: [] };
+        }
+        case 'bash':
+            return { shell: whichExe('bash.exe') || 'bash.exe', args: [] };
+        default:
+            return { shell: resolvePowerShell(), args: ['-NoLogo'] };
+    }
+};
 
 const activeWebSockets = new Set();
 const ptySessions = new Map(); // Global session store: paneId -> sessionObj
@@ -12,8 +59,9 @@ module.exports = (app) => {
         let requestedShell = req.query.shell;
         const paneId = req.query.paneId; // From frontend
         
-        // Treat undefined, empty, or powershell as python_venv to enforce workspace defaults
-        if (!requestedShell || requestedShell.trim() === '' || requestedShell === 'null' || requestedShell === 'powershell') {
+        // Only the empty/unspecified default uses the python-venv-aware shell.
+        // An explicit 'powershell' pick must open real PowerShell, so it is NOT remapped.
+        if (!requestedShell || requestedShell.trim() === '' || requestedShell === 'null') {
             requestedShell = 'python_venv';
         }
         
@@ -66,23 +114,9 @@ module.exports = (app) => {
         }
 
         // 2. New Session Creation
-        let shell = os.platform() === 'win32' ? 'powershell.exe' : 'bash';
-        let args = [];
-        
-        if (requestedShell === 'cmd') {
-            shell = 'cmd.exe';
-            args = [];
-        } else if (requestedShell === 'wsl') {
-            shell = 'wsl.exe';
-            args = [];
-        } else if (requestedShell === 'bash') {
-            shell = 'bash.exe';
-            args = [];
-        } else {
-            // Default to PowerShell
-            shell = 'powershell.exe';
-            args = [];
-        }
+        // python_venv and any unknown kind fall through to PowerShell.
+        const shellKind = ['cmd', 'wsl', 'bash'].includes(requestedShell) ? requestedShell : 'powershell';
+        const { shell, args } = resolveShellSpec(shellKind);
         
         const session = {
             ptyProcess: null,
@@ -120,16 +154,13 @@ module.exports = (app) => {
 
         // Dependency Checks
         if (requestedShell === 'python_venv') {
+            // Default terminal: open PowerShell regardless. If Python is present, great;
+            // if not, still give a working shell instead of a dead terminal.
             const pyCheck = spawnSync('python', ['--version']);
-            if (pyCheck.error) {
-                if (session.ws) session.ws.send(JSON.stringify({
-                    type: 'dependency_missing',
-                    package: 'Python',
-                    command: 'winget install Python.Python.3.11 --accept-source-agreements --accept-package-agreements --silent'
-                }));
-            } else {
-                startPty();
+            if (pyCheck.error && session.ws) {
+                try { session.ws.send('\r\n\x1b[33m[System] Python not found on PATH — opening PowerShell.\x1b[0m\r\n'); } catch (_) {}
             }
+            startPty();
         } else if (requestedShell === 'wsl') {
             const wslCheck = spawnSync('wsl.exe', ['--status']);
             if (wslCheck.error) {

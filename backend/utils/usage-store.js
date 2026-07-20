@@ -26,10 +26,13 @@ const PLAN_PRESETS = {
     },
     deepseek: {
         default: { id: 'default', label: 'DeepSeek', tokenLimit: 2_000_000, requestLimit: 1000 }
+    },
+    zai: {
+        default: { id: 'default', label: 'Z.AI (GLM)', tokenLimit: 2_000_000, requestLimit: 1000 }
     }
 };
 
-const QUOTA_TRACKED_PROVIDERS = new Set(['cursor', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek']);
+const QUOTA_TRACKED_PROVIDERS = new Set(['cursor', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek', 'zai']);
 
 const supportsQuotaTracking = (provider, apiKey) => {
     const p = provider || detectProviderFromKey(apiKey);

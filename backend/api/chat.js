@@ -102,10 +102,30 @@ const humanizeProviderError = (rawError, provider = '') => {
     let hint = '';
     let kind = 'error';
 
-    if ((statusNum === 429 || blob.includes('quota') || blob.includes('rate limit') || blob.includes('resource_exhausted')) && provider !== 'ollama') {
+    // Diagnostic: surface what the provider actually said (helps tell rate-limit from quota).
+    console.error(`[provider-error] provider=${provider} status=${statusNum || '?'} raw=${(nestedMessage || raw).slice(0, 400)}`);
+
+    // A transient rate-limit ("too many requests too fast") is NOT the same as an exhausted
+    // quota. Only call it a quota/plan problem when the text actually says so.
+    // (Local Ollama never has quota/rate limits — skip both branches for it.)
+    const quotaWords = /quota|resource_exhausted|insufficient|exceeded your|out of (credits|tokens)|billing|upgrade your plan|not enough credit/i;
+    const rateWords = /rate.?limit|too many requests|slow down|retry in [\d.]/i;
+    const isQuota = provider !== 'ollama' && quotaWords.test(blob);
+    const isRateLimit = provider !== 'ollama' && !isQuota && (rateWords.test(blob) || statusNum === 429 || !!retryAfter);
+
+    if (isRateLimit) {
+        kind = 'rate_limit';
+        title = 'Slow down — too many requests';
+        detail = `${providerLabel} temporarily rate-limited the request (too many calls in a short time). Your quota is NOT used up.`
+            + (nestedMessage ? `\n\n_Provider said:_ ${nestedMessage}` : '');
+        hint = retryAfter
+            ? `This is temporary — try again in about ${Math.ceil(parseFloat(retryAfter))} seconds.`
+            : `This is temporary — wait a few seconds and send again.`;
+    } else if (isQuota) {
         kind = 'quota';
         title = 'Usage limit reached';
-        detail = `${providerLabel} rejected the request because you hit your quota or rate limit.`;
+        detail = `${providerLabel} rejected the request because you hit your quota or plan limit.`
+            + (nestedMessage ? `\n\n_Provider said:_ ${nestedMessage}` : '');
         hint = retryAfter
             ? `Try again in about ${Math.ceil(parseFloat(retryAfter))} seconds, switch to another model/provider, or upgrade your plan.`
             : `Wait a bit and try again, switch to another model/provider (e.g. a local Ollama model), or upgrade your plan.`;
@@ -1593,6 +1613,44 @@ router.post('/stop', async (req, res) => {
         killed: killResults.filter(r => r.ok).length,
         results: killResults,
     });
+});
+
+// One-shot idea generator — uses the connected provider to produce a fresh prompt idea.
+// Does NOT touch any saved chat (isolated, ephemeral).
+router.post('/generate-idea', async (req, res) => {
+    try {
+        let { provider, model, apiKeys } = req.body || {};
+        // Fall back to the saved config so the button works even when the client
+        // didn't send a key for the connected provider (e.g. key only in config.json).
+        try {
+            const cfgRaw = await require('fs').promises.readFile(require('path').join(__dirname, '../data/config.json'), 'utf8');
+            const cfg = JSON.parse(cfgRaw);
+            provider = provider || cfg.provider || 'ollama';
+            model = model || cfg.defaultModel;
+            const merged = { ...(cfg.apiKeys || {}) };
+            for (const [k, v] of Object.entries(apiKeys || {})) { if (v) merged[k] = v; }
+            apiKeys = merged;
+        } catch (_) {
+            provider = provider || 'ollama';
+            apiKeys = apiKeys || {};
+        }
+        const { callAI } = require('./providers');
+        const systemPrompt = 'You are a creative software project idea generator for a coding IDE. '
+            + 'Output EXACTLY ONE short, specific, buildable project idea phrased as an imperative instruction '
+            + '(e.g. "Build a ...", "Create a ..."). No preamble, no numbering, no quotes, under 22 words. '
+            + 'Vary the domain, language and tech each time; be fresh and non-obvious.';
+        const seed = Math.random().toString(36).slice(2, 8);
+        const messages = [{ role: 'user', content: `Give me one unique coding project idea. Randomness seed: ${seed}. Respond with ONLY the idea.` }];
+        const aiMsg = await callAI(provider, model, apiKeys, systemPrompt, messages, [], null, { chatId: 'idea-gen' });
+        let idea = String(aiMsg?.content || '').trim();
+        // Strip leading list markers / quotes and keep the first line only
+        idea = idea.replace(/^["'`\s\-\*\d\.\)]+/, '').replace(/["'`]+$/, '').split('\n')[0].trim();
+        if (!idea) return res.status(502).json({ error: 'No idea generated' });
+        res.json({ idea });
+    } catch (e) {
+        const info = humanizeProviderError(e, req.body?.provider || '');
+        res.status(500).json({ error: info.title || e.message, detail: info.detail });
+    }
 });
 
 module.exports = router;

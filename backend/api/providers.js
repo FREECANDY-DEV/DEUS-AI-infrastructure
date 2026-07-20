@@ -218,6 +218,11 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
     } = require('../utils/workspace-file-gate');
 
     const allowShellAuto = !!context.autoApprove;
+
+    // Cursor's composer sometimes merges two ids for one tool call (call_id + fc_ id)
+    // and serializes them joined by a newline. Keep only the first, canonical segment
+    // so ids stay URL-safe and match consistently between display and staging.
+    const canonId = (x) => String(x ?? '').split('\n')[0].trim();
     /** Shell/install tools blocked until the user approves in DEUS (Cursor otherwise runs them immediately). */
     const pendingShellTools = [];
     let pausedForApproval = false;
@@ -275,7 +280,7 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
                     try {
                         const toolName = getEventToolName(event) || event?.name;
                         const st = String(event?.status || '').toLowerCase();
-                        const callId = event?.call_id || event?.callId || event?.id;
+                        const callId = canonId(event?.call_id || event?.callId || event?.id);
 
                         // Gate shell: Cursor runs commands immediately — stop & queue for DEUS approval
                         if (!allowShellAuto && event?.type === 'tool_call' && isShellToolName(toolName)) {
@@ -312,9 +317,22 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
                             // Capture Cursor writes into pending approval (revert disk until user approves)
                             // eslint-disable-next-line no-await-in-loop
                             const staged = await handleCursorWriteEvent(event, { chatId: chatKey, cwd });
-                            if (context.autoApproveFiles && staged?.phase === 'staged' && staged.pending?.id) {
-                                // eslint-disable-next-line no-await-in-loop
-                                await approvePendingWrite(staged.pending.id);
+                            if (context.autoApproveFiles) {
+                                if (staged?.phase === 'staged' && staged.pending?.id) {
+                                    // eslint-disable-next-line no-await-in-loop
+                                    await approvePendingWrite(staged.pending.id);
+                                }
+                            } else if (staged && (staged.phase === 'staged' || staged.phase === 'already-pending')) {
+                                // A file edit is now waiting for the user to approve. STOP the Cursor
+                                // run here (same as we do for shell) and hand control back. Otherwise
+                                // Cursor keeps streaming and calling the API while the UI shows the
+                                // approve button — which floods the provider and surfaces as a bogus
+                                // "rate/usage limit". The run resumes only after the user approves.
+                                pausedForApproval = true;
+                                cancelled = true;
+                                try { await run.cancel(); } catch (_) {}
+                                console.log('[cursor] paused write for user approval:', toolName, staged.pending?.id || '');
+                                break;
                             }
                         }
                         // After any completed tool, scan disk — catches write/edit/shell redirects
@@ -343,7 +361,7 @@ const cursorAdapter = async (model, apiKey, systemPrompt, messages, tools, onChu
                                 // already emitted as pending run_terminal_command above
                             } else {
                                 onChunk(null, {
-                                    id: event.call_id || event.callId,
+                                    id: canonId(event.call_id || event.callId || event.id),
                                     function: {
                                         name: toolName,
                                         arguments: typeof event.args === 'string'
@@ -678,6 +696,10 @@ const callAI = async (provider, model, apiKeys, systemPrompt, messages, tools, o
         return await cursorAdapter(model, keys.cursor, systemPrompt, messages, tools, onChunk, context);
     } else if (provider === 'groq') {
         return await openaiAdapter(model, keys.groq, 'https://api.groq.com/openai/v1', systemPrompt, messages, tools, onChunk);
+    } else if (provider === 'zai') {
+        // Z.AI (Zhipu GLM) — OpenAI-compatible endpoint. Coding-plan keys use /api/coding/paas/v4.
+        const zaiBase = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
+        return await openaiAdapter(model || 'glm-4.6', keys.zai, zaiBase, systemPrompt, messages, tools, onChunk);
     } else {
         throw new Error("Unsupported provider: " + provider);
     }
