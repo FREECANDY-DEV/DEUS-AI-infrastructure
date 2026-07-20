@@ -692,7 +692,7 @@ window.isEditingIndexLayout = false;
                   el.className = 'kill-chain-wrapper';
                   el.style.position = 'relative';
                   el.style.marginBottom = '8px';
-                  el.style.transition = 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+                  el.style.transition = 'margin 0.15s ease-out';
                   el.dataset.index = i;
                   
                   el.innerHTML = `
@@ -4071,8 +4071,7 @@ window.determineActiveSection = function() {
         const easeFactor = factor * factor; // Smoother curve
 
         // Continuous styles
-        const scale = 0.94 + (easeFactor * 0.06); 
-        item.style.transform = `scale(${scale})`;
+        
         
         const numEl = container ? container.children[i] : null;
         if (numEl) {
@@ -4101,15 +4100,14 @@ window.determineActiveSection = function() {
         const factor = 1 - (distance / maxDist);
         const easeFactor = factor * factor;
         
-        const blurAmount = (1 - easeFactor) * 12; // up to 12px blur
-        item.style.filter = `blur(${blurAmount}px)`;
+        item.style.filter = 'none';
         item.style.opacity = 0.15 + (easeFactor * 0.85);
         
         // Push siblings far away to isolate the active one
         if (i === closestIndex) {
             item.style.zIndex = '10';
-            item.style.marginTop = '150px';
-            item.style.marginBottom = '150px';
+            item.style.marginTop = '16px';
+            item.style.marginBottom = '16px';
         } else {
             item.style.zIndex = '1';
             item.style.marginTop = '16px';
@@ -4129,34 +4127,7 @@ window.addEventListener('scroll', () => {
         isScrolling = true;
     }
     
-    // Smooth JS Scroll Snapping when scrolling stops
-    clearTimeout(scrollSnapTimeout);
-    scrollSnapTimeout = setTimeout(() => {
-        const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
-        if (!items.length) return;
-        
-        const centerY = window.innerHeight / 2;
-        let closestItem = null;
-        let minDistance = Infinity;
-        
-        items.forEach((item) => {
-            const rect = item.getBoundingClientRect();
-            const itemCenterY = rect.top + (rect.height / 2);
-            const distance = Math.abs(centerY - itemCenterY);
-            if (distance < minDistance) {
-                minDistance = distance;
-                closestItem = item;
-            }
-        });
-        
-        // If the closest item is not perfectly centered, snap it to center
-        if (closestItem && minDistance > 5) {
-            if (window.scrollY > 100) {
-                closestItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-        }
-    }, 200);
-}, { passive: true });
+      }, { passive: true });
 
 
 window.updateHugeIndexNumbers = function() {
@@ -4210,7 +4181,7 @@ window.updateHugeIndexNumbers = function() {
         num.style.color = 'rgba(255,255,255,0.06)';
         num.style.textShadow = 'none';
         num.style.fontFamily = "'Inter', sans-serif";
-        num.style.transition = 'all 0.4s ease';
+        num.style.transition = 'none';
         container.appendChild(num);
         
         // No need for observer, handled by scroll event
