@@ -8,6 +8,7 @@ import SettingsModal from './components/SettingsModal';
 import SystemStats from './components/SystemStats';
 import FloatingEye from './components/FloatingEye';
 import { MessageSquare, Terminal, Settings, ChevronDown, Home, Eye, Maximize2, Minimize2 } from 'lucide-react';
+import { createManagedSocket } from './utils/managedSocket';
 import './index.css';
 
 const normalizeWorkspacePath = (pathStr, workspacePath) => {
@@ -136,7 +137,7 @@ function App() {
   }, [currentChatId]);
 
   useEffect(() => {
-      const ws = new WebSocket('ws://localhost:3001/api/fs-events');
+      const ws = createManagedSocket('ws://localhost:3001/api/fs-events');
       ws.onmessage = (event) => {
           try {
               const data = JSON.parse(event.data);

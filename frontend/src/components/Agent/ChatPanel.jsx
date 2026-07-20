@@ -13,6 +13,7 @@ const toPlainSpeech = (md) => String(md || '')
     .replace(/\s+/g, ' ')
     .trim();
 import { safeStorage } from '../../utils/storage';
+import { createManagedSocket } from '../../utils/managedSocket';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import { buildTradingChartHtml, tryParseTradingChartConfig, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
 import RunningTasks from './RunningTasks';
@@ -1349,7 +1350,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     }, []);
 
     useEffect(() => {
-        const ws = new WebSocket('ws://localhost:3001/api/task-events');
+        const ws = createManagedSocket('ws://localhost:3001/api/task-events');
         ws.onmessage = (e) => {
             try {
                 const data = JSON.parse(e.data);
