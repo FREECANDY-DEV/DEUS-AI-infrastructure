@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles } from 'lucide-react';
+import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles, Brain, LineChart } from 'lucide-react';
 import { safeStorage } from '../../utils/storage';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import { buildTradingChartHtml, tryParseTradingChartConfig, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
@@ -322,35 +322,40 @@ const prepareMessagesForChatApi = (msgs) => {
     });
 };
 
-const getModelCapabilities = (m) => {
-    if (!m) return [];
+const getModelCapabilities = (model, provider) => {
+    if (!model) return [];
     const caps = [];
-    const lower = m.toLowerCase();
-    
-    // Tools / Function Calling
-    if (lower.includes('gpt-4') || lower.includes('claude-3') || lower.includes('gemini-1.5') || lower.includes('tool')) {
-        caps.push({ label: 'Function Calling', icon: <Wrench size={10} /> });
+    const lower = String(model).toLowerCase();
+    const prov = String(provider || '').toLowerCase();
+    const seen = new Set();
+    const add = (id, label, icon) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        caps.push({ id, label, icon });
+    };
+
+    add('text', 'Text Generation', <AlignLeft size={12} />);
+
+    if (/code|coder|codestral|starcoder|devstral|granite|phind|wizard|qwen.*(?:coder|code)|deepseek|gpt-|claude|gemini|grok|composer|command|llama|mixtral|mistral|gemma|phi-|vicuna|hermes|dolphin|solar|yi-|ministral|falcon|nemotron|granite/i.test(lower) || prov === 'local') {
+        add('code', 'Code Development', <Code size={12} />);
     }
-    // Web Search
-    if (lower.includes('gpt-4') || lower.includes('gemini-1.5') || lower.includes('sonar') || lower.includes('online')) {
-        caps.push({ label: 'Web Search', icon: <Globe size={10} /> });
+
+    if (/gpt-4|gpt-3\.5|gpt-5|\bo[134][-\s]?|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-1\.5|gemini-2|gemini-exp|gemini-pro|gemini-flash|grok|composer|command-r|mistral-large|mixtral|deepseek-chat|llama-3|llama-4|qwen2|qwen3|tool|function/i.test(lower)) {
+        add('tools', 'Function Calling', <Wrench size={12} />);
     }
-    // Vision / Image
-    if (lower.includes('gpt-4o') || lower.includes('gemini-1.5') || lower.includes('claude-3-5') || lower.includes('vision') || lower.includes('dall-e')) {
-        caps.push({ label: 'Vision', icon: <ImageIcon size={10} /> });
+
+    if (/vision|gpt-4o|gpt-4-turbo|gpt-4\.1|claude-3|claude-4|claude-opus|claude-sonnet|gemini-1\.5|gemini-2|gemini-pro|gemini-flash|llava|bakllava|pixtral|qwen.*vl|minicpm-v|moondream|4v|multimodal|llama-3\.2|llama-4/i.test(lower)) {
+        add('vision', 'Vision', <ImageIcon size={12} />);
     }
-    // Video Generation
-    if (lower.includes('sora') || lower.includes('runway') || lower.includes('video')) {
-        caps.push({ label: 'Video Gen', icon: <Video size={10} /> });
+
+    if (/reason|deepseek-r1|deepseek-reasoner|\bo1\b|\bo3\b|\bo4\b|qwq|think|r1-/i.test(lower)) {
+        add('reasoning', 'Advanced Reasoning', <Brain size={12} />);
     }
-    // Code specific
-    if (lower.includes('coder') || lower.includes('deepseek') || lower.includes('claude-3-5') || lower.includes('gpt-4')) {
-        caps.push({ label: 'Adv. Coding', icon: <Code size={10} /> });
+
+    if (/sora|runway|veo|video-gen|luma|kling/i.test(lower)) {
+        add('video', 'Video Generation', <Video size={12} />);
     }
-    
-    if (caps.length === 0) {
-        caps.push({ label: 'Text Generation', icon: <AlignLeft size={10} /> });
-    }
+
     return caps;
 };
 import ReactMarkdown from 'react-markdown';
@@ -408,7 +413,15 @@ const normalizeTradingChartMarkdown = (content) => {
         return '```trading\n' + JSON.stringify(config) + '\n```';
     });
 
+    // Only process bare JSON lines if they are not already inside a code block
+    let inCodeBlock = false;
     text = text.split('\n').map((line) => {
+        if (line.trim().startsWith('```')) {
+            inCodeBlock = !inCodeBlock;
+            return line;
+        }
+        if (inCodeBlock) return line;
+
         const trimmed = line.trim();
         if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return line;
         const config = tryParseTradingChartConfig(trimmed);
@@ -2496,12 +2509,20 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
                 {/* Model Capabilities Tags */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
-                    {getModelCapabilities(model).map((cap, i) => (
+                    {getModelCapabilities(model, provider).map((cap, i) => (
                         <span key={i} title={cap.label} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(0, 255, 70, 0.05)', border: '1px solid rgba(0, 255, 70, 0.2)', padding: '3px 8px', borderRadius: '10px', color: 'var(--accent-primary)', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(0,255,70,0.05)' }}>
                             {cap.icon}
                             <span className="toolbar-text">{cap.label}</span>
                         </span>
                     ))}
+                    <span title="DEUS Web Search" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.2)', padding: '3px 8px', borderRadius: '10px', color: '#3b82f6', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(59, 130, 246, 0.05)' }}>
+                        <Globe size={12} />
+                        <span className="toolbar-text">Web Search</span>
+                    </span>
+                    <span title="Finance Intelligence" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '10px', background: 'rgba(239, 68, 68, 0.05)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '3px 8px', borderRadius: '10px', color: '#ef4444', flexShrink: 0, fontWeight: 500, boxShadow: '0 0 8px rgba(239, 68, 68, 0.05)' }}>
+                        <LineChart size={12} />
+                        <span className="toolbar-text">Finance</span>
+                    </span>
                 </div>
 
             </div>
