@@ -82,9 +82,13 @@ function splitOnChainOperators(command) {
  * succeeded/failed" semantics:  A && B  ->  A; if ($?) { B }
  */
 function translateForPowerShell(command) {
-    if (!/(&&|\|\|)/.test(command)) return command;
-    const segments = splitOnChainOperators(command);
-    if (segments.length <= 1) return command;
+    // Agents often use `start "" "C:\..."` which is invalid in PowerShell (throws ParameterBindingValidationException).
+    let cmd = command;
+    cmd = cmd.replace(/\bstart\s+""\s+/ig, 'Start-Process ');
+    
+    if (!/(&&|\|\|)/.test(cmd)) return cmd;
+    const segments = splitOnChainOperators(cmd);
+    if (segments.length <= 1) return cmd;
 
     // Build from the end so each operator wraps the remainder.
     let acc = segments[segments.length - 1].cmd;
