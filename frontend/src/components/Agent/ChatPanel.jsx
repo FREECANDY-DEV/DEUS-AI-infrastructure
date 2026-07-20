@@ -37,6 +37,45 @@ const TERMINAL_SHELL_OPTIONS = [
 const getTerminalShellLabel = (shellId) =>
     TERMINAL_SHELL_OPTIONS.find(o => o.id === shellId)?.label || 'PowerShell';
 
+const ChatTextArea = ({ value, onChange, onEnter, placeholder, style, disabled }) => {
+    const [local, setLocal] = useState(value);
+    const timeoutRef = useRef(null);
+
+    useEffect(() => {
+        setLocal(value);
+    }, [value]);
+
+    const handleChange = (e) => {
+        const val = e.target.value;
+        setLocal(val);
+        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        timeoutRef.current = setTimeout(() => {
+            onChange(val);
+        }, 150); // 150ms debounce prevents main-thread block during typing
+    };
+
+    const handleKeyDown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
+            onChange(local);
+            if (onEnter) onEnter(local);
+        }
+    };
+
+    return (
+        <textarea
+            dir="auto"
+            value={local}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            placeholder={placeholder}
+            style={style}
+            disabled={disabled}
+        />
+    );
+};
+
 const MAX_PREVIEW_STREAM_BYTES = 256 * 1024; // 256 KB
 
 const FILE_WRITE_TOOLS = [
@@ -423,14 +462,23 @@ const ActionBar = ({ isUser, content, onCopy, onDelete, onEdit, onRewind, ttsEna
     };
     // Stop any speech if this bubble unmounts
     useEffect(() => () => { if (speaking && window.speechSynthesis) window.speechSynthesis.cancel(); }, [speaking]);
-    const btnStyle = { padding: '4px', color: 'var(--text-muted)', background: 'transparent', borderRadius: '4px', display: 'flex', alignItems: 'center', transition: 'all 0.15s', opacity: 1 };
+    const btnStyle = { padding: '6px', color: 'var(--text-muted)', background: 'transparent', borderRadius: '4px', display: 'flex', alignItems: 'center', transition: 'all 0.15s', opacity: 1, border: 'none', cursor: 'pointer' };
     return (
-        <div style={{ display: 'flex', gap: '4px', opacity: 0, transition: 'opacity 0.15s', position: 'absolute', top: isUser ? '-14px' : '-8px', [isUser ? 'right' : 'right']: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '2px 4px', boxShadow: '0 4px 12px rgba(0,0,0,0.4)', zIndex: 20 }} className="msg-actions">
-            <button onClick={handleCopy} style={btnStyle} title="Copy" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}>{copied ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}</button>
-            {!isUser && ttsEnabled && <button onClick={handleSpeak} style={{ ...btnStyle, color: speaking ? 'var(--accent-primary)' : 'var(--text-muted)' }} title={speaking ? 'Stop reading' : 'Read aloud'} onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = speaking ? 'var(--accent-primary)' : 'var(--text-muted)'}>{speaking ? <Square size={12} fill="currentColor" /> : <Volume2 size={12} />}</button>}
-            {isUser && onEdit && <button onClick={onEdit} style={btnStyle} title="Edit" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Edit3 size={12} /></button>}
-            {onRewind && <button onClick={onRewind} style={btnStyle} title="Rewind to here" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><RotateCcw size={12} /></button>}
-            {onDelete && <button onClick={onDelete} style={btnStyle} title="Delete" onMouseOver={e => e.currentTarget.style.color = 'var(--danger)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Trash2 size={12} /></button>}
+        <div 
+            style={{ 
+                display: 'flex', gap: '6px', opacity: 0, transition: 'opacity 0.15s', position: 'absolute', 
+                top: isUser ? '50%' : '-16px', 
+                transform: isUser ? 'translateY(-50%)' : 'none',
+                right: isUser ? 'calc(100% + 12px)' : '8px', 
+                background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '4px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.4)', zIndex: 20 
+            }} 
+            className="msg-actions"
+        >
+            <button onClick={handleCopy} style={btnStyle} title="Copy" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}>{copied ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}</button>
+            {!isUser && ttsEnabled && <button onClick={handleSpeak} style={{ ...btnStyle, color: speaking ? 'var(--accent-primary)' : 'var(--text-muted)' }} title={speaking ? 'Stop reading' : 'Read aloud'} onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = speaking ? 'var(--accent-primary)' : 'var(--text-muted)'}>{speaking ? <Square size={14} fill="currentColor" /> : <Volume2 size={14} />}</button>}
+            {isUser && onEdit && <button onClick={onEdit} style={btnStyle} title="Edit" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Edit3 size={14} /></button>}
+            {onRewind && <button onClick={onRewind} style={btnStyle} title="Rewind to here" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><RotateCcw size={14} /></button>}
+            {onDelete && <button onClick={onDelete} style={btnStyle} title="Delete" onMouseOver={e => e.currentTarget.style.color = 'var(--danger)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Trash2 size={14} /></button>}
         </div>
     );
 };
@@ -673,7 +721,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
 
     return (
         <div
-            style={{ display: 'flex', gap: '12px', flexDirection: isUser ? 'row-reverse' : 'row', position: 'relative', marginBottom: 18 }}
+            style={{ display: 'flex', gap: '12px', flexDirection: isUser ? 'row-reverse' : 'row', position: 'relative', marginBottom: 18, width: '100%', maxWidth: '100%' }}
             className="msg-row"
         >
             <div style={{
@@ -692,6 +740,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 background: isUser ? 'var(--bg-tertiary)' : 'transparent',
                 borderRadius: 'var(--radius-md)', fontSize: '14px',
                 lineHeight: '1.6', wordBreak: 'break-word', maxWidth: '85%',
+                minWidth: 0,
                 display: 'flex', flexDirection: 'column', gap: '6px',
                 position: 'relative'
             }}>
@@ -2590,12 +2639,13 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     };
     const removeAttachment = (i) => setAttachments(prev => prev.filter((_, idx) => idx !== i));
 
-    const handleSend = async () => {
-        if (!input.trim() && attachments.length === 0) return;
+    const handleSend = async (forcedInput = null) => {
+        const textToUse = forcedInput !== null ? forcedInput : input;
+        if (!textToUse.trim() && attachments.length === 0) return;
 
         if (loading) {
-            if (input.trim()) {
-                setMessageQueue(prev => [...prev, input.trim()]);
+            if (textToUse.trim()) {
+                setMessageQueue(prev => [...prev, textToUse.trim()]);
                 setInput('');
             }
             return;
@@ -2609,7 +2659,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 const res = await fetch('http://localhost:3001/api/chats', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ title: input.substring(0, 30) + (input.length > 30 ? '...' : ''), folderId: 'default' })
+                    body: JSON.stringify({ title: textToUse.substring(0, 30) + (textToUse.length > 30 ? '...' : ''), folderId: 'default' })
                 });
                 const data = await res.json();
                 targetChatId = data.id;
@@ -2624,7 +2674,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
         const userMsg = {
             role: 'user',
-            content: input,
+            content: textToUse,
             timestamp: nowIso(),
             ...(attachments.length ? { attachments } : {}),
         };
@@ -2714,9 +2764,9 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative', backgroundColor: '#050507' }}>
+            <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative', backgroundColor: '#050507' }}>
                 <div id="asciiBackgroundPattern" aria-hidden="true" style={{ display: 'none' }}></div>
-                <div id="chatPatternBg" className="chat-pattern-bg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 1 : 0.05, overflow: 'hidden', transition: 'opacity 0.5s' }}>
+                <div id="chatPatternBg" className="chat-pattern-bg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 1 : 0.5, overflow: 'hidden', transition: 'opacity 0.5s' }}>
                     <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 80%, #000 100%)', zIndex: 2 }}></div>
                 </div>
                 {!chatId && (
@@ -2725,8 +2775,8 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     </div>
                 )}
 
-                {chatId && messages.length === 0 && (
-                    <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                {chatId && (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: messages.length === 0 ? 1 : 0.4, transition: 'opacity 0.5s', pointerEvents: 'none', zIndex: 0 }}>
                         <AsciiBackground />
                     </div>
                 )}
@@ -3015,89 +3065,84 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             })()}
                             
                             <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', overflow: 'visible', transition: 'all 0.2s ease' }}>
-                                <button
-                                    onClick={() => { setShowAdvancedMenu(!showAdvancedMenu); setShowShellMenu(false); setShowToolConfig(false); }}
-                                    style={{ padding: '6px 8px', background: 'transparent', color: 'var(--text-secondary)', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', outline: 'none' }}
-                                    title="Advanced Tools"
-                                >
-                                    <Settings size={14} />
-                                    <ChevronRight size={12} style={{ transform: showAdvancedMenu ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }} />
-                                </button>
-
-                                {showAdvancedMenu && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px 4px 4px', borderLeft: '1px solid var(--border-color)' }}>
-                                        <div style={{ position: 'relative' }}>
-                                            <button
-                                                onClick={() => { setShowShellMenu(!showShellMenu); setShowToolConfig(false); setShowRoleMenu(false); setShowModelMenu(false); }}
-                                                style={{
-                                                    padding: '6px', borderRadius: 'var(--radius-sm)',
-                                                    background: 'transparent',
-                                                    color: terminalShell !== 'default' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                                                    border: `1px solid ${terminalShell !== 'default' ? 'rgba(0, 255, 70, 0.3)' : 'transparent'}`,
-                                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                    height: '26px'
-                                                }}
-                                                title={`Terminal: ${getTerminalShellLabel(terminalShell)}`}
-                                            >
-                                                <Terminal size={14} />
-                                                {terminalShell !== 'default' && <span style={{ fontSize: '9px', marginLeft: '4px', fontWeight: 'bold' }}>{terminalShell === 'powershell.exe' ? 'PS' : terminalShell === 'cmd.exe' ? 'CMD' : terminalShell === 'bash' ? 'BASH' : 'SYS'}</span>}
-                                            </button>
-                                            {showShellMenu && (
-                                                <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '180px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
-                                                    <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', padding: '4px 8px 6px' }}>Agent shell</div>
-                                                    {TERMINAL_SHELL_OPTIONS.map(opt => (
-                                                        <button
-                                                            key={opt.id}
-                                                            onClick={() => handleTerminalShellChange(opt.id)}
-                                                            style={{
-                                                                padding: '6px 8px', textAlign: 'left', fontSize: '12px', borderRadius: '4px',
-                                                                background: terminalShell === opt.id ? 'var(--bg-tertiary)' : 'transparent',
-                                                                color: terminalShell === opt.id ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                                                border: 'none', cursor: 'pointer'
-                                                            }}
-                                                        >
-                                                            {opt.label}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
+                                <div style={{ position: 'relative' }}>
+                                    <button
+                                        onClick={() => { setShowShellMenu(!showShellMenu); setShowToolConfig(false); setShowRoleMenu(false); setShowModelMenu(false); setShowAdvancedMenu(false); }}
+                                        style={{ padding: '6px 8px', background: 'transparent', color: terminalShell !== 'default' ? 'var(--accent-primary)' : 'var(--text-secondary)', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', outline: 'none' }}
+                                        title={`Terminal Shell: ${getTerminalShellLabel(terminalShell)}`}
+                                    >
+                                        <Terminal size={14} />
+                                        <span style={{ fontSize: '9px', fontWeight: 'bold', color: terminalShell === 'default' ? 'var(--text-muted)' : 'inherit' }}>
+                                            {terminalShell === 'default' ? 'SYS' : terminalShell === 'powershell' ? 'PS' : terminalShell === 'cmd' ? 'CMD' : terminalShell === 'wsl' ? 'WSL' : terminalShell === 'bash' ? 'BASH' : terminalShell === 'gitbash' ? 'GIT' : 'SYS'}
+                                        </span>
+                                    </button>
+                                    {showShellMenu && (
+                                        <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '180px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
+                                            <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', padding: '4px 8px 6px' }}>Agent shell</div>
+                                            {TERMINAL_SHELL_OPTIONS.map(opt => (
+                                                <button
+                                                    key={opt.id}
+                                                    onClick={() => handleTerminalShellChange(opt.id)}
+                                                    style={{
+                                                        padding: '6px 8px', textAlign: 'left', fontSize: '12px', borderRadius: '4px',
+                                                        background: terminalShell === opt.id ? 'var(--bg-tertiary)' : 'transparent',
+                                                        color: terminalShell === opt.id ? 'var(--accent-primary)' : 'var(--text-primary)',
+                                                        border: 'none', cursor: 'pointer'
+                                                    }}
+                                                >
+                                                    {opt.label}
+                                                </button>
+                                            ))}
                                         </div>
-                                        <button 
-                                            onClick={() => {
-                                                if (allowedTools.includes('search_web')) {
-                                                    setAllowedTools(allowedTools.filter(t => t !== 'search_web'));
-                                                } else {
-                                                    setAllowedTools([...allowedTools, 'search_web']);
-                                                }
-                                            }}
-                                            style={{ 
-                                                padding: '6px', borderRadius: 'var(--radius-sm)', 
-                                                background: allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'transparent', 
-                                                color: allowedTools.includes('search_web') ? '#000000' : 'var(--text-secondary)',
-                                                border: `1px solid ${allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'transparent'}`,
-                                                transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                height: '26px'
-                                            }}
-                                            title={allowedTools.includes('search_web') ? "Web Search Enabled" : "Enable Web Search"}
-                                        >
-                                            <Globe size={14} />
-                                        </button>
-                                        <button 
-                                            onClick={() => setShowToolConfig(!showToolConfig)}
-                                            style={{ 
-                                                padding: '6px', borderRadius: 'var(--radius-sm)', 
-                                                background: enableTools ? 'var(--accent-primary)' : 'transparent', 
-                                                color: enableTools ? '#000000' : 'var(--text-secondary)',
-                                                border: `1px solid ${enableTools ? 'var(--accent-primary)' : 'transparent'}`,
-                                                transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                height: '26px'
-                                            }}
-                                            title="Configure Tools"
-                                        >
-                                            <Wrench size={14} />
-                                        </button>
-                                    </div>
-                                )}
+                                    )}
+                                </div>
+
+                                <div style={{ position: 'relative' }}>
+                                    <button
+                                        onClick={() => { setShowAdvancedMenu(!showAdvancedMenu); setShowShellMenu(false); setShowToolConfig(false); }}
+                                        style={{ padding: '6px 8px', background: 'transparent', color: 'var(--text-secondary)', border: 'none', borderLeft: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', outline: 'none' }}
+                                        title="Advanced Tools"
+                                    >
+                                        <Settings size={14} />
+                                        <ChevronRight size={12} style={{ transform: showAdvancedMenu ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }} />
+                                    </button>
+
+                                    {showAdvancedMenu && (
+                                        <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '160px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
+                                            <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', padding: '4px 8px 6px' }}>Advanced Tools</div>
+                                            <button 
+                                                onClick={() => {
+                                                    if (allowedTools.includes('search_web')) {
+                                                        setAllowedTools(allowedTools.filter(t => t !== 'search_web'));
+                                                    } else {
+                                                        setAllowedTools([...allowedTools, 'search_web']);
+                                                    }
+                                                }}
+                                                style={{ 
+                                                    padding: '8px 10px', borderRadius: '4px', 
+                                                    background: allowedTools.includes('search_web') ? 'var(--bg-tertiary)' : 'transparent', 
+                                                    color: allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'var(--text-primary)',
+                                                    border: 'none', cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px'
+                                                }}
+                                            >
+                                                <Globe size={14} />
+                                                Web Search
+                                            </button>
+                                            <button 
+                                                onClick={() => setShowToolConfig(!showToolConfig)}
+                                                style={{ 
+                                                    padding: '8px 10px', borderRadius: '4px', 
+                                                    background: enableTools ? 'var(--bg-tertiary)' : 'transparent', 
+                                                    color: enableTools ? 'var(--accent-primary)' : 'var(--text-primary)',
+                                                    border: 'none', cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px'
+                                                }}
+                                            >
+                                                <Wrench size={14} />
+                                                Configure Tools
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
                             {showToolConfig && (
@@ -3256,16 +3301,10 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             ))}
                         </div>
                     )}
-                    <textarea
-                        dir="auto"
+                    <ChatTextArea
                         value={input}
-                        onChange={e => setInput(e.target.value)}
-                        onKeyDown={e => {
-                            if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                handleSend();
-                            }
-                        }}
+                        onChange={val => setInput(val)}
+                        onEnter={val => handleSend(val)}
                         placeholder={
                             loading && messageQueue.length > 0
                                 ? `${messageQueue.length} message(s) queued…`

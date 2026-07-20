@@ -210,6 +210,56 @@ router.post('/state', express.json({ limit: '50mb' }), async (req, res) => {
     }
 });
 
+router.post('/auto-save', express.text({ limit: '50mb' }), async (req, res) => {
+    try {
+        await ensureDirs();
+        const { ws, tool } = req.query;
+        const output = req.body;
+        
+        if (!ws || !tool || !output) return res.status(400).json({ error: 'Missing ws, tool, or body' });
+
+        const indexPath = path.join(DATA_DIR, 'index.json');
+        let indexData = { bookCollections: [], books: [], groups: [] };
+        try {
+            indexData = JSON.parse(await fs.readFile(indexPath, 'utf8'));
+        } catch (err) {
+            // File might not exist
+        }
+
+        const bookId = `ws_${ws}`;
+        let book = indexData.books.find(b => b.id === bookId);
+        
+        if (!book) {
+            book = {
+                id: bookId,
+                title: `${ws} Workspace`,
+                color: 'blue',
+                groupId: null,
+                updatedAt: Date.now()
+            };
+            indexData.books.push(book);
+            await fs.writeFile(indexPath, JSON.stringify(indexData, null, 2), 'utf8');
+        }
+
+        const noteId = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+        const note = {
+            id: noteId,
+            bookId: bookId,
+            title: `${tool.toUpperCase()} Scan Results`,
+            content: `### Automated ${tool.toUpperCase()} Scan Output\n\n\`\`\`text\n${output}\n\`\`\`\n`,
+            tags: [tool, 'auto-scan'],
+            attachments: [],
+            updatedAt: Date.now()
+        };
+
+        await fs.writeFile(path.join(NOTES_DIR, `${noteId}.json`), JSON.stringify(note, null, 2), 'utf8');
+        res.json({ success: true, noteId });
+    } catch (e) {
+        console.error('Failed to auto-save scan:', e);
+        res.status(500).json({ error: 'Failed to auto-save scan' });
+    }
+});
+
 router.post('/notes/:id', express.json({ limit: '10mb' }), async (req, res) => {
     try {
         await ensureDirs();

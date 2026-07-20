@@ -2945,3 +2945,100 @@
         loadState();
 
 setInterval(saveState, 1000);
+
+// --- Pen+ Notebook Integration ---
+
+function openWorkspaceNotebookInFullApp() {
+    try {
+        let saved = localStorage.getItem('deus_notebooks');
+        let workspaceNotebooks = saved ? JSON.parse(saved) : { books: [], notes: [], groups: [] };
+        if (!workspaceNotebooks.books) workspaceNotebooks.books = [];
+        if (!workspaceNotebooks.notes) workspaceNotebooks.notes = [];
+        if (!workspaceNotebooks.groups) workspaceNotebooks.groups = [];
+        
+        let wsBookId = currentWorkspace ? `ws_${currentWorkspace.id}` : 'b_default';
+        let wsBook = workspaceNotebooks.books.find(b => b.id === wsBookId);
+        
+        if (!wsBook && currentWorkspace) {
+            let collectionId = null;
+            if (currentWorkspace.folderId) {
+                collectionId = 'col_f_' + currentWorkspace.folderId;
+                if (!workspaceNotebooks.bookCollections) workspaceNotebooks.bookCollections = [];
+                let col = workspaceNotebooks.bookCollections.find(c => c.id === collectionId);
+                if (!col) {
+                    let folder = folders.find(f => f.id === currentWorkspace.folderId);
+                    workspaceNotebooks.bookCollections.push({
+                        id: collectionId,
+                        name: folder ? folder.title : 'Project Workspace',
+                        createdAt: Date.now()
+                    });
+                }
+            }
+
+            wsBook = { 
+                id: wsBookId, 
+                name: `Workspace: ${currentWorkspace.title || currentWorkspace.name || 'Unknown'}`, 
+                collectionId: collectionId,
+                createdAt: Date.now() 
+            };
+            workspaceNotebooks.books.push(wsBook);
+            
+            // Add default groups
+            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 1, bookId: wsBookId, name: 'Reconnaissance', parentId: null });
+            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 2, bookId: wsBookId, name: 'Scans', parentId: null });
+            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 3, bookId: wsBookId, name: 'Exploitation', parentId: null });
+            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 4, bookId: wsBookId, name: 'General Notes', parentId: null });
+            
+            localStorage.setItem('deus_notebooks', JSON.stringify(workspaceNotebooks));
+        }
+        
+        // Redirect to Notebook app
+        window.location.href = `../notebook/index.html?bookId=${wsBookId}&returnUrl=${encodeURIComponent(window.location.href)}`;
+    } catch(e) {
+        console.error('Failed to open notebook:', e);
+    }
+}
+
+// Hook into runReconTool to generate Scan Notes automatically
+const originalRunReconTool = runReconTool;
+runReconTool = async function(toolId) {
+    const res = await originalRunReconTool(toolId);
+    
+    // Automatically generate a note for the scan
+    const config = toolId === 'nmap' ? nmapConfig : getReconConfig(toolId);
+    const { ip, name } = getReconTargetContext();
+    const cmd = ReconTools.buildCommand(toolId, config, ip, name);
+    
+    const cleanCmd = cmd.replace(/\x1b\[[0-9;]*m/g, '');
+    
+    try {
+        let saved = localStorage.getItem('deus_notebooks');
+        let workspaceNotebooks = saved ? JSON.parse(saved) : { books: [], notes: [], groups: [] };
+        if (!workspaceNotebooks.notes) workspaceNotebooks.notes = [];
+        
+        let wsBookId = currentWorkspace ? `ws_${currentWorkspace.id}` : 'b_default';
+        
+        // Ensure book exists (if they run a scan before opening notebook)
+        let wsBook = (workspaceNotebooks.books || []).find(b => b.id === wsBookId);
+        if (!wsBook && currentWorkspace) {
+            workspaceNotebooks.books.push({ id: wsBookId, name: `Workspace: ${currentWorkspace.name}`, createdAt: Date.now() });
+        }
+        
+        const newNote = {
+            id: 'n_' + Date.now() + Math.random().toString(36).substr(2, 5),
+            bookId: wsBookId,
+            title: `${toolId.toUpperCase()} Scan - ${name || ip}`,
+            content: `# ${toolId.toUpperCase()} Scan Report\n\n**Target:** ${name || ip}\n**Command:** \`${cleanCmd}\`\n\n\`\`\`\n[Scan output will appear in terminal. Paste clean results here.]\n\`\`\`\n`,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        };
+        
+        workspaceNotebooks.notes.push(newNote);
+        localStorage.setItem('deus_notebooks', JSON.stringify(workspaceNotebooks));
+    } catch(e) {
+        console.error('Failed to log scan to notebook:', e);
+    }
+    
+    return res;
+};
+

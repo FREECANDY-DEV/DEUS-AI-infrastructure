@@ -2011,6 +2011,7 @@
         }
         #bookWorkspaceRow {
             overflow: visible;
+            min-height: 100vh;
         }
 
         .drag-over {
@@ -2168,7 +2169,6 @@
         .workspace {
             flex: 1;
             display: flex;
-            overflow: hidden;
             min-height: 0;
             position: relative;
         }
@@ -2180,6 +2180,7 @@
             padding: 40px;
             display: flex;
             flex-direction: column;
+            gap: 24px;
         }
         
         #editorPane {
@@ -2198,6 +2199,12 @@
             line-height: 1.6;
             outline: none;
             resize: none;
+        }
+
+        .glass-box {
+            background: transparent;
+            padding: 0;
+            overflow: visible;
         }
 
         #previewPane {
@@ -2853,7 +2860,10 @@
             .workspace.mode-split { flex-direction: column; }
             .workspace.mode-split .pane { width: 100%; min-height: 200px; }
 
-            body.notebook-book-view { overflow-x: hidden; }
+            body.notebook-book-view {
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
 
             .nb-agent-panel-wrap { right: 0; bottom: 72px; }
             .nb-agent-collapse-tab { width: 28px; min-height: 88px; }

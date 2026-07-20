@@ -412,8 +412,9 @@
             color: var(--text-main);
             margin: 0;
             font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            overflow-y: auto;
+            overflow-x: hidden;
             position: relative;
         }
 
@@ -445,13 +446,12 @@
 
         .home-view {
             width: 100vw;
-            height: 100vh;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
             background: transparent;
             transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-            overflow-y: auto;
-            overflow-x: hidden;
+            overflow: visible;
             padding: 10px 0 8px;
             position: relative;
             z-index: 2;
@@ -470,7 +470,7 @@
             margin-top: 50vh;
         }
         .home-view.terminal-dock-bottom {
-            height: 50vh;
+            padding-bottom: 50vh;
         }
 
         .home-view.terminal-dock-right .workspace-container,
@@ -697,7 +697,8 @@
 
         .glass-box {
             display: flex;
-            width: min(1300px, 96%);
+            width: 100%;
+    max-width: 100%;
             margin: 0 auto;
             flex: 1;
             min-height: 0;
@@ -1047,14 +1048,13 @@
         /* Detail Workspace View */
         .workspace-container {
             width: 100%;
-            flex: 1;
-            min-height: 0;
-            overflow-y: auto;
+            flex-shrink: 0;
+            overflow: visible;
             overflow-x: hidden;
             box-sizing: border-box;
-            max-width: 1300px;
+            max-width: 100%;
             margin: 0 auto;
-            padding: 24px;
+            padding: 24px 24px 100px 24px;
             display: none;
             grid-template-columns: 1fr;
             gap: 32px;
@@ -1067,12 +1067,13 @@
         }
 
         .workspace-panel, .notes-panel {
-            border: 1px solid rgba(16, 185, 129, 0.18);
-            border-radius: 14px;
-            padding: 28px;
+            border: none;
+            background: transparent;
+            padding: 12px 0; /* Remove padding if there's no border to maximize space */
             display: flex;
             flex-direction: column;
             gap: 24px;
+            flex: 1;
         }
 
         .notes-panel {
@@ -3282,3 +3283,53 @@ body.ai-sidebar-open .home-view {
     line-height: 1.5;
     color: #e2e8f0;
 }
+
+/* Tool Wrappers and Inline Configs */
+.recon-tools-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.recon-tool-wrapper { display: flex; flex-direction: column; gap: 4px; position: relative; align-items: flex-start; }
+.recon-tool-wrapper:has(.inline-config-panel.open) { grid-column: 1 / -1; }
+.recon-tool-item { display: flex; align-items: center; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 6px; overflow: hidden; transition: all 0.2s; }
+.recon-tool-item:hover { background: rgba(255, 255, 255, 0.05); }
+.nmap-config-panel.inline-config-panel { min-width: 320px; width: max-content; max-width: 100%; margin-top: 4px; margin-bottom: 12px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(16, 185, 129, 0.3); overflow: hidden; display: none; background: #13141a; }
+.nmap-config-panel.inline-config-panel.open { display: flex; height: auto; max-height: 400px; }
+
+/* Shell Launch Buttons */
+.shell-launch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: #a1a1aa;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    outline: none;
+}
+.shell-launch-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #e2e8f0;
+}
+.shell-launch-btn.active {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #10b981;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+}
+.shell-launch-icon {
+    font-weight: 700;
+    font-family: monospace;
+}
+.shell-launch-name {
+    font-weight: 500;
+}
+
+.workspace-panel::before, .workspace-panel::after { display: none !important; }
+.workspace-container { overflow-x: visible !important; }
+
+
+
+

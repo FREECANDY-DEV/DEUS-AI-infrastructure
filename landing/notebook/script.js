@@ -59,13 +59,7 @@
 
         const preprocessNoteLinks = (md) => md.replace(
             /\[([^\]]+)\]\(note:([^)]+)\)/gi,
-            (_, label, rest) => {
-                const raw = rest.trim();
-                const hashIdx = raw.indexOf('#');
-                const title = hashIdx >= 0 ? raw.slice(0, hashIdx).trim() : raw;
-                const hash = hashIdx >= 0 ? raw.slice(hashIdx) : '';
-                return `[${label}](${NOTE_LINK_HOST}${encodeURIComponent(title)}${hash})`;
-            }
+            (_, label, title) => `[${label}](${NOTE_LINK_HOST}${encodeURIComponent(title.trim())})`
         );
 
         const addHeadingAnchors = (html) => {
@@ -73,7 +67,6 @@
             div.innerHTML = html;
             div.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(h => {
                 if (!h.id) h.id = slugifyHeading(h.textContent);
-                h.classList.add('preview-anchor-target');
             });
             return div.innerHTML;
         };
@@ -96,18 +89,14 @@
             const div = document.createElement('div');
             div.innerHTML = html;
             div.querySelectorAll('h2, h3').forEach(heading => {
-                if (!/table of contents|📑|contents|index/i.test(heading.textContent || '')) return;
+                if (!/table of contents|📑|contents/i.test(heading.textContent || '')) return;
                 let next = heading.nextElementSibling;
-                if (!next) return;
+                if (!next || (next.tagName !== 'UL' && next.tagName !== 'OL')) return;
                 const nav = document.createElement('nav');
                 nav.className = 'note-toc';
                 nav.setAttribute('aria-label', 'Table of contents');
-                heading.parentNode.insertBefore(nav, next);
-                if (next.tagName === 'UL' || next.tagName === 'OL') {
-                    nav.appendChild(next);
-                } else if (next.tagName === 'TABLE') {
-                    nav.appendChild(next);
-                }
+                next.parentNode.insertBefore(nav, next);
+                nav.appendChild(next);
             });
             return div.innerHTML;
         };
@@ -125,107 +114,32 @@
         };
 
         const restoreNoteLinks = (html) => html.replace(
-            new RegExp(`<a href="${NOTE_LINK_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^"#]*)(#[^"]*)?"([^>]*)>([\\s\\S]*?)<\\/a>`, 'gi'),
-            (_, encoded, hash, attrs, label) => {
+            new RegExp(`<a href="${NOTE_LINK_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^"]*)"([^>]*)>([\\s\\S]*?)<\\/a>`, 'gi'),
+            (_, encoded, attrs, label) => {
                 const title = decodeURIComponent(encoded);
-                const hashAttr = hash ? ` data-note-hash="${escapeHtmlAttr(hash)}"` : '';
-                return `<a href="#" class="note-link" data-note-title="${escapeHtmlAttr(title)}"${hashAttr}${attrs}>${label}</a>`;
+                return `<a href="#" class="note-link" data-note-title="${escapeHtmlAttr(title)}"${attrs}>${label}</a>`;
             }
         );
-
-        const normalizeTitleForMatch = (title) => String(title || '').trim().toLowerCase().replace(/\s+/g, ' ');
-
-        const stripTitleDecorations = (title) => normalizeTitleForMatch(title)
-            .replace(/[^\p{L}\p{N}\s]/gu, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-        const titlesMatch = (a, b) => {
-            const na = normalizeTitleForMatch(a);
-            const nb = normalizeTitleForMatch(b);
-            if (!na || !nb) return false;
-            if (na === nb) return true;
-            if (na.includes(nb) || nb.includes(na)) return true;
-            const sa = stripTitleDecorations(a);
-            const sb = stripTitleDecorations(b);
-            if (!sa || !sb) return false;
-            if (sa === sb) return true;
-            return sa.includes(sb) || sb.includes(sa);
-        };
-
-        const findNoteByTitle = (title, bookId = activeBookId) => {
-            if (!title || !bookId) return null;
-            const bookNotes = notebookData.notes.filter(n => n.bookId === bookId);
-            return bookNotes.find(n => titlesMatch(n.title, title)) || null;
-        };
-
-        let pendingPreviewScrollHash = null;
-
-        const scrollPreviewToAnchor = (hash) => {
-            const raw = (hash || '').trim();
-            if (!raw) return;
-            const id = decodeURIComponent(raw.replace(/^#/, ''));
-            const scrollRoot = document.getElementById('previewStudioScroll');
-            const preview = document.getElementById('markdownPreview');
-            if (!scrollRoot || !preview) return;
-
-            let el = null;
-            try {
-                el = preview.querySelector(`#${CSS.escape(id)}`);
-            } catch (e) { /* fall through */ }
-            if (!el) {
-                el = [...preview.querySelectorAll('[id]')].find(node => node.id.toLowerCase() === id.toLowerCase());
-            }
-            if (!el) {
-                el = [...preview.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(h => slugifyHeading(h.textContent) === id);
-            }
-            if (!el) return;
-
-            const rootRect = scrollRoot.getBoundingClientRect();
-            const elRect = el.getBoundingClientRect();
-            scrollRoot.scrollTop += elRect.top - rootRect.top - 20;
-            el.classList.add('preview-anchor-flash');
-            setTimeout(() => el.classList.remove('preview-anchor-flash'), 1200);
-        };
-
-        const openNoteByTitle = (title, hash = null) => {
-            const note = findNoteByTitle(title);
-            if (!note) return false;
-            if (note.id === activeNoteId && hash) {
-                scrollPreviewToAnchor(hash);
-                return true;
-            }
-            openNote(note.id, hash);
-            return true;
-        };
-
-        const bindPreviewAnchors = (container) => {
-            container.querySelectorAll('a[href^="#"]').forEach(a => {
-                a.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    scrollPreviewToAnchor(a.getAttribute('href'));
-                });
-            });
-        };
 
         const bindNoteLinks = (container) => {
             container.querySelectorAll('a.note-link[data-note-title]').forEach(a => {
                 a.addEventListener('click', (e) => {
                     e.preventDefault();
-                    e.stopPropagation();
                     const title = a.getAttribute('data-note-title');
-                    const hash = a.getAttribute('data-note-hash');
-                    if (!title) return;
-                    if (!openNoteByTitle(title, hash)) {
-                        console.warn('Note not found for link:', title);
-                    }
+                    if (!title || !activeBookId) return;
+                    const note = notebookData.notes.find(
+                        n => n.bookId === activeBookId && n.title.toLowerCase() === title.toLowerCase()
+                    ) || notebookData.notes.find(
+                        n => n.bookId === activeBookId && n.title.toLowerCase().includes(title.toLowerCase())
+                    );
+                    if (note) openNote(note.id);
                 });
             });
         };
 
         const enrichMarkdownHtml = (rawHtml) => {
             let html = DOMPurify.sanitize(rawHtml, {
-                ADD_ATTR: ['target', 'rel', 'data-note-title', 'data-note-hash', 'aria-label', 'id', 'class'],
+                ADD_ATTR: ['target', 'rel', 'data-note-title', 'aria-label', 'id', 'class'],
                 ADD_TAGS: ['nav']
             });
             html = restoreNoteLinks(html);
@@ -286,38 +200,17 @@
         const workspaceContainer = document.getElementById('workspaceContainer');
 
         // Initialization
-        const init = async () => {
+        const init = () => {
             const saved = localStorage.getItem('deus_notebooks');
-            let hasLocalMigrated = false;
-
-            try {
-                const res = await fetch('/api/notebook/state');
-                const contentType = res.headers.get('content-type');
-                if (res.ok && contentType && contentType.includes('application/json')) {
-                    const data = await res.json();
-                    if (data && data.books && data.books.length > 0) {
-                        notebookData = data;
-                    } else if (saved) {
-                        notebookData = JSON.parse(saved);
-                        hasLocalMigrated = true;
-                    }
-                } else {
-                    if (saved) {
-                        notebookData = JSON.parse(saved);
-                        hasLocalMigrated = true;
-                    }
-                }
-            } catch (e) {
-                console.warn('Failed to fetch notebook state from backend, using localStorage fallback', e);
-                if (saved) {
-                    try { notebookData = JSON.parse(saved); } catch(err) {}
-                }
+            if (saved) {
+                try {
+                    notebookData = JSON.parse(saved);
+                } catch(e) { console.error('Failed to parse notebook data', e); }
             }
             
             // Ensure data structure migrations
             if (!notebookData.books) notebookData.books = [];
             if (!notebookData.bookCollections) notebookData.bookCollections = [];
-            if (!notebookData.aiTreeDeletions) notebookData.aiTreeDeletions = [];
             
             // Create default 'BLUE PRINT' book if none exist
             if (notebookData.books.length === 0) {
@@ -331,30 +224,12 @@
             notebookData.notes.forEach(n => { if(!n.bookId) n.bookId = defaultBookId; });
 
             migrateTimestamps();
-            migrateAiTreeHighlights();
-
-            if (hasLocalMigrated) {
-                console.log('Migrating local storage to backend...');
-                saveData();
-                localStorage.removeItem('deus_notebooks');
-            }
 
             setHomeScrollMode(true);
-            if (isTouchDevice()) document.body.classList.add('touch-device');
-            bindHomeBookOpenEvents();
-            bindSidebarToggleEvents();
             updateNbAgentContext();
             document.getElementById('nbAgentFab').style.display = 'flex';
+            renderHomeView();
             setupEventListeners();
-            window.addEventListener('beforeunload', () => {
-                if (activeBookId) saveBookChatHistory(activeBookId);
-            });
-            const lastBookId = localStorage.getItem(LAST_BOOK_KEY);
-            if (lastBookId && notebookData.books.some(b => b.id === lastBookId)) {
-                openBookWorkspace(lastBookId);
-            } else {
-                renderHomeView();
-            }
         };
 
         const parseIdTimestamp = (id) => {
@@ -383,99 +258,7 @@
 
         const getBookPageCount = (bookId) => notebookData.notes.filter(n => n.bookId === bookId).length;
 
-        const isTouchDevice = () => (
-            window.matchMedia('(hover: none), (pointer: coarse)').matches
-            || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0)
-        );
-        const isStackTouchLayout = () => window.matchMedia('(max-width: 960px)').matches;
-        const isCompactHomeLayout = () => window.matchMedia('(max-width: 960px)').matches;
-        const isMobileBookLayout = () => window.matchMedia('(max-width: 720px)').matches;
-
-        let homeBookTouchAt = 0;
-        let homeBookOpenBound = false;
-
-        const openBookFromHomePointer = (bookId, card) => {
-            if (!bookId) return;
-            const inStack = card?.classList?.contains('in-stack');
-            if (inStack) {
-                const wrapper = card.closest('.stack-wrapper');
-                const needsExpand = wrapper
-                    && !wrapper.classList.contains('expanded')
-                    && !wrapper.classList.contains('is-single');
-                if (needsExpand) {
-                    if (isStackTouchLayout()) {
-                        closeAllInfoPanels(wrapper);
-                        collapseAllStacks(wrapper);
-                        wrapper.classList.add('expanded');
-                        const collapseBtn = wrapper.querySelector('.stack-collapse-btn');
-                        if (collapseBtn) collapseBtn.textContent = 'Collapse';
-                    } else {
-                        toggleStackExpanded(wrapper, true);
-                        return;
-                    }
-                }
-            }
-            openBookWorkspace(bookId);
-        };
-
-        const bindHomeBookOpenEvents = () => {
-            if (homeBookOpenBound || !homeContentArea) return;
-            homeBookOpenBound = true;
-
-            const handleHomeBookActivate = (e) => {
-                if (homeView.style.display === 'none') return;
-                if (e.type === 'click' && Date.now() - homeBookTouchAt < 500) return;
-                if (e.type === 'touchend' && Date.now() - homeBookTouchAt < 80) return;
-                if (e.type === 'pointerup' && e.pointerType === 'mouse' && e.button !== 0) return;
-
-                const card = e.target.closest('.book-card[data-book-id]');
-                if (!card || !homeContentArea.contains(card)) return;
-                if (e.target.closest('.stack-info-btn') || e.target.closest('.book-actions')) return;
-
-                if (e.cancelable) e.preventDefault();
-                e.stopPropagation();
-                e.stopImmediatePropagation();
-
-                homeBookTouchAt = Date.now();
-                openBookFromHomePointer(card.dataset.bookId, card);
-            };
-
-            homeContentArea.addEventListener('pointerup', handleHomeBookActivate, { capture: true });
-            if (!window.PointerEvent) {
-                homeContentArea.addEventListener('touchend', handleHomeBookActivate, { capture: true, passive: false });
-            }
-            homeContentArea.addEventListener('click', handleHomeBookActivate, { capture: true });
-        };
-
-        const attachBookCardOpenButton = (card, book) => {
-            card.dataset.bookId = book.id;
-            card.setAttribute('role', 'button');
-            card.setAttribute('tabindex', '0');
-            card.setAttribute('aria-label', `Open ${book.name || 'notebook'}`);
-            if (card.querySelector('.book-card-open-btn')) return;
-            const openBtn = document.createElement('button');
-            openBtn.type = 'button';
-            openBtn.className = 'book-card-open-btn';
-            openBtn.tabIndex = -1;
-            openBtn.setAttribute('aria-hidden', 'true');
-            card.appendChild(openBtn);
-        };
-
-        const syncMobileBookSidebar = () => {
-            const sidebar = document.querySelector('#bookView .sidebar');
-            const backdrop = document.getElementById('sidebarBackdrop');
-            const row = document.getElementById('bookWorkspaceRow');
-            if (!sidebar || !row || !bookView || bookView.style.display === 'none') return;
-            if (!isMobileBookLayout()) {
-                sidebar.classList.remove('mobile-open');
-                if (backdrop) backdrop.classList.remove('visible');
-                return;
-            }
-            const showPanel = !row.classList.contains('sidebar-collapsed');
-            sidebar.classList.toggle('mobile-open', showPanel);
-            // Full-page mobile sidebar: backdrop sits above glass-box and blocks the collapse tab
-            if (backdrop) backdrop.classList.remove('visible');
-        };
+        const isStackTouchLayout = () => window.matchMedia('(hover: none), (max-width: 720px)').matches;
 
         const closeAllInfoPanels = (exceptHost) => {
             document.querySelectorAll('.stack-wrapper.info-open, .stack-wrapper.book-info-open').forEach(el => {
@@ -645,50 +428,7 @@
         };
 
         const saveData = () => {
-            // We only send the structural data, notes are saved individually
-            const payload = {
-                bookCollections: notebookData.bookCollections,
-                books: notebookData.books,
-                groups: notebookData.groups
-            };
-            fetch('/api/notebook/state', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).then(async res => {
-                const type = res.headers.get('content-type');
-                if (!res.ok || !type || !type.includes('application/json')) {
-                    throw new Error('Failed to save to backend or response was not JSON');
-                }
-            }).catch(e => {
-                console.warn('Failed to save notebook state to backend, falling back to localStorage', e);
-                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
-            });
-        };
-
-        const saveNoteToBackend = (note) => {
-            if (!note || !note.id) return;
-            fetch(`/api/notebook/notes/${note.id}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(note)
-            }).then(res => {
-                const type = res.headers.get('content-type');
-                if (!res.ok || !type || !type.includes('application/json')) throw new Error('Not JSON');
-            }).catch(e => {
-                console.warn(`Failed to save note ${note.id} to backend, relying on full state save fallback`, e);
-                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
-            });
-        };
-
-        const deleteNoteFromBackend = (noteId) => {
-            if (!noteId) return;
-            fetch(`/api/notebook/notes/${noteId}`, {
-                method: 'DELETE'
-            }).catch(e => {
-                console.warn(`Failed to delete note ${noteId} from backend`, e);
-                localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
-            });
+            localStorage.setItem('deus_notebooks', JSON.stringify(notebookData));
         };
 
         const generateId = () => 'id_' + Date.now() + '_' + Math.floor(Math.random()*1000);
@@ -731,270 +471,6 @@
             obj.lastAiEdit = { provider: nbAiProvider, model: nbAiModel, at: Date.now() };
         };
 
-        const AI_TREE_HIGHLIGHT_MS = 6500;
-        const aiTreeHighlightTimers = new Map();
-        const aiTreeDeletionTimers = new Map();
-
-        const clearAiTreeHighlight = (obj) => {
-            if (!obj) return;
-            delete obj.aiTreeStatus;
-            delete obj.aiTreeStatusAt;
-        };
-
-        const scheduleAiTreeHighlightClear = (obj) => {
-            if (!obj?.id) return;
-            const remaining = obj.aiTreeStatusAt
-                ? Math.max(0, AI_TREE_HIGHLIGHT_MS - (Date.now() - obj.aiTreeStatusAt))
-                : AI_TREE_HIGHLIGHT_MS;
-            if (remaining <= 0) {
-                clearAiTreeHighlight(obj);
-                saveData();
-                if (activeBookId && obj.bookId === activeBookId) renderTree();
-                return;
-            }
-            if (aiTreeHighlightTimers.has(obj.id)) clearTimeout(aiTreeHighlightTimers.get(obj.id));
-            const timer = setTimeout(() => {
-                clearAiTreeHighlight(obj);
-                aiTreeHighlightTimers.delete(obj.id);
-                saveData();
-                if (activeBookId && (obj.bookId === activeBookId || notebookData.groups.some(g => g.id === obj.id && g.bookId === activeBookId))) {
-                    renderTree();
-                }
-            }, remaining);
-            aiTreeHighlightTimers.set(obj.id, timer);
-        };
-
-        const stampAiTreeCreated = (obj) => {
-            if (!obj) return;
-            if (obj.aiTreeStatus === 'created' && obj.aiTreeStatusAt && Date.now() - obj.aiTreeStatusAt < AI_TREE_HIGHLIGHT_MS) {
-                return;
-            }
-            obj.aiTreeStatus = 'created';
-            obj.aiTreeStatusAt = Date.now();
-            scheduleAiTreeHighlightClear(obj);
-        };
-
-        const scheduleAiTreeDeletionClear = (record) => {
-            if (!record?.at) return;
-            const remaining = Math.max(0, AI_TREE_HIGHLIGHT_MS - (Date.now() - record.at));
-            if (remaining <= 0) {
-                notebookData.aiTreeDeletions = (notebookData.aiTreeDeletions || []).filter(d => d.at !== record.at);
-                saveData();
-                if (activeBookId === record.bookId) renderTree();
-                return;
-            }
-            const timerKey = `del:${record.at}`;
-            if (aiTreeDeletionTimers.has(timerKey)) clearTimeout(aiTreeDeletionTimers.get(timerKey));
-            const timer = setTimeout(() => {
-                notebookData.aiTreeDeletions = (notebookData.aiTreeDeletions || []).filter(d => d.at !== record.at);
-                aiTreeDeletionTimers.delete(timerKey);
-                saveData();
-                if (activeBookId === record.bookId) renderTree();
-            }, remaining);
-            aiTreeDeletionTimers.set(timerKey, timer);
-        };
-
-        const recordAiTreeDeletion = (entry) => {
-            if (!notebookData.aiTreeDeletions) notebookData.aiTreeDeletions = [];
-            const record = {
-                type: entry.type,
-                title: entry.title,
-                bookId: entry.bookId,
-                groupId: entry.groupId || null,
-                at: Date.now()
-            };
-            notebookData.aiTreeDeletions.push(record);
-            pruneAiTreeDeletions();
-            scheduleAiTreeDeletionClear(record);
-        };
-
-        const pruneAiTreeDeletions = () => {
-            if (!notebookData.aiTreeDeletions) return;
-            const cutoff = Date.now() - AI_TREE_HIGHLIGHT_MS;
-            notebookData.aiTreeDeletions = notebookData.aiTreeDeletions.filter(d => d.at > cutoff);
-        };
-
-        const migrateAiTreeHighlights = () => {
-            const cutoff = Date.now() - AI_TREE_HIGHLIGHT_MS;
-            notebookData.notes.forEach(n => {
-                if (!n.aiTreeStatusAt) return;
-                if (n.aiTreeStatusAt <= cutoff) clearAiTreeHighlight(n);
-                else if (n.aiTreeStatus === 'created') scheduleAiTreeHighlightClear(n);
-            });
-            notebookData.groups.forEach(g => {
-                if (!g.aiTreeStatusAt) return;
-                if (g.aiTreeStatusAt <= cutoff) clearAiTreeHighlight(g);
-                else if (g.aiTreeStatus === 'created') scheduleAiTreeHighlightClear(g);
-            });
-            (notebookData.aiTreeDeletions || []).forEach(d => {
-                if (d.at > cutoff) scheduleAiTreeDeletionClear(d);
-            });
-            pruneAiTreeDeletions();
-        };
-
-        const getAiTreeHighlight = (obj) => {
-            if (!obj?.aiTreeStatus || !obj.aiTreeStatusAt) return null;
-            if (Date.now() - obj.aiTreeStatusAt > AI_TREE_HIGHLIGHT_MS) {
-                clearAiTreeHighlight(obj);
-                return null;
-            }
-            return obj.aiTreeStatus;
-        };
-
-        const getAiTreeDeletions = (bookId) => {
-            pruneAiTreeDeletions();
-            return (notebookData.aiTreeDeletions || []).filter(d => d.bookId === bookId);
-        };
-
-        const applyAiTreeHighlightClass = (el, obj) => {
-            const status = getAiTreeHighlight(obj);
-            if (status === 'created') el.classList.add('ai-tree-created');
-        };
-
-        // ===================== Book generation progress (runtime) =====================
-        let nbGenerationRun = null;
-        let nbGenTreeRenderScheduled = false;
-
-        const startGenerationRun = (bookId) => {
-            nbGenerationRun = { bookId, paused: false, pauseWaiters: [], noteStatus: {}, groupStatus: {} };
-            renderGenerationControls();
-        };
-
-        const endGenerationRun = ({ keepStatusesMs = 0 } = {}) => {
-            const finish = () => {
-                nbGenerationRun = null;
-                renderGenerationControls();
-                syncPageGenerationOverlay();
-                if (activeBookId) renderTree();
-            };
-            if (keepStatusesMs > 0 && nbGenerationRun) setTimeout(finish, keepStatusesMs);
-            else finish();
-        };
-
-        const getNoteGenStatus = (noteId) => nbGenerationRun?.noteStatus?.[noteId] || null;
-
-        const getGroupGenStatus = (groupId) => {
-            if (!nbGenerationRun || nbGenerationRun.bookId !== activeBookId) return null;
-            const notes = notebookData.notes.filter(n => n.groupId === groupId && n.bookId === activeBookId);
-            const statuses = notes.map(n => nbGenerationRun.noteStatus[n.id]).filter(Boolean);
-            if (statuses.some(s => s === 'generating')) return 'generating';
-            if (statuses.some(s => s === 'pending')) return 'pending';
-            if (statuses.some(s => s === 'error')) return 'error';
-            if (statuses.some(s => s === 'stopped')) return 'stopped';
-            if (statuses.length && statuses.every(s => s === 'done')) return 'done';
-            return nbGenerationRun.groupStatus[groupId] || null;
-        };
-
-        const syncGroupGenStatus = (groupId) => {
-            if (!nbGenerationRun || !groupId) return;
-            const derived = getGroupGenStatus(groupId);
-            if (derived) nbGenerationRun.groupStatus[groupId] = derived;
-        };
-
-        const scheduleGenTreeRender = () => {
-            if (nbGenTreeRenderScheduled) return;
-            nbGenTreeRenderScheduled = true;
-            requestAnimationFrame(() => {
-                nbGenTreeRenderScheduled = false;
-                if (activeBookId) renderTree();
-                syncPageGenerationOverlay();
-            });
-        };
-
-        const setNoteGenStatus = (noteId, status) => {
-            if (!nbGenerationRun) return;
-            nbGenerationRun.noteStatus[noteId] = status;
-            const note = notebookData.notes.find(n => n.id === noteId);
-            if (note?.groupId) syncGroupGenStatus(note.groupId);
-            scheduleGenTreeRender();
-        };
-
-        const setGroupGenStatus = (groupId, status) => {
-            if (!nbGenerationRun) return;
-            nbGenerationRun.groupStatus[groupId] = status;
-            scheduleGenTreeRender();
-        };
-
-        const markGenerationStopped = () => {
-            if (!nbGenerationRun) return;
-            Object.keys(nbGenerationRun.noteStatus).forEach(id => {
-                const s = nbGenerationRun.noteStatus[id];
-                if (s === 'pending' || s === 'generating') nbGenerationRun.noteStatus[id] = 'stopped';
-            });
-            Object.keys(nbGenerationRun.groupStatus).forEach(id => {
-                const s = nbGenerationRun.groupStatus[id];
-                if (s === 'pending' || s === 'generating') nbGenerationRun.groupStatus[id] = 'stopped';
-            });
-            scheduleGenTreeRender();
-        };
-
-        const genStatusIconHtml = (status) => {
-            switch (status) {
-                case 'generating': return '<span class="nb-gen-status nb-gen-spin" aria-hidden="true"></span>';
-                case 'done': return '<span class="nb-gen-status nb-gen-done" aria-hidden="true">✓</span>';
-                case 'pending': return '<span class="nb-gen-status nb-gen-pending" aria-hidden="true">○</span>';
-                case 'error': return '<span class="nb-gen-status nb-gen-error" aria-hidden="true">✗</span>';
-                case 'stopped': return '<span class="nb-gen-status nb-gen-stopped" aria-hidden="true">■</span>';
-                default: return '';
-            }
-        };
-
-        const applyGenerationStatusClass = (el, status) => {
-            if (!status) return;
-            el.classList.add(`gen-status-${status}`);
-        };
-
-        const syncPageGenerationOverlay = () => {
-            const host = document.getElementById('workspaceContainer');
-            if (!host || activeNoteArea.style.display === 'none') return;
-            let overlay = document.getElementById('pageGenerationOverlay');
-            if (!overlay) {
-                overlay = document.createElement('div');
-                overlay.id = 'pageGenerationOverlay';
-                overlay.className = 'page-gen-overlay';
-                overlay.innerHTML = `
-                    <div class="page-gen-overlay-inner">
-                        <span class="nb-gen-spin page-gen-spinner" aria-hidden="true"></span>
-                        <span class="page-gen-label">AI is writing this page…</span>
-                        <div class="page-gen-controls">
-                            <button type="button" class="page-gen-btn" data-gen-action="pause">Pause</button>
-                            <button type="button" class="page-gen-btn page-gen-btn-stop" data-gen-action="stop">Stop</button>
-                        </div>
-                    </div>`;
-                overlay.querySelector('[data-gen-action="pause"]')?.addEventListener('click', () => {
-                    if (nbGenerationRun?.paused) resumeNbGeneration();
-                    else pauseNbGeneration();
-                });
-                overlay.querySelector('[data-gen-action="stop"]')?.addEventListener('click', () => stopNbGeneration());
-                host.appendChild(overlay);
-            }
-            const status = activeNoteId ? getNoteGenStatus(activeNoteId) : null;
-            const show = status === 'generating' || status === 'pending';
-            overlay.classList.toggle('visible', show);
-            overlay.classList.toggle('is-paused', !!nbGenerationRun?.paused);
-            const label = overlay.querySelector('.page-gen-label');
-            if (label) {
-                label.textContent = nbGenerationRun?.paused
-                    ? 'Generation paused'
-                    : (status === 'pending' ? 'Waiting to write this page…' : 'AI is writing this page…');
-            }
-            const pauseBtn = overlay.querySelector('[data-gen-action="pause"]');
-            if (pauseBtn) pauseBtn.textContent = nbGenerationRun?.paused ? 'Resume' : 'Pause';
-        };
-
-        const renderGenerationControls = () => {
-            const wrap = document.getElementById('nbGenControls');
-            if (!wrap) return;
-            const active = !!(nbGenerationRun && nbBookBuildMsg?.bookBuildActive);
-            wrap.style.display = active ? 'flex' : 'none';
-            if (!active) return;
-            const pauseBtn = wrap.querySelector('[data-gen-action="pause"]');
-            if (pauseBtn) {
-                pauseBtn.textContent = nbGenerationRun.paused ? 'Resume' : 'Pause';
-                pauseBtn.classList.toggle('is-paused', nbGenerationRun.paused);
-            }
-        };
-
         const getContextAiMeta = () => {
             if (activeNoteId) {
                 const note = notebookData.notes.find(n => n.id === activeNoteId);
@@ -1012,7 +488,6 @@
             // Save chat history for the book we're leaving
             if (activeBookId) saveBookChatHistory(activeBookId);
             activeBookId = null;
-            localStorage.removeItem(LAST_BOOK_KEY);
             closeNote();
             closeMobileSidebar();
             homeView.style.display = 'flex';
@@ -1024,6 +499,10 @@
         };
 
         const handleNotebookBack = () => {
+            if (window.notebookReturnUrl) {
+                window.location.href = window.notebookReturnUrl;
+                return;
+            }
             if (bookView && bookView.style.display !== 'none') {
                 goHome();
                 return;
@@ -1034,10 +513,6 @@
         window.handleNotebookBack = handleNotebookBack;
 
         const toggleMobileSidebar = () => {
-            if (isMobileBookLayout()) {
-                window.toggleBookSidebar();
-                return;
-            }
             const sidebar = document.querySelector('#bookView .sidebar');
             const backdrop = document.getElementById('sidebarBackdrop');
             if (!sidebar || !backdrop) return;
@@ -1046,128 +521,10 @@
         };
 
         const closeMobileSidebar = () => {
-            const row = document.getElementById('bookWorkspaceRow');
-            if (isMobileBookLayout() && row) {
-                row.classList.add('sidebar-collapsed');
-                localStorage.setItem('deus_nb_sidebar_collapsed', '1');
-                const tab = document.getElementById('sidebarCollapseTab');
-                if (tab) tab.setAttribute('aria-expanded', 'false');
-                syncMobileBookSidebar();
-                scheduleSidebarCollapseTabSync();
-                return;
-            }
             const sidebar = document.querySelector('#bookView .sidebar');
             const backdrop = document.getElementById('sidebarBackdrop');
             if (sidebar) sidebar.classList.remove('mobile-open');
             if (backdrop) backdrop.classList.remove('visible');
-        };
-
-        window.toggleBookSidebar = () => {
-            const row = document.getElementById('bookWorkspaceRow');
-            const tab = document.getElementById('sidebarCollapseTab');
-            if (!row) return;
-            const collapsed = !row.classList.contains('sidebar-collapsed');
-            row.classList.toggle('sidebar-collapsed', collapsed);
-            localStorage.setItem('deus_nb_sidebar_collapsed', collapsed ? '1' : '0');
-            if (tab) tab.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-            syncMobileBookSidebar();
-            scheduleSidebarCollapseTabSync();
-        };
-
-        window.toggleMobileSidebar = toggleMobileSidebar;
-        window.closeMobileSidebar = closeMobileSidebar;
-
-        const bindSidebarToggleEvents = () => {
-            const collapseTab = document.getElementById('sidebarCollapseTab');
-            const mobileToggle = document.getElementById('sidebarMobileToggle');
-            const backdrop = document.getElementById('sidebarBackdrop');
-            let sidebarTouchAt = 0;
-
-            const bindTap = (el, handler) => {
-                if (!el || el.dataset.sidebarTapBound === '1') return;
-                el.dataset.sidebarTapBound = '1';
-                const run = (e) => {
-                    if (e.type === 'click' && Date.now() - sidebarTouchAt < 500) return;
-                    if (e.cancelable) e.preventDefault();
-                    e.stopPropagation();
-                    sidebarTouchAt = Date.now();
-                    handler(e);
-                };
-                el.addEventListener('touchend', run, { passive: false });
-                el.addEventListener('click', run);
-            };
-
-            bindTap(collapseTab, () => window.toggleBookSidebar());
-            bindTap(mobileToggle, () => toggleMobileSidebar());
-            bindTap(backdrop, () => closeMobileSidebar());
-
-            const wrap = document.querySelector('#bookWorkspaceRow .sidebar-panel-wrap');
-            if (wrap && wrap.dataset.tabSyncBound !== '1') {
-                wrap.dataset.tabSyncBound = '1';
-                wrap.addEventListener('transitionend', (e) => {
-                    if (e.propertyName === 'width' || e.propertyName === 'min-width') {
-                        syncSidebarCollapseTabPosition();
-                    }
-                });
-            }
-        };
-
-        const syncSidebarCollapseTabPosition = () => {
-            const tab = document.getElementById('sidebarCollapseTab');
-            const row = document.getElementById('bookWorkspaceRow');
-            const wrap = row?.querySelector('.sidebar-panel-wrap');
-            if (!tab || !row || !wrap || bookView?.style.display === 'none') return;
-
-            const collapsed = row.classList.contains('sidebar-collapsed');
-            tab.classList.toggle('is-collapsed', collapsed);
-            tab.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-
-            if (collapsed) {
-                tab.style.left = '0px';
-                return;
-            }
-
-            tab.style.removeProperty('left');
-
-            const placeExpandedTab = () => {
-                if (row.classList.contains('sidebar-collapsed')) return;
-                if (isMobileBookLayout()) {
-                    tab.style.left = `${Math.max(0, window.innerWidth - tab.offsetWidth)}px`;
-                    return;
-                }
-                const edge = wrap.getBoundingClientRect().right;
-                if (edge > 0) tab.style.left = `${edge}px`;
-            };
-
-            placeExpandedTab();
-            requestAnimationFrame(placeExpandedTab);
-        };
-
-        const scheduleSidebarCollapseTabSync = () => {
-            syncSidebarCollapseTabPosition();
-            requestAnimationFrame(syncSidebarCollapseTabPosition);
-            window.setTimeout(syncSidebarCollapseTabPosition, 300);
-        };
-
-        const expandBookSidebar = () => {
-            const row = document.getElementById('bookWorkspaceRow');
-            const tab = document.getElementById('sidebarCollapseTab');
-            if (!row) return;
-            row.classList.remove('sidebar-collapsed');
-            localStorage.setItem('deus_nb_sidebar_collapsed', '0');
-            if (tab) tab.setAttribute('aria-expanded', 'true');
-            syncMobileBookSidebar();
-            scheduleSidebarCollapseTabSync();
-        };
-
-        const applyBookSidebarCollapsed = () => {
-            const row = document.getElementById('bookWorkspaceRow');
-            if (!row) return;
-            const stored = localStorage.getItem('deus_nb_sidebar_collapsed');
-            const collapsed = stored === '1';
-            row.classList.toggle('sidebar-collapsed', collapsed);
-            syncMobileBookSidebar();
-            scheduleSidebarCollapseTabSync();
         };
 
         const renderSidebarBookPreview = () => {
@@ -1192,21 +549,19 @@
             if(!book) return;
             // Save chat history for the previous book (if switching between books)
             if (activeBookId && activeBookId !== id) saveBookChatHistory(activeBookId);
-            endGenerationRun();
             activeBookId = id;
             activeBookTitle.textContent = book.name;
             homeView.style.display = 'none';
             bookView.style.display = 'flex';
+            closeMobileSidebar();
             setHomeScrollMode(false);
             document.getElementById('nbAgentFab').style.display = 'flex';
             // Load this book's own chat history
             loadBookChatHistory(id);
+            nbLastProposedActions = null;
             updateNbAgentContext();
             renderSidebarBookPreview();
             renderTree();
-            renderNbChatMessages();
-            expandBookSidebar();
-            requestAnimationFrame(() => maybeAutoContinueBookGeneration());
         };
 
         // Book Collections Management
@@ -1398,15 +753,11 @@
                 return;
             }
             if(!confirm('Delete this entire book and all its notes?')) return;
-            
-            const notesToDelete = notebookData.notes.filter(n => n.bookId === id);
             notebookData.books = notebookData.books.filter(b => b.id !== id);
             notebookData.groups = notebookData.groups.filter(g => g.bookId !== id);
             notebookData.notes = notebookData.notes.filter(n => n.bookId !== id);
             
             saveData();
-            notesToDelete.forEach(n => deleteNoteFromBackend(n.id));
-
             if (activeBookId === id) {
                 goHome();
             } else {
@@ -1435,7 +786,7 @@
             if (inStack) card.classList.add('in-stack');
             card.title = `Created ${formatTimestampFull(getCreatedAt(book))}`;
             
-            card.draggable = !isCompactHomeLayout();
+            card.draggable = true;
             card.ondragstart = (e) => {
                 draggedBookId = book.id;
                 e.dataTransfer.setData('text/plain', book.id);
@@ -1476,6 +827,19 @@
                 draggedBookId = null;
             };
 
+            card.onclick = (e) => {
+                if (e.target.closest('.book-actions') || e.target.closest('.stack-info-btn')) return;
+                if (inStack) {
+                    const wrapper = card.closest('.stack-wrapper');
+                    if (wrapper && !wrapper.classList.contains('expanded')) {
+                        e.stopPropagation();
+                        toggleStackExpanded(wrapper, true);
+                        return;
+                    }
+                }
+                openBookWorkspace(book.id);
+            };
+            
             let coverBg = '';
             let spineBg = '';
             let bodyBg = '';
@@ -1534,8 +898,7 @@
                     </div>
                 </div>
             `;
-
-            attachBookCardOpenButton(card, book);
+            
             return card;
         };
 
@@ -1738,17 +1101,12 @@
                 label.appendChild(pinBtn);
                 label.appendChild(collapseBtn);
 
-                const handleStackTouchActivate = (e) => {
+                stackContainer.addEventListener('click', (e) => {
                     if (!isStackTouchLayout()) return;
-                    if (e.target.closest('.book-card-open-btn') || e.target.closest('.book-card')) return;
-                    if (e.target.closest('.stack-info-btn') || e.target.closest('.stack-collapse-btn')) return;
-                    if (e.target.closest('.stack-label button:not(.stack-collapse-btn)')) return;
-                    if (stackWrapper.classList.contains('expanded')) return;
+                    if (e.target.closest('.book-card') || e.target.closest('.stack-info-btn')) return;
                     e.stopPropagation();
-                    toggleStackExpanded(stackWrapper, true);
-                };
-                stackWrapper.addEventListener('click', handleStackTouchActivate);
-                stackContainer.addEventListener('click', handleStackTouchActivate);
+                    toggleStackExpanded(stackWrapper);
+                });
 
                 stackWrapper.appendChild(label);
                 stackWrapper.appendChild(infoPanel);
@@ -1769,7 +1127,7 @@
 
             const singlesGrid = document.createElement('div');
             singlesGrid.className = 'books-grid';
-            setupUngroupDropZone(notebooksSection);
+            setupUngroupDropZone(singlesGrid);
 
             uncategorized.forEach(book => {
                 singlesGrid.appendChild(createSingleBookWrap(book));
@@ -1781,7 +1139,7 @@
             // Section 2: Collections / Stacks
             const collsWrapper = document.createElement('div');
             collsWrapper.className = 'collections-wrapper';
-            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, 280px); gap: 24px; padding: 0 24px; align-items: stretch; justify-content: start;';
+            collsWrapper.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; padding: 0 24px; align-items: start;';
             homeContentArea.appendChild(collsWrapper);
 
             const updateCollsLayout = () => {
@@ -1918,7 +1276,6 @@
             };
             notebookData.notes.push(newNote);
             saveData();
-            saveNoteToBackend(newNote);
             renderTree();
             openNote(newNote.id);
         };
@@ -1928,7 +1285,6 @@
             notebookData.notes = notebookData.notes.filter(n => n.id !== id);
             if (activeNoteId === id) closeNote();
             saveData();
-            deleteNoteFromBackend(id);
             renderTree();
         };
 
@@ -1972,7 +1328,7 @@
             renderTree();
         };
 
-        const openNote = (id, scrollHash = null) => {
+        const openNote = (id) => {
             const note = notebookData.notes.find(n => n.id === id);
             if (!note) return;
             if (pendingDiff && pendingDiff.noteId !== id) closeAiDiffReview();
@@ -1983,23 +1339,18 @@
             
             noteTitleInput.value = note.title;
             markdownInput.value = note.content;
+            
+            const enhanceBtn = document.getElementById('enhanceScanBtn');
+            if (enhanceBtn) {
+                const isScanNote = note.title && (note.title.includes('Scan') || note.title.includes('Nmap'));
+                enhanceBtn.style.display = isScanNote ? 'flex' : 'none';
+            }
+            
             refreshNoteMetaUI(note);
             updateNbAgentContext();
             renderPreview();
-            if (window.PreviewStudio) PreviewStudio.loadNote(note);
             renderTree();
-            syncPageGenerationOverlay();
             closeMobileSidebar();
-
-            if (scrollHash) {
-                pendingPreviewScrollHash = scrollHash;
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                        scrollPreviewToAnchor(pendingPreviewScrollHash);
-                        pendingPreviewScrollHash = null;
-                    });
-                });
-            }
         };
 
         const closeNote = () => {
@@ -2011,23 +1362,14 @@
             renderTree();
         };
 
-        let saveNoteTimeout = null;
         const updateActiveNote = () => {
             if (!activeNoteId) return;
             const note = notebookData.notes.find(n => n.id === activeNoteId);
             if (note) {
                 note.title = noteTitleInput.value.trim() || 'Untitled Note';
                 note.content = markdownInput.value;
-                if (window.PreviewStudio) note.previewDesign = PreviewStudio.exportDesign();
                 note.updatedAt = Date.now();
-                
-                // Debounce backend saves to avoid spamming on every keystroke
-                clearTimeout(saveNoteTimeout);
-                saveNoteTimeout = setTimeout(() => {
-                    saveData(); // saves structural metadata
-                    saveNoteToBackend(note); // saves individual note
-                }, 1000);
-
+                saveData();
                 refreshNoteMetaUI(note);
                 updateNbAgentContext();
                 renderTree();
@@ -2042,11 +1384,6 @@
                 if (!block.classList.contains('hljs')) hljs.highlightElement(block);
             });
             bindNoteLinks(markdownPreview);
-            bindPreviewAnchors(markdownPreview);
-            if (window.PreviewStudio) {
-                PreviewStudio.syncLayout();
-                PreviewStudio.redraw();
-            }
         };
 
         // Render Sidebar
@@ -2075,16 +1412,12 @@
             activeGroups.forEach(group => {
                 const groupEl = document.createElement('div');
                 groupEl.className = 'group-container';
-                groupEl.dataset.groupId = group.id;
                 if (group.isCollapsed) groupEl.classList.add('collapsed');
                 
                 // Group Header
                 const header = document.createElement('div');
                 header.className = 'group-header';
                 header.style.cursor = 'pointer';
-                applyAiTreeHighlightClass(header, group);
-                const groupGenStatus = getGroupGenStatus(group.id);
-                applyGenerationStatusClass(header, groupGenStatus);
                 
                 header.ondragover = (e) => {
                     e.preventDefault();
@@ -2111,8 +1444,7 @@
                 const titleBlock = document.createElement('div');
                 titleBlock.className = 'group-title';
                 const rotation = group.isCollapsed ? 'transform: rotate(-90deg);' : '';
-                const groupStatusIcon = groupGenStatus ? `<span class="nb-gen-status-wrap">${genStatusIconHtml(groupGenStatus)}</span>` : '';
-                titleBlock.innerHTML = `${groupStatusIcon}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transition: transform 0.2s; ${rotation}"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> ${group.name}`;
+                titleBlock.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transition: transform 0.2s; ${rotation}"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> ${group.name}`;
                 
                 const actions = document.createElement('div');
                 actions.className = 'group-actions';
@@ -2134,9 +1466,6 @@
                     groupNotes.forEach(note => {
                         content.appendChild(createNoteElement(note));
                     });
-                    getAiTreeDeletions(activeBookId)
-                        .filter(d => d.type === 'note' && d.groupId === group.id)
-                        .forEach(d => content.appendChild(createAiDeletedNoteElement(d)));
                     groupEl.appendChild(content);
                 }
                 
@@ -2148,41 +1477,11 @@
             rootNotes.forEach(note => {
                 explorerTree.appendChild(createNoteElement(note));
             });
-
-            getAiTreeDeletions(activeBookId).forEach(d => {
-                if (d.type === 'group') {
-                    explorerTree.appendChild(createAiDeletedGroupElement(d));
-                } else if (d.type === 'note' && !d.groupId) {
-                    explorerTree.appendChild(createAiDeletedNoteElement(d));
-                }
-            });
-        };
-
-        const createAiDeletedNoteElement = (entry) => {
-            const el = document.createElement('div');
-            el.className = 'note-item ai-tree-deleted';
-            el.title = 'Recently deleted by AI';
-            el.innerHTML = `<div class="note-item-main"><div class="note-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px; opacity:0.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>${entry.title}</div><div class="item-timestamp">Removed by AI</div></div>`;
-            return el;
-        };
-
-        const createAiDeletedGroupElement = (entry) => {
-            const groupEl = document.createElement('div');
-            groupEl.className = 'group-container ai-tree-deleted-group';
-            const header = document.createElement('div');
-            header.className = 'group-header ai-tree-deleted';
-            header.title = 'Recently deleted by AI';
-            header.innerHTML = `<div class="group-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> ${entry.title}</div><div class="item-timestamp" style="font-size:10px; opacity:0.6; margin-left:18px;">Removed by AI</div>`;
-            groupEl.appendChild(header);
-            return groupEl;
         };
 
         const createNoteElement = (note) => {
             const el = document.createElement('div');
             el.className = `note-item ${note.id === activeNoteId ? 'active' : ''}`;
-            applyAiTreeHighlightClass(el, note);
-            const noteGenStatus = getNoteGenStatus(note.id);
-            applyGenerationStatusClass(el, noteGenStatus);
             el.draggable = true;
             el.ondragstart = (e) => {
                 e.dataTransfer.setData('text/plain', note.id);
@@ -2195,9 +1494,8 @@
             
             const titleBlock = document.createElement('div');
             titleBlock.className = 'note-item-main';
-            const noteStatusIcon = noteGenStatus ? `<span class="nb-gen-status-wrap">${genStatusIconHtml(noteGenStatus)}</span>` : '';
             titleBlock.innerHTML = `
-                <div class="note-title">${noteStatusIcon}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px; opacity:0.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>${note.title}</div>
+                <div class="note-title"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px; opacity:0.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>${note.title}</div>
                 <div class="item-timestamp">${formatNoteMeta(note)}</div>`;
             titleBlock.title = formatNoteMeta(note);
             
@@ -2232,23 +1530,6 @@
                 renderPreview();
             });
 
-            applyBookSidebarCollapsed();
-            window.addEventListener('resize', () => {
-                if (bookView && bookView.style.display !== 'none') {
-                    syncMobileBookSidebar();
-                    scheduleSidebarCollapseTabSync();
-                }
-            });
-
-            const genControls = document.getElementById('nbGenControls');
-            if (genControls) {
-                genControls.querySelector('[data-gen-action="pause"]')?.addEventListener('click', () => {
-                    if (nbGenerationRun?.paused) resumeNbGeneration();
-                    else pauseNbGeneration();
-                });
-                genControls.querySelector('[data-gen-action="stop"]')?.addEventListener('click', () => stopNbGeneration());
-            }
-
             // View Toggles
             document.querySelectorAll('.toggle-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
@@ -2256,33 +1537,8 @@
                     btn.classList.add('active');
                     const view = btn.dataset.view;
                     workspaceContainer.className = `workspace mode-${view}`;
-                    if (window.PreviewStudio) requestAnimationFrame(() => PreviewStudio.syncLayout());
                 });
             });
-
-            const nbFileInput = document.getElementById('nbAgentFileInput');
-            const nbAttachBtn = document.getElementById('nbAgentAttachBtn');
-            if (nbAttachBtn && nbFileInput) {
-                nbAttachBtn.addEventListener('click', () => nbFileInput.click());
-                nbFileInput.addEventListener('change', (e) => {
-                    if (e.target.files?.length) handleNbAgentFiles(e.target.files);
-                    e.target.value = '';
-                });
-            }
-
-            if (window.PreviewStudio) {
-                PreviewStudio.init({
-                    onChange: (design) => {
-                        if (!activeNoteId) return;
-                        const note = notebookData.notes.find(n => n.id === activeNoteId);
-                        if (!note) return;
-                        note.previewDesign = design;
-                        note.updatedAt = Date.now();
-                        saveData();
-                        saveNoteToBackend(note);
-                    }
-                });
-            }
         };
 
         // ===================== Website Knowledge for the AI Agent =====================
@@ -2364,646 +1620,41 @@ DEUS is a dark, monochrome (black/white/grey) glassmorphism web platform built w
 - When building a whole book, ALWAYS create a "📚 Contents & Index" note (ungrouped or in an Overview group) listing every note with [title](note:Title) links and a one-line description each.`;
 
         const buildGuideBookTemplate = (topic) => `GUIDE BOOK TEMPLATE — apply for tool tutorials, CLI guides, and how-tos${topic ? ` about "${topic}"` : ''}:
-Architecture (list in deus-outline first — user approves before content generation):
+Architecture (propose ALL in one deus-actions batch after create_book):
 1. Groups: "📖 Introduction", "🚀 Getting Started", "⚙️ Core Commands", "🔬 Advanced Techniques", "📋 Reference & Cheat Sheet"
-2. Required pages (title + one-line summary each in the outline; full markdown only after approval):
-   - "📚 Contents & Index" — master index linking every page
-   - Introduction group: "🎯 What is ${topic || 'X'}?", "📦 Prerequisites & Setup"
-   - Getting Started group: "🏁 First Run", "🧭 Basic Workflow"
-   - Core Commands group: 2–3 substantive pages covering main commands/features
-   - Advanced group: "🔧 Real-World Scenarios", "⚡ Automation & Scripting"
-   - Reference group: "📋 Command Cheat Sheet", "🔗 Resources & Further Reading"
-3. Minimum 10 pages total in the content tree.`;
+2. Required notes (each with full rich markdown per RICH MARKDOWN FORMAT rules):
+   - "📚 Contents & Index" — master index linking every note via [title](note:Title) links plus brief descriptions
+   - Introduction group: "🎯 What is ${topic || 'X'}?" (overview, use cases, prerequisites table), "📦 Prerequisites & Setup" (requirements, install paths)
+   - Getting Started group: "🏁 First Run" (basic commands with \`\`\`bash examples), "🧭 Basic Workflow" (step-by-step with tips/warnings)
+   - Core Commands group: 2–3 substantive notes covering main commands/features with syntax tables, examples, and callouts
+   - Advanced group: "🔧 Real-World Scenarios", "⚡ Automation & Scripting" (advanced patterns, pipelines)
+   - Reference group: "📋 Command Cheat Sheet" (comprehensive flag/option table), "🔗 Resources & Further Reading" (external links)
+3. Every note: emoji headers, TOC, code blocks, at least one table OR callout, cross-links to related notes.
+4. Adapt group/note titles to the topic but keep the same depth — minimum 10 substantive notes total.`;
 
         const isGuideBookRequest = (q) => /\b(guide|tutorial|handbook|cheat\s*sheet|how\s+to\s+use|learn\s+about|reference\s+(?:for|on)|notebook\s+(?:on|about|for)|create\s+(?:a\s+)?(?:book|notebook)\s+(?:on|about|for))\b/i.test(q)
             || /\b(nmap|docker|git|kubernetes|python|bash|linux|wireshark|metasploit|terraform|ansible|vim|regex|sql|node\.?js|rust|go\s+lang)\b/i.test(q);
 
-        const isBookCreationRequest = (q) => {
-            const t = String(q || '').trim();
-            if (!t) return false;
-            const wantsNewBook = /\b(create|build|make|generate|write|design|produce|new)\b.*\b(book|notebook|guide|handbook|manual|course|wiki)\b/i.test(t)
-                || /\b(book|notebook|guide|handbook)\b.*\b(about|on|for|regarding|covering)\b/i.test(t)
-                || isGuideBookRequest(t);
-            if (!wantsNewBook) return false;
-            if (activeBookId && !/\b(new\s+(?:book|notebook)|another\s+(?:book|notebook)|create\s+(?:a\s+)?(?:new\s+)?(?:book|notebook))\b/i.test(t)) {
-                return false;
-            }
-            return true;
-        };
-
-        const isSingleTargetContentRequest = (q) => {
-            const t = String(q || '').trim();
-            if (!t) return false;
-            if (/\b(this|the|that|current|open)\s+(page|note|section|chapter)\b/i.test(t)) return true;
-            if (/\b(one|single|just)\s+(page|note|section|chapter)\b/i.test(t)) return true;
-            if (/\bpage\s+(?:about|on|for|called|named|titled)\b/i.test(t)) return true;
-            if (/\b(add|create|write|fill|update|edit|fix|expand|complete|enhance)\s+(?:me\s+)?(?:the\s+)?(?:a\s+)?[\w\s"'-]{2,80}\s+(page|note|section)\b/i.test(t)) return true;
-            if (/\b(add|create|write|fill|update|edit|fix)\s+(?:a\s+)?(page|note|section)\b/i.test(t)
-                && !/\b(all|every|missing|empty|remaining|rest|full|whole|entire|book|notebook|folders?|groups?)\b/i.test(t)) return true;
-            if (/\badd\s+me\b/i.test(t) && !/\b(all|every|missing|book|notebook|folders?|groups?|pages?)\b/i.test(t)) return true;
-            return false;
-        };
-
-        const isBookEnhanceRequest = (q) => {
-            if (!activeBookId) return false;
-            const t = String(q || '').trim();
-            if (!t) return false;
-            if (isBookCreationRequest(t)) return false;
-            if (isSingleTargetContentRequest(t)) return false;
-            return /\b(enhanc|enchnce|improv|expand|complete|fill|populate|finish|write\s+(?:the\s+)?(?:rest|remaining|all)|add\s+content|missing\s+pages?|miss(?:ing)?\s+(?:the\s+)?pages?|empty\s+(?:folders?|groups?|pages?|sections?)|all\s+(?:folders?|groups?|pages?|sections?))\b/i.test(t)
-                || /\b(fill|complete|populate|enhance).*\b(pages?|folders?|groups?|sections?|book|notebook)\b/i.test(t)
-                || /\b(pages?|folders?|groups?|sections?).*\b(fill|missing|empty|content)\b/i.test(t)
-                || /\bmiss\b.*\b(pages?|folders?|content)\b/i.test(t)
-                || /\b(enhance|improve|complete|fill).*\b(this|the|my)\s+(book|notebook)\b/i.test(t);
-        };
-
-        const isActionSettled = (state) => state === 'approved' || state === 'rejected';
-
-        const isNoteContentThin = (note) => {
-            const c = (note?.content || '').trim();
-            if (c.length < 120) return true;
-            if (/writing content/i.test(c)) return true;
-            return false;
-        };
-
-        const getActiveBookStructureStats = (book) => {
-            const groups = notebookData.groups.filter(g => g.bookId === book.id);
-            const notes = notebookData.notes.filter(n => n.bookId === book.id);
-            const emptyGroups = groups.filter(g => !notes.some(n => n.groupId === g.id));
-            const thinNotes = notes.filter(isNoteContentThin);
-            return { groups, notes, emptyGroups, thinNotes };
-        };
-
-        const formatNoteContentForAgent = (content, maxLen = 4000) => {
-            const raw = content || '';
-            if (raw.length <= maxLen) return raw;
-            return raw.slice(0, maxLen) + '\n...(truncated — use edit_note on this note to read/update the full page in the UI)';
-        };
-
-        const buildBookStructureContext = (book, openNoteId = null) => {
-            if (!book) {
-                let ctx = `FULL NOTEBOOK LIBRARY:\n`;
-                ctx += `Collections: ${notebookData.bookCollections.length ? notebookData.bookCollections.map(c => `"${c.name}"`).join(', ') : '(none)'}\n`;
-                if (notebookData.books.length) {
-                    notebookData.books.forEach(b => {
-                        const col = notebookData.bookCollections.find(c => c.id === b.collectionId);
-                        const coverDesc = b.coverImage ? 'custom image' : `color ${b.coverColor || '#DAD5DC'}, pattern "${b.coverPattern || 'classic'}"`;
-                        ctx += `Book "${b.name}"${col ? ` [collection: "${col.name}"]` : ''} (cover: ${coverDesc}):\n`;
-                        const bGroups = notebookData.groups.filter(g => g.bookId === b.id);
-                        const bNotes = notebookData.notes.filter(n => n.bookId === b.id);
-                        if (!bGroups.length && !bNotes.length) { ctx += `  (empty)\n`; return; }
-                        bGroups.forEach(g => {
-                            const gNotes = bNotes.filter(n => n.groupId === g.id);
-                            ctx += `  Group "${g.name}":\n`;
-                            if (gNotes.length) {
-                                gNotes.forEach(n => {
-                                    const preview = formatNoteContentForAgent(n.content, 1200);
-                                    ctx += `    Note "${n.title}" (${(n.content || '').split('\n').length} lines):\n<<<NOTE\n${preview}\nNOTE>>>\n`;
-                                });
-                            } else {
-                                ctx += `    (no notes)\n`;
-                            }
-                        });
-                        const loose = bNotes.filter(n => !n.groupId);
-                        if (loose.length) {
-                            ctx += `  Ungrouped notes:\n`;
-                            loose.forEach(n => {
-                                const preview = formatNoteContentForAgent(n.content, 1200);
-                                ctx += `    Note "${n.title}" (${(n.content || '').split('\n').length} lines):\n<<<NOTE\n${preview}\nNOTE>>>\n`;
-                            });
-                        }
-                    });
-                } else {
-                    ctx += `(no books yet)\n`;
-                }
-                return ctx;
-            }
-
-            const col = notebookData.bookCollections.find(c => c.id === book.collectionId);
-            const coverDesc = book.coverImage ? 'custom image' : `color ${book.coverColor || '#DAD5DC'}, pattern "${book.coverPattern || 'classic'}"`;
-            const bGroups = notebookData.groups.filter(g => g.bookId === book.id);
-            const bNotes = notebookData.notes.filter(n => n.bookId === book.id);
-            const { emptyGroups, thinNotes } = getActiveBookStructureStats(book);
-
-            let ctx = `CURRENT NOTEBOOK/BOOK CONTEXT:\n`;
-            ctx += `You are inside and restricted to the book "${book.name}"${col ? ` [collection: "${col.name}"]` : ''} (cover: ${coverDesc}).\n`;
-            ctx += `You MUST ONLY propose changes inside this book. Do NOT create or modify other books.\n`;
-            ctx += `Book stats: ${bGroups.length} groups, ${bNotes.length} notes, ${emptyGroups.length} empty groups, ${thinNotes.length} thin/placeholder pages.\n\n`;
-            ctx += `EXACT STRUCTURE MAP (use these exact titles for targets):\n`;
-            if (!bGroups.length && !bNotes.length) {
-                ctx += `  (empty book — no groups or notes yet)\n`;
-            } else {
-                bGroups.forEach(g => {
-                    const gNotes = bNotes.filter(n => n.groupId === g.id);
-                    ctx += `  📁 Group "${g.name}"${gNotes.length ? '' : ' [EMPTY]'}:\n`;
-                    if (gNotes.length) {
-                        gNotes.forEach(n => {
-                            const flags = [];
-                            if (n.id === openNoteId) flags.push('CURRENTLY OPEN');
-                            if (isNoteContentThin(n)) flags.push('needs content');
-                            ctx += `    📄 "${n.title}"${flags.length ? ` [${flags.join(', ')}]` : ''} — ${(n.content || '').split('\n').length} lines\n`;
-                        });
-                    }
-                });
-                const loose = bNotes.filter(n => !n.groupId);
-                if (loose.length) {
-                    ctx += `  Ungrouped:\n`;
-                    loose.forEach(n => {
-                        const flags = [];
-                        if (n.id === openNoteId) flags.push('CURRENTLY OPEN');
-                        if (isNoteContentThin(n)) flags.push('needs content');
-                        ctx += `    📄 "${n.title}"${flags.length ? ` [${flags.join(', ')}]` : ''} — ${(n.content || '').split('\n').length} lines\n`;
-                    });
-                }
-            }
-            ctx += `\nFULL NOTE CONTENTS (edit in place — do not duplicate existing pages):\n`;
-            if (!bNotes.length) {
-                ctx += `  (no notes yet)\n`;
-            } else {
-                bNotes.forEach(n => {
-                    const openMark = n.id === openNoteId ? ' [CURRENTLY OPEN IN EDITOR]' : '';
-                    const preview = formatNoteContentForAgent(n.content, n.id === openNoteId ? 8000 : 4000);
-                    ctx += `  Note "${n.title}"${openMark}:\n<<<NOTE\n${preview}\nNOTE>>>\n`;
-                });
-            }
-            return ctx;
-        };
-
-        const buildInBookAgentRules = (book, openNoteId) => {
-            const openNote = openNoteId ? notebookData.notes.find(n => n.id === openNoteId) : null;
-            return `IN-BOOK EDITING RULES (mandatory when this book is open):
-- You already have the exact structure map and full note contents above. Use those exact titles for targets.
-- Prefer edit_note over create_note when a page already exists (including thin or placeholder pages).
-- Use target: "current" when editing the note open in the editor${openNote ? ` ("${openNote.title}")` : ''} unless another specific page is clearly meant.
-- When the user is vague ("improve this", "add more", "fix it", "add content"), decide yourself: edit the open note, expand thin pages, fill empty groups, or add missing sections — do NOT ask which page unless truly ambiguous across unrelated topics.
-- To add lines or sections: edit_note with the FULL merged markdown — preserve every unchanged line exactly.
-- To remove lines or sections: edit_note with the shorter full content, or delete_note to remove an entire page.
-- To reorganize: create_group / delete_group plus edit_note to move content — or edit_note only when sufficient.
-- Single-page requests must use edit_note (create the page if missing via edit_note target + content) or one create_note — NOT whole-book outline mode.
-- Do NOT recreate pages that already exist under slightly different wording — update the existing note in place.`;
-        };
-
-        const buildOutlineFromActiveBook = (book) => {
-            const { groups, notes } = getActiveBookStructureStats(book);
-            const col = notebookData.bookCollections.find(c => c.id === book.collectionId);
-            const outline = {
-                enhanceMode: true,
-                book: {
-                    name: book.name,
-                    collection: col?.name || null,
-                    coverColor: book.coverColor || null,
-                    coverPattern: book.coverPattern || 'classic',
-                    description: `Enhance and complete all sections in "${book.name}"`
-                },
-                groups: groups.map(g => {
-                    const gNotes = notes.filter(n => n.groupId === g.id);
-                    if (gNotes.length) {
-                        return {
-                            name: g.name,
-                            pages: gNotes.map(n => ({
-                                title: n.title,
-                                summary: isNoteContentThin(n) ? 'Expand and complete this page with full content' : 'Enhance and improve existing content'
-                            }))
-                        };
-                    }
-                    return {
-                        name: g.name,
-                        pages: [{ title: `${g.name} Overview`, summary: `Overview and key topics for ${g.name}` }]
-                    };
-                }),
-                ungroupedPages: notes.filter(n => !n.groupId).map(n => ({
-                    title: n.title,
-                    summary: isNoteContentThin(n) ? 'Expand and complete this page' : 'Enhance existing content'
-                }))
-            };
-            if (!outline.ungroupedPages.some(p => /contents|index/i.test(p.title))) {
-                outline.ungroupedPages.unshift({
-                    title: '📚 Contents & Index',
-                    summary: 'Master index linking every page in the book'
-                });
-            }
-            return normalizeOutline(outline);
-        };
-
-        const buildOutlineFirstRulesForEnhance = (book, previousOutline = null) => {
-            const { groups, notes, emptyGroups, thinNotes } = getActiveBookStructureStats(book);
-            const groupLines = groups.map(g => {
-                const gNotes = notes.filter(n => n.groupId === g.id);
-                if (!gNotes.length) return `- "${g.name}": EMPTY — you MUST propose 2–4 new pages`;
-                return `- "${g.name}": ${gNotes.map(n => `"${n.title}"${isNoteContentThin(n) ? ' (needs content)' : ''}`).join(', ')}`;
-            }).join('\n');
-            let rules = `BOOK ENHANCE MODE (mandatory — do NOT write pages yet):
-- The user wants to fill/enhance the EXISTING book "${book.name}" — do NOT create a new book.
-- Do NOT output a deus-actions block.
-- Output exactly ONE fenced block labeled deus-outline with valid JSON.
-- Use "book": { "name": "${book.name}" } exactly — same book name.
-- EVERY folder listed below MUST appear under "groups" with ALL pages planned (new + existing):
-${groupLines || '(no folders yet — propose a logical group structure)'}
-- Ungrouped notes: ${notes.filter(n => !n.groupId).map(n => `"${n.title}"`).join(', ') || '(none)'}
-- Stats: ${groups.length} folders, ${emptyGroups.length} empty, ${thinNotes.length} pages need more content, ${notes.length} total pages.
-- EMPTY folders MUST have at least 2–4 proposed pages each (titles + one-line summaries).
-- Existing thin pages MUST stay in the tree and be marked for expansion in the summary.
-- Always include "📚 Contents & Index" in ungroupedPages if missing.
-- List titles and summaries ONLY — no full markdown bodies.
-- Put a SHORT summary (1–3 sentences) BEFORE the deus-outline block only.
-- The user must approve this content tree before any writing begins.`;
-            if (previousOutline) {
-                rules += `\n\nOUTLINE REVISION — apply the user's requested changes and return an UPDATED deus-outline only:\n\`\`\`json\n${JSON.stringify(previousOutline, null, 2)}\n\`\`\``;
-            }
-            return rules;
-        };
-
-        const countOutlinePages = (outline) => {
-            if (!outline) return 0;
-            const grouped = (outline.groups || []).reduce((n, g) => n + (g.pages?.length || 0), 0);
-            return grouped + (outline.ungroupedPages?.length || 0);
-        };
-
-        const normalizeOutline = (raw) => {
-            if (!raw?.book?.name) return null;
-            const outline = {
-                book: {
-                    name: String(raw.book.name).trim(),
-                    collection: raw.book.collection || null,
-                    coverColor: raw.book.coverColor || null,
-                    coverPattern: raw.book.coverPattern || 'classic',
-                    description: String(raw.book.description || '').trim()
-                },
-                groups: (raw.groups || []).map(g => ({
-                    name: String(g.name || '').trim(),
-                    pages: (g.pages || []).map(p => ({
-                        title: String(p.title || p.name || '').trim(),
-                        summary: String(p.summary || p.description || '').trim()
-                    })).filter(p => p.title)
-                })).filter(g => g.name),
-                ungroupedPages: (raw.ungroupedPages || []).map(p => ({
-                    title: String(p.title || p.name || '').trim(),
-                    summary: String(p.summary || p.description || '').trim()
-                })).filter(p => p.title)
-            };
-            return countOutlinePages(outline) > 0 ? outline : null;
-        };
-
-        const extractProposedOutline = (responseText) => {
-            if (!responseText) return null;
-            const deusMatch = responseText.match(/```deus-outline\s*([\s\S]*?)```/i);
-            if (deusMatch) {
-                try {
-                    return normalizeOutline(JSON.parse(deusMatch[1].trim()));
-                } catch (e) { /* fall through */ }
-            }
-            const fenceRegex = /```(?:json|deus-outline)?\s*([\s\S]*?)```/gi;
-            let fenceMatch;
-            while ((fenceMatch = fenceRegex.exec(responseText)) !== null) {
-                const block = fenceMatch[1].trim();
-                if (!/"book"\s*:/.test(block) || !/"groups"\s*:/.test(block)) continue;
-                try {
-                    const parsed = normalizeOutline(JSON.parse(block));
-                    if (parsed) return parsed;
-                } catch (e) { /* continue */ }
-            }
-            return null;
-        };
-
-        const getLastPendingOutlineMessage = () => {
-            for (let i = nbAgentHistory.length - 1; i >= 0; i--) {
-                const m = nbAgentHistory[i];
-                if (m.role === 'assistant' && m.proposedOutline && m.outlineState === 'pending') {
-                    return m;
-                }
-            }
-            return null;
-        };
-
-        const collectOutlinePages = (outline) => {
-            const pages = [];
-            (outline.ungroupedPages || []).forEach(p => pages.push({ ...p, group: null }));
-            (outline.groups || []).forEach(g => {
-                (g.pages || []).forEach(p => pages.push({ ...p, group: g.name }));
-            });
-            return pages;
-        };
-
-        const buildOutlineMarkdownTree = (outline) => {
-            const lines = ['```tree'];
-            (outline.ungroupedPages || []).forEach(p => {
-                lines.push(`📄 ${p.title}${p.summary ? ` — ${p.summary}` : ''}`);
-            });
-            (outline.groups || []).forEach(g => {
-                lines.push(`📁 ${g.name}/`);
-                (g.pages || []).forEach(p => {
-                    lines.push(`  📄 ${p.title}${p.summary ? ` — ${p.summary}` : ''}`);
-                });
-            });
-            lines.push('```');
-            return lines.join('\n');
-        };
-
-        const buildOutlineIntro = (outline, fallbackText) => {
-            const lines = [];
-            const cleaned = cleanNotebookDisplayText(fallbackText || '');
-            if (cleaned && cleaned.length < 400) lines.push(cleaned, '');
-            const pageCount = countOutlinePages(outline);
-            lines.push(`### Content Tree · ${outline.book.name}`);
-            lines.push(`${outline.groups.length} group${outline.groups.length !== 1 ? 's' : ''} · ${pageCount} page${pageCount !== 1 ? 's' : ''}`);
-            if (outline.book.description) lines.push(`_${outline.book.description}_`);
-            lines.push('', '**Planned structure** (review before any pages are written):', '', buildOutlineMarkdownTree(outline));
-            if (outline.enhanceMode) {
-                lines.push('', '_Enhance mode — existing book structure will be filled and expanded after you approve._');
-            }
-            lines.push('', 'Review every planned page above. **Approve** to generate folders and content, or describe changes in the chat.');
-            return lines.join('\n').trim();
-        };
-
-        const buildOutlineFirstRules = (previousOutline = null) => {
-            let rules = `OUTLINE-FIRST MODE (mandatory — do NOT generate pages yet):
-- Do NOT output a deus-actions block.
-- Output exactly ONE fenced block labeled deus-outline with valid JSON:
-\`\`\`deus-outline
-{
-  "book": { "name": "Book Title", "collection": null, "coverColor": "#hex optional", "coverPattern": "classic", "description": "One sentence about this book" },
-  "groups": [
-    { "name": "Group Name", "pages": [ { "title": "Page Title", "summary": "One line describing what this page will contain" } ] }
-  ],
-  "ungroupedPages": [ { "title": "📚 Contents & Index", "summary": "Master index linking every page" } ]
-}
-\`\`\`
-- List EVERY page you plan to create with accurate titles and one-line summaries only — no full markdown bodies.
-- Always include a "📚 Contents & Index" page in ungroupedPages.
-- Use a clear multi-group architecture (Overview, Getting Started, Core, Reference — adapt to the topic).
-- The user must approve this content tree in the UI before any pages are generated.
-- Put a SHORT summary (1-3 sentences) BEFORE the deus-outline block only.`;
-            if (previousOutline) {
-                rules += `\n\nOUTLINE REVISION — apply the user's requested changes to this pending content tree and return an UPDATED deus-outline only:\n\`\`\`json\n${JSON.stringify(previousOutline, null, 2)}\n\`\`\``;
-            }
-            return rules;
-        };
-
-        const buildContentFromOutlineRules = (outline) => `CONTENT GENERATION MODE — the user APPROVED this exact content tree. Generate ALL pages now.
-Approved outline (match titles, groups, and page count EXACTLY):
-\`\`\`json
-${JSON.stringify(outline, null, 2)}
-\`\`\`
-- Output ONE deus-actions block: create_book first, then every create_group, then every create_note with FULL rich markdown in "content".
-- Every page listed in the approved outline MUST become a create_note with complete content.
-- Do NOT output deus-outline. Do NOT ask for confirmation.`;
-
-        const makeTreePageRow = (page) => {
-            const row = document.createElement('div');
-            row.className = 'nb-content-tree-page';
-            const title = document.createElement('div');
-            title.className = 'nb-content-tree-page-title';
-            title.textContent = `📄 ${page.title}`;
-            row.appendChild(title);
-            if (page.summary) {
-                const sum = document.createElement('div');
-                sum.className = 'nb-content-tree-page-summary';
-                sum.textContent = page.summary;
-                row.appendChild(sum);
-            }
-            return row;
-        };
-
-        const renderContentTreePreview = (outline, msg) => {
-            const wrap = document.createElement('div');
-            wrap.className = 'nb-content-tree-preview';
-
-            const header = document.createElement('div');
-            header.className = 'nb-content-tree-header';
-            const pageCount = countOutlinePages(outline);
-            header.innerHTML = `<span class="nb-content-tree-book">📚 ${outline.book.name}</span><span class="nb-content-tree-stats">${outline.groups.length} groups · ${pageCount} pages</span>`;
-            wrap.appendChild(header);
-
-            if (outline.book.description) {
-                const desc = document.createElement('div');
-                desc.className = 'nb-content-tree-desc';
-                desc.textContent = outline.book.description;
-                wrap.appendChild(desc);
-            }
-
-            const tree = document.createElement('div');
-            tree.className = 'nb-content-tree';
-
-            (outline.ungroupedPages || []).forEach(page => tree.appendChild(makeTreePageRow(page)));
-
-            (outline.groups || []).forEach(group => {
-                const groupEl = document.createElement('div');
-                groupEl.className = 'nb-content-tree-group';
-                const groupName = document.createElement('div');
-                groupName.className = 'nb-content-tree-group-name';
-                groupName.textContent = `📁 ${group.name}`;
-                groupEl.appendChild(groupName);
-                const pagesEl = document.createElement('div');
-                pagesEl.className = 'nb-content-tree-pages';
-                (group.pages || []).forEach(page => pagesEl.appendChild(makeTreePageRow(page)));
-                groupEl.appendChild(pagesEl);
-                tree.appendChild(groupEl);
-            });
-
-            wrap.appendChild(tree);
-
-            const actions = document.createElement('div');
-            actions.className = 'nb-content-tree-actions';
-            const state = msg?.outlineState || 'pending';
-
-            if (state === 'approved') {
-                actions.innerHTML = '<span class="nb-content-tree-status approved">✓ Structure approved — generating content…</span>';
-            } else if (state === 'rejected') {
-                actions.innerHTML = '<span class="nb-content-tree-status rejected">✗ Structure rejected</span>';
-            } else {
-                const approveBtn = document.createElement('button');
-                approveBtn.className = 'nb-agent-btn approve';
-                approveBtn.textContent = 'Approve & Generate';
-                approveBtn.onclick = async () => {
-                    approveBtn.disabled = true;
-                    if (requestChangesBtn) requestChangesBtn.disabled = true;
-                    msg.outlineState = 'approved';
-                    nbLastProposedOutline = outline;
-                    renderNbChatMessages();
-                    await generateBookContentFromOutline(outline, msg);
-                };
-
-                const requestChangesBtn = document.createElement('button');
-                requestChangesBtn.className = 'nb-agent-btn reject';
-                requestChangesBtn.textContent = 'Request Changes';
-                requestChangesBtn.onclick = () => {
-                    const input = document.getElementById('nbAgentInput');
-                    if (input) {
-                        input.focus();
-                        input.placeholder = 'Describe what to change in the content tree…';
-                    }
-                };
-
-                const hint = document.createElement('div');
-                hint.className = 'nb-content-tree-hint';
-                hint.textContent = outline.enhanceMode
-                    ? 'Approve to fill all folders and write every page, or type your changes in the chat.'
-                    : 'Approve to create all folders and pages, or type your changes in the chat.';
-
-                actions.appendChild(approveBtn);
-                actions.appendChild(requestChangesBtn);
-                actions.appendChild(hint);
-            }
-
-            wrap.appendChild(actions);
-            return wrap;
-        };
-
-        const generateBookContentFromOutline = async (outline, outlineMsg) => {
-            nbAgentHistory.push({
-                role: 'user',
-                content: '✓ Content tree approved. Generate all groups, pages, and full content exactly as planned.',
-                dbSnapshot: JSON.stringify(notebookData)
-            });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-            await executeApprovedOutlinePipeline(outline, outlineMsg);
-        };
-
-        // ===================== Chat File Attachments =====================
-        let nbAgentAttachedFiles = [];     // pending files in the input area
-        let nbAgentImageForActions = null; // first image from sent attachments (for coverImage:"attached")
-        const NB_ATTACH_TEXT_MAX = 24000;
-
-        const formatNbFileBytes = (bytes) => {
-            if (!bytes) return '';
-            const sizes = ['B', 'KB', 'MB'];
-            const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-            return parseFloat((bytes / Math.pow(1024, i)).toFixed(1)) + ' ' + sizes[i];
-        };
-
-        const getNbMsgAttachments = (msg) => {
-            if (Array.isArray(msg.attachments) && msg.attachments.length) return msg.attachments;
-            if (msg.image) {
-                return [{ name: 'Attached image', size: 0, type: 'image/jpeg', content: msg.image, isImage: true }];
-            }
-            return [];
-        };
-
-        const buildNbAttachmentContext = (files) => {
-            if (!files?.length) return '';
-            let ctx = '\n\n=== ATTACHED FILES ===';
-            files.forEach((file) => {
-                if (file.isImage) {
-                    ctx += `\n\nImage: ${file.name}\n(An image is attached — use "coverImage":"attached" in create_book/edit_book when the user wants it as a book cover.)`;
-                } else {
-                    const raw = file.content || '';
-                    const content = raw.length > NB_ATTACH_TEXT_MAX
-                        ? raw.slice(0, NB_ATTACH_TEXT_MAX) + '\n...(truncated)'
-                        : raw;
-                    ctx += `\n\nFile: ${file.name}\nType: ${file.type || 'text'}\n\`\`\`\n${content}\n\`\`\``;
-                }
-            });
-            return ctx;
-        };
-
-        const updateNbAgentAttachPreview = () => {
-            const preview = document.getElementById('nbAgentAttachPreview');
-            if (!preview) return;
-            if (!nbAgentAttachedFiles.length) {
-                preview.style.display = 'none';
-                preview.innerHTML = '';
-                return;
-            }
-            preview.style.display = 'flex';
-            preview.innerHTML = '';
-            nbAgentAttachedFiles.forEach((file, index) => {
-                const chip = document.createElement('div');
-                chip.className = 'nb-attachment-chip';
-                if (file.isImage) {
-                    const img = document.createElement('img');
-                    img.src = file.content;
-                    img.alt = file.name;
-                    chip.appendChild(img);
-                } else {
-                    const icon = document.createElement('span');
-                    icon.className = 'nb-attachment-chip-icon';
-                    icon.textContent = '📄';
-                    chip.appendChild(icon);
-                }
-                const name = document.createElement('span');
-                name.className = 'nb-attachment-chip-name';
-                name.textContent = file.name;
-                chip.appendChild(name);
-                const size = document.createElement('span');
-                size.className = 'nb-attachment-chip-size';
-                size.textContent = formatNbFileBytes(file.size);
-                chip.appendChild(size);
-                const removeBtn = document.createElement('button');
-                removeBtn.type = 'button';
-                removeBtn.className = 'nb-attachment-chip-remove';
-                removeBtn.innerHTML = '&times;';
-                removeBtn.title = 'Remove file';
-                removeBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    nbAgentAttachedFiles.splice(index, 1);
-                    updateNbAgentAttachPreview();
-                });
-                chip.appendChild(removeBtn);
-                preview.appendChild(chip);
-            });
-        };
-
-        const appendNbUserMsgAttachments = (bubble, msg) => {
-            const attachments = getNbMsgAttachments(msg);
-            if (!attachments.length) return;
-            const wrap = document.createElement('div');
-            wrap.className = 'nb-msg-attachments';
-            attachments.forEach((file) => {
-                const chip = document.createElement('div');
-                chip.className = 'nb-msg-attach-chip';
-                if (file.isImage) {
-                    const img = document.createElement('img');
-                    img.src = file.content;
-                    img.alt = file.name || 'Attached image';
-                    chip.appendChild(img);
-                } else {
-                    const icon = document.createElement('span');
-                    icon.className = 'nb-msg-attach-icon';
-                    icon.textContent = '📄';
-                    chip.appendChild(icon);
-                }
-                const name = document.createElement('span');
-                name.className = 'nb-msg-attach-name';
-                name.textContent = file.name || (file.isImage ? 'Image' : 'File');
-                chip.appendChild(name);
-                wrap.appendChild(chip);
-            });
-            bubble.appendChild(wrap);
-        };
-        const NB_AGENT_WELCOME = 'Hello! I am your Notebook Assistant. How can I help you with your notes today?';
-        const freshNbAgentHistory = () => [{ role: 'assistant', content: NB_AGENT_WELCOME }];
-        let nbAgentHistory = freshNbAgentHistory();           // { role: 'user'|'assistant', content } for multi-turn chat
+        // ===================== Chat Image Attachment (for book covers) =====================
+        let nbAgentAttachedImage = null;   // pending image attached in the input area
+        let nbAgentImageForActions = null; // image available to proposed actions ("attached")
+        let nbAgentHistory = [{ role: 'assistant', content: 'Hello! I am your Notebook Assistant. How can I help you with your notes today?' }];           // { role: 'user'|'assistant', content } for multi-turn chat
 
         const CHAT_HISTORY_KEY = (bookId) => `deus_nb_chat_${bookId}`;
-        const LAST_BOOK_KEY = 'deus_nb_last_book_id';
-
-        const sanitizeChatMessageForSave = (m) => {
-            const { isEditing, bookBuildActive, thinkingActive, ...rest } = m;
-            return rest;
-        };
-
-        const restoreChatStateFromHistory = () => {
-            nbLastProposedActions = null;
-            nbLastProposedOutline = null;
-            for (let i = nbAgentHistory.length - 1; i >= 0; i--) {
-                const m = nbAgentHistory[i];
-                if (!nbLastProposedOutline && m.proposedOutline) nbLastProposedOutline = m.proposedOutline;
-                if (!nbLastProposedActions && m.proposedActions?.length) nbLastProposedActions = m.proposedActions;
-            }
-        };
 
         const saveBookChatHistory = (bookId) => {
             if (!bookId) return;
-            const toSave = nbAgentHistory.map(sanitizeChatMessageForSave);
+            // Strip runtime-only fields (isEditing) before saving, keep the rest
+            const toSave = nbAgentHistory.map(m => {
+                const { isEditing, ...rest } = m;
+                return rest;
+            });
             localStorage.setItem(CHAT_HISTORY_KEY(bookId), JSON.stringify(toSave));
-            localStorage.setItem(LAST_BOOK_KEY, bookId);
         };
 
         const loadBookChatHistory = (bookId) => {
             if (!bookId) {
-                nbAgentHistory = freshNbAgentHistory();
-                restoreChatStateFromHistory();
+                nbAgentHistory = [{ role: 'assistant', content: 'Hello! I am your Notebook Assistant. How can I help you with your notes today?' }];
                 return;
             }
             try {
@@ -3011,72 +1662,19 @@ ${JSON.stringify(outline, null, 2)}
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (Array.isArray(parsed) && parsed.length) {
-                        nbAgentHistory = parsed.map(m => ({
-                            ...m,
-                            bookBuildActive: false,
-                            thinkingActive: false
-                        }));
-                        restoreChatStateFromHistory();
+                        nbAgentHistory = parsed;
                         return;
                     }
                 }
             } catch(e) { console.warn('Failed to load chat history for book', bookId, e); }
-            nbAgentHistory = freshNbAgentHistory();
-            restoreChatStateFromHistory();
+            // No saved history — start fresh with welcome message
+            nbAgentHistory = [{ role: 'assistant', content: 'Hello! I am your Notebook Assistant. How can I help you with your notes today?' }];
         };
         let nbLastProposedActions = null;  // last parsed action list (for confirmation replay)
-        let nbLastProposedOutline = null;  // last parsed content tree (outline-first book creation)
 
         // ===================== Notebook Agent Progress =====================
         let nbAgentProgress = null;
         let nbProgressPulseTimer = null;
-        let nbThinkingStartedAt = null;
-        let nbThinkingTimer = null;
-        let nbThinkingDurationMs = null;
-
-        const formatThinkingElapsed = (ms) => {
-            if (ms == null || ms < 0) return '0.0s';
-            if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`;
-            const sec = Math.round(ms / 1000);
-            if (sec < 60) return `${sec}s`;
-            const min = Math.floor(sec / 60);
-            const rem = sec % 60;
-            return rem ? `${min}m ${rem}s` : `${min}m`;
-        };
-
-        const getThinkingElapsedMs = () => (nbThinkingStartedAt ? Math.max(0, Date.now() - nbThinkingStartedAt) : 0);
-
-        const updateThinkingTimerUI = () => {
-            const elapsed = formatThinkingElapsed(getThinkingElapsedMs());
-            document.querySelectorAll('.nb-thinking-timer').forEach(el => { el.textContent = elapsed; });
-            document.querySelectorAll('.nb-thinking-title-timer').forEach(el => { el.textContent = elapsed; });
-            document.querySelectorAll('.nb-build-step-time[data-step-start]').forEach(el => {
-                const start = Number(el.dataset.stepStart);
-                if (start > 0) el.textContent = formatThinkingElapsed(Date.now() - start);
-            });
-            if (nbAgentProgress?.phase === 'thinking') {
-                const metaEl = document.getElementById('nbAgentProgress')?.querySelector('.nb-agent-progress-meta');
-                if (metaEl) metaEl.textContent = elapsed;
-            }
-        };
-
-        const startNbThinkingTimer = () => {
-            if (nbThinkingTimer) return;
-            if (!nbThinkingStartedAt) nbThinkingStartedAt = Date.now();
-            updateThinkingTimerUI();
-            nbThinkingTimer = setInterval(updateThinkingTimerUI, 100);
-        };
-
-        const stopNbThinkingTimer = () => {
-            if (nbThinkingTimer) {
-                clearInterval(nbThinkingTimer);
-                nbThinkingTimer = null;
-            }
-            const duration = nbThinkingStartedAt ? Math.max(0, Date.now() - nbThinkingStartedAt) : nbThinkingDurationMs;
-            if (duration != null) nbThinkingDurationMs = duration;
-            nbThinkingStartedAt = null;
-            return duration;
-        };
 
         const renderNbAgentProgressUI = () => {
             const el = document.getElementById('nbAgentProgress');
@@ -3094,11 +1692,7 @@ ${JSON.stringify(outline, null, 2)}
             if (labelEl) labelEl.textContent = nbAgentProgress.label || '';
             if (fillEl) fillEl.style.width = `${pct}%`;
             if (metaEl) {
-                if (nbThinkingStartedAt && nbAgentProgress.phase === 'thinking') {
-                    metaEl.textContent = formatThinkingElapsed(getThinkingElapsedMs());
-                } else if (nbThinkingDurationMs && (nbAgentProgress.phase === 'parsing' || nbAgentProgress.phase === 'repair')) {
-                    metaEl.textContent = formatThinkingElapsed(nbThinkingDurationMs);
-                } else if (nbAgentProgress.total && nbAgentProgress.current != null) {
+                if (nbAgentProgress.total && nbAgentProgress.current != null) {
                     metaEl.textContent = `${nbAgentProgress.current}/${nbAgentProgress.total}`;
                 } else {
                     metaEl.textContent = `${Math.round(pct)}%`;
@@ -3106,7 +1700,6 @@ ${JSON.stringify(outline, null, 2)}
             }
             el.classList.toggle('is-active', nbAgentProgress.phase !== 'complete');
             el.classList.toggle('is-complete', nbAgentProgress.phase === 'complete');
-            renderGenerationControls();
         };
 
         const setNbAgentProgress = (update) => {
@@ -3116,9 +1709,7 @@ ${JSON.stringify(outline, null, 2)}
 
         const clearNbAgentProgress = () => {
             stopNbProgressPulse();
-            stopNbThinkingTimer();
             nbAgentProgress = null;
-            nbThinkingDurationMs = null;
             renderNbAgentProgressUI();
         };
 
@@ -3173,7 +1764,6 @@ ${JSON.stringify(outline, null, 2)}
                 msg.actionResults[actionIdx] = '✗ ' + result.msg;
                 settle(msg.actionResults[actionIdx], '#f87171');
             }
-            saveBookChatHistory(activeBookId);
         };
 
         const runSingleAgentApproval = async (action, msg, actionIdx, settle) => {
@@ -3321,7 +1911,7 @@ ${JSON.stringify(outline, null, 2)}
             if (!text) return '';
             let out = text;
 
-            out = out.replace(/```(?:deus-actions|deus-outline|json)?\s*[\s\S]*?```/gi, '');
+            out = out.replace(/```(?:deus-actions|json)?\s*[\s\S]*?```/gi, '');
 
             let safety = 0;
             while (safety++ < 20) {
@@ -3544,104 +2134,25 @@ ${JSON.stringify(outline, null, 2)}
             return null;
         };
 
-        const unescapeGemmaString = (s) => String(s || '')
-            .replace(/\\n/g, '\n')
-            .replace(/\\"/g, '"')
-            .replace(/\\t/g, '\t')
-            .replace(/\\\\/g, '\\');
-
-        /** Parse Ollama/Gemma-style: edit_note: {target: "...", book: "...", content: "..."} */
-        const extractGemmaLooseEditNote = (text) => {
-            if (!text || !/edit_note\s*:/i.test(text)) return null;
-            const block = text.trim();
-            const target = block.match(/target\s*:\s*"((?:\\.|[^"\\])*)"/i)?.[1]
-                || block.match(/target\s*:\s*'((?:\\.|[^'\\])*)'/i)?.[1];
-            if (!target) return null;
-            const book = block.match(/book\s*:\s*"((?:\\.|[^"\\])*)"/i)?.[1]
-                || block.match(/book\s*:\s*'((?:\\.|[^'\\])*)'/i)?.[1];
-            let content = null;
-            const contentQuoted = block.match(/content\s*:\s*"((?:\\.|[^"\\])*)"/is);
-            if (contentQuoted) {
-                content = unescapeGemmaString(contentQuoted[1]);
-            } else {
-                const partial = block.match(/content\s*:\s*"([\s\S]*)$/i);
-                if (partial) {
-                    content = unescapeGemmaString(partial[1].replace(/"\s*\}?\s*$/,'').trim());
-                }
-            }
-            if (!content || content.length < 40) return null;
-            return {
-                type: 'edit_note',
-                target: unescapeGemmaString(target),
-                book: book ? unescapeGemmaString(book) : undefined,
-                content
-            };
-        };
-
-        /** Gemma/Ollama often returns JSON with raw newlines and unescaped quotes inside content. */
-        const extractEditNoteFromMalformedActionsBlock = (text) => {
-            if (!text || !/"type"\s*:\s*"edit_note"/i.test(text)) return null;
-            const target = text.match(/"target"\s*:\s*"((?:\\.|[^"\\])*)"/i)?.[1]
-                || text.match(/"title"\s*:\s*"((?:\\.|[^"\\])*)"/i)?.[1];
-            if (!target) return null;
-            const book = text.match(/"book"\s*:\s*"((?:\\.|[^"\\])*)"/i)?.[1];
-            const contentKey = text.match(/"content(?:__)?"\s*:\s*"/i);
-            if (!contentKey) return null;
-            const contentStart = contentKey.index + contentKey[0].length;
-            const afterContent = text.slice(contentStart);
-            const actionClose = afterContent.search(/\r?\n\s*\}/);
-            let content = (actionClose >= 0 ? afterContent.slice(0, actionClose) : afterContent).trimEnd();
-            if (content.endsWith('"')) content = content.slice(0, -1);
-            content = fixHexEmojiLiterals(unescapeGemmaString(content));
-            if (content.length < 40) return null;
-            return {
-                type: 'edit_note',
-                target: unescapeGemmaString(target),
-                book: book ? unescapeGemmaString(book) : undefined,
-                content
-            };
-        };
-
         const extractProposedActions = (responseText) => {
             let proposedActions = [];
 
             const deusMatch = responseText.match(/```deus-actions\s*([\s\S]*?)```/i);
             if (deusMatch) {
                 proposedActions = normalizeProposedActions(tryParseActionsJson(deusMatch[1]) || []);
-                if (!proposedActions.length) {
-                    const gemmaEdit = extractGemmaLooseEditNote(deusMatch[1]);
-                    if (gemmaEdit) proposedActions = normalizeProposedActions([gemmaEdit]);
-                }
-                if (!proposedActions.length) {
-                    const malformedEdit = extractEditNoteFromMalformedActionsBlock(deusMatch[1]);
-                    if (malformedEdit) proposedActions = normalizeProposedActions([malformedEdit]);
-                }
                 if (proposedActions.length) {
                     return { proposedActions, displayText: cleanNotebookDisplayText(responseText) };
                 }
             }
 
-            const gemmaInline = extractGemmaLooseEditNote(responseText);
-            if (gemmaInline) {
-                return { proposedActions: normalizeProposedActions([gemmaInline]), displayText: cleanNotebookDisplayText(responseText) };
-            }
-
             const fenceRegex = /```(?:json|deus-actions)?\s*([\s\S]*?)```/gi;
             let fenceMatch;
             while ((fenceMatch = fenceRegex.exec(responseText)) !== null) {
+                if (!fenceMatch[1].includes('"actions"') && !fenceMatch[1].includes('"type"')) continue;
                 const block = fenceMatch[1].trim();
-                if (!block.includes('"actions"') && !block.includes('"type"') && !/edit_note\s*:/i.test(block)) continue;
                 const jsonStart = block.indexOf('{"actions"');
                 const jsonStr = jsonStart >= 0 ? extractBalancedJson(block, jsonStart) : block;
                 proposedActions = normalizeProposedActions(tryParseActionsJson(jsonStr) || extractActionsLenient(block) || []);
-                if (!proposedActions.length) {
-                    const gemmaEdit = extractGemmaLooseEditNote(block);
-                    if (gemmaEdit) proposedActions = normalizeProposedActions([gemmaEdit]);
-                }
-                if (!proposedActions.length) {
-                    const malformedEdit = extractEditNoteFromMalformedActionsBlock(block);
-                    if (malformedEdit) proposedActions = normalizeProposedActions([malformedEdit]);
-                }
                 if (proposedActions.length) {
                     return { proposedActions, displayText: cleanNotebookDisplayText(responseText) };
                 }
@@ -3666,12 +2177,10 @@ ${JSON.stringify(outline, null, 2)}
 
         const normalizeProposedActions = (actions) => {
             const normalized = (actions || []).map(a => {
-                const copy = { ...a };
-                if (copy.type === 'edit_note' && !copy.target && copy.title) copy.target = copy.title;
-                if ((copy.type === 'create_note' || copy.type === 'edit_note') && copy.content) {
-                    copy.content = normalizeNoteMarkdown(copy.content);
+                if ((a.type === 'create_note' || a.type === 'edit_note') && a.content) {
+                    return { ...a, content: normalizeNoteMarkdown(a.content) };
                 }
-                return copy;
+                return a;
             });
             return sortActionsForDisplay(dedupeActions(normalized));
         };
@@ -3707,69 +2216,18 @@ ${JSON.stringify(outline, null, 2)}
             body.scrollTop = body.scrollHeight;
         };
 
-        const handleNbAgentFiles = (files) => {
-            if (!files || !files.length) return;
-            Array.from(files).forEach((file) => {
-                if (file.size > 5 * 1024 * 1024) {
-                    alert('File too large (max 5MB): ' + file.name);
-                    return;
-                }
-                if (nbAgentAttachedFiles.some(f => f.name === file.name && f.size === file.size)) return;
-                const isImg = file.type.startsWith('image/');
-                const finish = (content) => {
-                    nbAgentAttachedFiles.push({
-                        name: file.name,
-                        size: file.size,
-                        type: file.type || (isImg ? 'image/*' : 'text/plain'),
-                        content,
-                        isImage: isImg
-                    });
-                    updateNbAgentAttachPreview();
-                    if (window.DeusSounds) DeusSounds.notify();
-                };
-                if (isImg) {
-                    compressImage(file, finish);
-                } else {
-                    const reader = new FileReader();
-                    reader.onload = (e) => finish(e.target.result);
-                    reader.onerror = () => alert('Could not read file: ' + file.name);
-                    reader.readAsText(file);
-                }
+        const handleNbAgentImage = (file) => {
+            compressImage(file, (dataUrl) => {
+                nbAgentAttachedImage = dataUrl;
+                document.getElementById('nbAgentAttachThumb').src = dataUrl;
+                document.getElementById('nbAgentAttachPreview').style.display = 'flex';
+                if (window.DeusSounds) DeusSounds.notify();
             });
         };
 
-        const handleNbAgentImage = (file) => handleNbAgentFiles([file]);
-
-        const clearNbAgentAttachments = () => {
-            nbAgentAttachedFiles = [];
-            updateNbAgentAttachPreview();
-        };
-
-        const clearNbAgentImage = clearNbAgentAttachments;
-
-        const clearNbAgentChat = () => {
-            if (nbAgentAbortCtrl) {
-                try { nbAgentAbortCtrl.abort(); } catch (_) {}
-                nbAgentAbortCtrl = null;
-            }
-            clearNbAgentProgress();
-            stopNbThinkingTimer();
-            stopBookBuildLiveTimer();
-            markGenerationStopped();
-            endGenerationRun();
-            nbLiveThinkingMsg = null;
-            nbBookBuildMsg = null;
-            nbLastProposedActions = null;
-            nbLastProposedOutline = null;
-            nbAgentImageForActions = null;
-            clearNbAgentAttachments();
-            nbAgentHistory = freshNbAgentHistory();
-            if (activeBookId) saveBookChatHistory(activeBookId);
-            renderNbChatMessages();
-            const input = document.getElementById('nbAgentInput');
-            if (input) input.value = '';
-            if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('normal');
-            if (window.DeusSounds) DeusSounds.notify();
+        const clearNbAgentImage = () => {
+            nbAgentAttachedImage = null;
+            document.getElementById('nbAgentAttachPreview').style.display = 'none';
         };
 
         // Notebook Agent API Logic
@@ -3853,26 +2311,11 @@ ${JSON.stringify(outline, null, 2)}
             }
         };
 
-        const isNbAgentPanelClick = (e) => {
-            const wrap = document.getElementById('nbAgentPanelWrap');
-            const fab = document.getElementById('nbAgentFab');
-            const diffReview = document.getElementById('aiDiffReview');
-            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-            if (path.length) {
-                return path.some(el => el === wrap || el === fab || el === diffReview
-                    || el?.closest?.('#nbAgentPanelWrap')
-                    || el?.closest?.('#nbAgentFab')
-                    || el?.closest?.('#aiDiffReview'));
-            }
-            return !!(e.target.closest('#nbAgentPanelWrap') || e.target.closest('#nbAgentFab') || e.target.closest('#aiDiffReview'));
-        };
-
         // Close the AI chat when clicking anywhere outside it (except the FAB and the diff review)
         document.addEventListener('click', (e) => {
             const wrap = document.getElementById('nbAgentPanelWrap');
             if (!wrap || !wrap.classList.contains('panel-open')) return;
-            if (nbAgentHistory.some(m => m.isEditing)) return;
-            if (isNbAgentPanelClick(e)) return;
+            if (e.target.closest('#nbAgentPanelWrap') || e.target.closest('#nbAgentFab') || e.target.closest('#aiDiffReview')) return;
             wrap.classList.remove('panel-open');
         });
 
@@ -3984,8 +2427,7 @@ ${JSON.stringify(outline, null, 2)}
                         const saveBtn = document.createElement('button');
                         saveBtn.className = 'nb-action-btn';
                         saveBtn.innerText = 'Save';
-                        saveBtn.onclick = (e) => {
-                            e.stopPropagation();
+                        saveBtn.onclick = () => {
                             const newText = textarea.value.trim();
                             if (!newText) return;
                             
@@ -4003,7 +2445,6 @@ ${JSON.stringify(outline, null, 2)}
                             }
                             
                             // Slice history to discard everything from this point
-                            msg.isEditing = false;
                             nbAgentHistory = nbAgentHistory.slice(0, idx);
                             renderNbChatMessages();
                             sendNotebookAgentQuery(newText);
@@ -4012,10 +2453,9 @@ ${JSON.stringify(outline, null, 2)}
                         const cancelBtn = document.createElement('button');
                         cancelBtn.className = 'nb-action-btn';
                         cancelBtn.innerText = 'Cancel';
-                        cancelBtn.onclick = (e) => {
-                            e.stopPropagation();
+                        cancelBtn.onclick = () => {
                             msg.isEditing = false;
-                            requestAnimationFrame(() => renderNbChatMessages());
+                            renderNbChatMessages();
                         };
 
                         btnGroup.appendChild(saveBtn);
@@ -4024,161 +2464,23 @@ ${JSON.stringify(outline, null, 2)}
                         bubble.appendChild(btnGroup);
                     } else {
                         bubble.innerText = msg.content;
-                        appendNbUserMsgAttachments(bubble, msg);
+                        if (msg.image) {
+                            const img = document.createElement('img');
+                            img.src = msg.image;
+                            img.style.cssText = 'display:block; max-width:120px; max-height:90px; border-radius:4px; margin-top:6px; border:1px solid rgba(255,255,255,0.2);';
+                            bubble.appendChild(img);
+                        }
 
                         const tools = document.createElement('div');
                         tools.className = 'msg-actions-bar';
-                        tools.appendChild(nbMsgIconBtn('edit', 'Edit in-place', (e) => {
-                            e.stopPropagation();
+                        tools.appendChild(nbMsgIconBtn('edit', 'Edit in-place', () => {
                             msg.isEditing = true;
-                            requestAnimationFrame(() => renderNbChatMessages());
+                            renderNbChatMessages();
                         }));
                         tools.appendChild(nbMsgIconBtn('copy', 'Copy', (e) => nbCopyText(msg.content, e.currentTarget)));
                         bubble.appendChild(tools);
                     }
                 } else {
-                    if (msg.bookBuildLog || msg.bookBuildTodos) {
-                        bubble.classList.add('book-build-log');
-                        const todos = msg.bookBuildTodos || [];
-                        const progress = getBookBuildTodoProgress(todos);
-                        const titleEl = document.createElement('div');
-                        titleEl.className = 'nb-book-build-title';
-                        if (todos.length) {
-                            titleEl.textContent = msg.content || `Filling your book · ${progress.done}/${progress.total}`;
-                        } else {
-                            titleEl.textContent = msg.content || 'Building your notebook…';
-                        }
-                        bubble.appendChild(titleEl);
-                        if (msg.statusBanner) {
-                            const banner = document.createElement('div');
-                            banner.className = `nb-book-build-banner nb-book-build-banner-${msg.statusBannerKind || 'working'}`;
-                            banner.textContent = msg.statusBanner;
-                            bubble.appendChild(banner);
-                        }
-                        if (msg.bookBuildActive) {
-                            const ctrlRow = document.createElement('div');
-                            ctrlRow.className = 'nb-gen-controls nb-gen-controls-inline';
-                            ctrlRow.innerHTML = `
-                                <button type="button" class="nb-gen-ctrl-btn" data-gen-action="pause">${nbGenerationRun?.paused ? 'Resume' : 'Pause'}</button>
-                                <button type="button" class="nb-gen-ctrl-btn nb-gen-ctrl-stop" data-gen-action="stop">Stop</button>`;
-                            ctrlRow.querySelector('[data-gen-action="pause"]')?.addEventListener('click', () => {
-                                if (nbGenerationRun?.paused) resumeNbGeneration();
-                                else pauseNbGeneration();
-                            });
-                            ctrlRow.querySelector('[data-gen-action="stop"]')?.addEventListener('click', () => stopNbGeneration());
-                            bubble.appendChild(ctrlRow);
-                        }
-                        if (todos.length) {
-                            const listEl = document.createElement('ul');
-                            listEl.className = 'nb-book-build-todos';
-                            todos.forEach(todo => {
-                                if (todo.kind === 'event') return;
-                                const li = document.createElement('li');
-                                const status = todo.status || 'pending';
-                                li.className = `nb-build-todo nb-build-todo-${status}`;
-                                const check = document.createElement('span');
-                                check.className = 'nb-build-todo-check';
-                                check.setAttribute('aria-hidden', 'true');
-                                if (status === 'done') check.textContent = '✓';
-                                else if (status === 'working') check.innerHTML = '<span class="nb-build-todo-spin"></span>';
-                                else if (status === 'error') check.textContent = '!';
-                                const body = document.createElement('div');
-                                body.className = 'nb-build-todo-body';
-                                const label = document.createElement('span');
-                                label.className = 'nb-build-todo-text';
-                                label.textContent = todo.text;
-                                body.appendChild(label);
-                                if (todo.note && status === 'done' && todo.durationMs === 0) {
-                                    const note = document.createElement('span');
-                                    note.className = 'nb-build-todo-note';
-                                    note.textContent = todo.note;
-                                    body.appendChild(note);
-                                }
-                                const time = document.createElement('span');
-                                time.className = 'nb-build-todo-time';
-                                const durationLabel = formatBookBuildDuration(todo.durationMs, {
-                                    liveStart: status === 'working' ? todo.startedAt : null
-                                });
-                                if (durationLabel) time.textContent = durationLabel;
-                                li.appendChild(check);
-                                li.appendChild(body);
-                                if (durationLabel || status === 'working') li.appendChild(time);
-                                listEl.appendChild(li);
-                            });
-                            bubble.appendChild(listEl);
-                        } else {
-                            const logEl = document.createElement('div');
-                            logEl.className = 'nb-book-build-log';
-                            (msg.bookBuildLog || []).forEach(step => {
-                                const row = document.createElement('div');
-                                const status = step.status || 'pending';
-                                row.className = `nb-build-step nb-build-step-${status}`;
-                                const icon = status === 'done' ? '✓' : status === 'working' ? '◉' : status === 'error' ? '✗' : '○';
-                                row.innerHTML = `<span class="nb-build-step-icon">${icon}</span><span class="nb-build-step-text">${step.text}</span>`;
-                                logEl.appendChild(row);
-                            });
-                            bubble.appendChild(logEl);
-                        }
-                        if (msg.bookBuildActive && window.DeusLiquidEye?.setMode) {
-                            requestAnimationFrame(() => DeusLiquidEye.setMode('thinking'));
-                        }
-                        container.appendChild(bubble);
-                        body.appendChild(container);
-                        return;
-                    }
-
-                    if (msg.resumeGenerationOffer && msg.proposedOutline) {
-                        bubble.innerHTML = marked.parse(msg.content || 'Some pages still need content.');
-                        const btnRow = document.createElement('div');
-                        btnRow.style.cssText = 'display:flex; gap:8px; margin-top:10px;';
-                        const btn = document.createElement('button');
-                        btn.className = 'nb-action-btn approve';
-                        btn.textContent = 'Continue generation';
-                        btn.onclick = () => continueBookGeneration(msg.proposedOutline);
-                        btnRow.appendChild(btn);
-                        bubble.appendChild(btnRow);
-                        container.appendChild(bubble);
-                        body.appendChild(container);
-                        return;
-                    }
-
-                    if (msg.thinkingLog) {
-                        bubble.classList.add('book-build-log', 'thinking-log');
-                        const titleEl = document.createElement('div');
-                        titleEl.className = 'nb-book-build-title';
-                        if (msg.thinkingActive) {
-                            const elapsed = formatThinkingElapsed(msg.thinkingStartedAt ? Date.now() - msg.thinkingStartedAt : getThinkingElapsedMs());
-                            titleEl.innerHTML = `AI is planning… <span class="nb-thinking-title-timer">${elapsed}</span>`;
-                        } else {
-                            titleEl.textContent = msg.thinkingDurationMs
-                                ? `Planning complete · ${formatThinkingElapsed(msg.thinkingDurationMs)}`
-                                : 'Planning complete';
-                        }
-                        bubble.appendChild(titleEl);
-                        const logEl = document.createElement('div');
-                        logEl.className = 'nb-book-build-log';
-                        (msg.thinkingLog || []).forEach(step => {
-                            const row = document.createElement('div');
-                            const status = step.status || 'pending';
-                            row.className = `nb-build-step nb-build-step-${status}`;
-                            const icon = status === 'done' ? '✓' : status === 'working' ? '◉' : status === 'error' ? '✗' : '○';
-                            const timeHtml = step.durationMs != null
-                                ? `<span class="nb-build-step-time">${step.durationMs === 0 ? '—' : formatThinkingElapsed(step.durationMs)}</span>`
-                                : (status === 'working' && step.startedAt
-                                    ? `<span class="nb-build-step-time" data-step-start="${step.startedAt}">${formatThinkingElapsed(Date.now() - step.startedAt)}</span>`
-                                    : '');
-                            row.innerHTML = `<span class="nb-build-step-icon">${icon}</span><span class="nb-build-step-text">${step.text}</span>${timeHtml}`;
-                            logEl.appendChild(row);
-                        });
-                        bubble.appendChild(logEl);
-                        if (msg.thinkingActive && window.DeusLiquidEye?.setMode) {
-                            requestAnimationFrame(() => DeusLiquidEye.setMode('thinking'));
-                        }
-                        container.appendChild(bubble);
-                        body.appendChild(container);
-                        return;
-                    }
-
                     let { proposedActions, displayText } = extractProposedActions(msg.content);
                     if ((!proposedActions || !proposedActions.length) && Array.isArray(msg.proposedActions) && msg.proposedActions.length) {
                         proposedActions = msg.proposedActions;
@@ -4186,13 +2488,6 @@ ${JSON.stringify(outline, null, 2)}
                     }
                     if (proposedActions.length) nbLastProposedActions = proposedActions;
 
-                    if (msg.proposedOutline) {
-                        nbLastProposedOutline = msg.proposedOutline;
-                        const intro = buildOutlineIntro(msg.proposedOutline, displayText || msg.content);
-                        bubble.innerHTML = marked.parse(intro);
-                        bubble.classList.add('has-outline');
-                        bubble.appendChild(renderContentTreePreview(msg.proposedOutline, msg));
-                    } else {
                     let intro = displayText;
                     if (!proposedActions.length && /\{\s*"actions"\s*:/.test(msg.content)) {
                         intro = 'I tried to propose notebook changes, but the action JSON was malformed.\n\n**Please ask me to try again** — I will return properly formatted actions you can approve.';
@@ -4236,11 +2531,9 @@ ${JSON.stringify(outline, null, 2)}
                             const approvedResult = msg.actionResults ? msg.actionResults[actionIdx] : '';
 
                             if (approvedState === 'approved') {
-                                card.classList.add('is-approved');
                                 settle(approvedResult || '✓ Approved', '#4ade80');
                             } else if (approvedState === 'rejected') {
-                                card.classList.add('is-rejected');
-                                settle(approvedResult || '✗ Rejected', '#f87171');
+                                settle('✗ Rejected', '#f87171');
                             } else {
                                 const rejectBtn = document.createElement('button');
                                 rejectBtn.className = 'nb-agent-btn reject';
@@ -4250,9 +2543,7 @@ ${JSON.stringify(outline, null, 2)}
                                     if (!msg.actionResults) msg.actionResults = [];
                                     msg.actionStates[actionIdx] = 'rejected';
                                     msg.actionResults[actionIdx] = '✗ Rejected';
-                                    card.classList.add('is-rejected');
                                     settle('✗ Rejected', '#f87171');
-                                    saveBookChatHistory(activeBookId);
                                 };
 
                                 const approveBtn = document.createElement('button');
@@ -4297,7 +2588,7 @@ ${JSON.stringify(outline, null, 2)}
                             actionsWrap.appendChild(card);
                         });
 
-                        const pendingIndices = proposedActions.map((_, i) => i).filter(i => !isActionSettled(msg.actionStates?.[i]));
+                        const pendingIndices = proposedActions.map((_, i) => i).filter(i => !msg.actionStates || !msg.actionStates[i]);
                         if (proposedActions.length > 1 && pendingIndices.length > 0) {
                             const allBar = document.createElement('div');
                             allBar.className = 'nb-agent-action-card';
@@ -4333,7 +2624,7 @@ ${JSON.stringify(outline, null, 2)}
                         }
 
                         bubble.appendChild(actionsWrap);
-                    } else if (activeNoteId && displayText && msg.content !== NB_AGENT_WELCOME) {
+                    } else if (activeNoteId && displayText) {
                         const actions = document.createElement('div'); actions.className = 'nb-msg-actions';
                         const appendBtn = document.createElement('button'); appendBtn.className = 'nb-action-btn'; appendBtn.innerText = 'Append to Note';
                         appendBtn.onclick = () => {
@@ -4347,7 +2638,6 @@ ${JSON.stringify(outline, null, 2)}
                         };
                         actions.appendChild(appendBtn);
                         bubble.appendChild(actions);
-                    }
                     }
 
                     const tools = document.createElement('div');
@@ -4383,273 +2673,50 @@ ${JSON.stringify(outline, null, 2)}
                 body.appendChild(container);
             });
 
+            const lastAiMsg = body.querySelector('.ai-message-wrapper:last-child');
+            if (lastAiMsg && window.DeusLiquidEye) {
+                const canvas = lastAiMsg.querySelector('canvas.mini-eye-canvas');
+                if (canvas) {
+                    DeusLiquidEye.initMiniEye(canvas);
+                }
+            }
+
             body.scrollTop = body.scrollHeight;
-            if (nbBookBuildMsg?.bookBuildActive) {
-                requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
-            }
         };
 
-        const callNotebookAgent = async ({ system, user, history = [], signal = null, extraTurns = [], timeoutMs = null }) => {
-            const aiProvider = nbAiProvider;
-            const aiModel = aiProvider === 'local' ? normalizeOllamaModelName(nbAiModel) : nbAiModel;
-            const apiKey = localStorage.getItem(`deus_api_key_${aiProvider}`) || '';
-            const abortSignal = signal || nbAgentAbortCtrl?.signal;
-            let text = 'Failed to connect to AI. Please check your API settings in Deus.';
-            const userContent = extraTurns.length > 0
-                ? `${user}\n\n${extraTurns.find(t => t.role === 'user')?.content || ''}`
-                : user;
-
-            const linkAbortSignals = (...signals) => {
-                const ctrl = new AbortController();
-                const onAbort = () => ctrl.abort();
-                signals.filter(Boolean).forEach(s => {
-                    if (s.aborted) { ctrl.abort(); return; }
-                    s.addEventListener('abort', onAbort, { once: true });
-                });
-                return ctrl.signal;
-            };
-
-            const fetchWithTimeout = async (url, options) => {
-                if (!timeoutMs) return fetch(url, options);
-                const timeoutCtrl = new AbortController();
-                const timer = setTimeout(() => timeoutCtrl.abort(), timeoutMs);
-                const linkedSignal = linkAbortSignals(options.signal, timeoutCtrl.signal);
-                try {
-                    return await fetch(url, { ...options, signal: linkedSignal });
-                } finally {
-                    clearTimeout(timer);
-                }
-            };
-
-            if (aiProvider === 'local') {
-                const localMessages = extraTurns.length > 0
-                    ? [{ role: 'system', content: system }, { role: 'user', content: userContent }]
-                    : [{ role: 'system', content: system }, ...history, { role: 'user', content: userContent }];
-                const res = await fetchWithTimeout('http://localhost:11434/api/chat', {
-                    method: 'POST',
-                    signal: abortSignal,
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        model: aiModel || 'llama3',
-                        messages: localMessages,
-                        stream: false,
-                        think: false,
-                        options: { num_predict: 2048, temperature: 0.65 }
-                    })
-                });
-                if (!res.ok) {
-                    const errBody = await res.text().catch(() => '');
-                    throw new Error(`Ollama error (${res.status})${errBody ? `: ${errBody.slice(0, 180)}` : ''}`);
-                }
-                const data = await res.json();
-                if (data.error) throw new Error(data.error);
-                if (data.message) text = data.message.content || '';
-            } else if (aiProvider === 'gemini') {
-                const geminiContents = [
-                    ...history.map(m => ({
-                        role: m.role === 'assistant' ? 'model' : 'user',
-                        parts: [{ text: m.content }]
-                    })),
-                    ...extraTurns.map(t => ({
-                        role: t.role === 'assistant' ? 'model' : 'user',
-                        parts: [{ text: t.content }]
-                    })),
-                    { role: 'user', parts: [{ text: userContent }] }
-                ];
-                const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${aiModel}:generateContent?key=${apiKey}`, {
-                    method: 'POST',
-                    signal: abortSignal,
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        systemInstruction: { parts: [{ text: system }] },
-                        contents: geminiContents
-                    })
-                });
-                const data = await res.json();
-                if (data.candidates) text = data.candidates[0].content.parts[0].text;
-            } else if (aiProvider === 'openai' || aiProvider === 'groq' || aiProvider === 'anthropic') {
-                const baseUrls = {
-                    openai: 'https://api.openai.com/v1/chat/completions',
-                    groq: 'https://api.groq.com/openai/v1/chat/completions',
-                    anthropic: 'https://api.anthropic.com/v1/messages'
-                };
-                const res = await fetchWithTimeout(baseUrls[aiProvider] || baseUrls.openai, {
-                    method: 'POST',
-                    signal: abortSignal,
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-                    body: JSON.stringify({
-                        model: aiModel,
-                        messages: [
-                            { role: 'system', content: system },
-                            ...history,
-                            ...extraTurns,
-                            { role: 'user', content: userContent }
-                        ]
-                    })
-                });
-                const data = await res.json();
-                if (data.choices) text = data.choices[0].message.content;
-            }
-            return text;
-        };
-
-        const runReadmeSubAgent = async (userQuery, { skipUserPush = false, attachments = null } = {}) => {
-            if (typeof NbReadmeSubAgent === 'undefined') {
-                nbAgentHistory.push({
-                    role: 'assistant',
-                    content: 'README sub-agent is not loaded. Refresh the notebook page and try again.'
-                });
-                renderNbChatMessages();
-                return;
-            }
-
-            const wrap = document.getElementById('nbAgentPanelWrap');
-            if (wrap && !wrap.classList.contains('panel-open')) wrap.classList.add('panel-open');
-
-            if (!skipUserPush) {
-                nbAgentHistory.push({
-                    role: 'user',
-                    content: userQuery,
-                    dbSnapshot: JSON.stringify(notebookData)
-                });
-                renderNbChatMessages();
-                saveBookChatHistory(activeBookId);
-            }
-
-            nbThinkingStartedAt = Date.now();
-            startNbThinkingTimer();
-            setNbAgentProgress({ phase: 'thinking', label: 'README sub-agent · loading README.md…', percent: 10 });
-
-            const attachedReadme = NbReadmeSubAgent.findAttachedReadme(attachments);
-            nbAgentHistory.push({
-                role: 'assistant',
-                content: attachedReadme
-                    ? `📖 **README Sub-Agent** — importing attached \`${attachedReadme.name}\` into a new notebook (exact markdown, no AI rewrite)…`
-                    : '📖 **README Sub-Agent** — fetching `README.md` from this repo and building an exact notebook mirror…',
-                thinkingLog: [{
-                    text: attachedReadme
-                        ? `Parsing attached ${attachedReadme.name}…`
-                        : 'Reading README.md from repository…',
-                    status: 'working',
-                    startedAt: Date.now()
-                }],
-                thinkingActive: true,
-                thinkingStartedAt: Date.now()
-            });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-
-            try {
-                const data = await NbReadmeSubAgent.resolveReadmeSource(attachments);
-                const outline = NbReadmeSubAgent.buildOutlineFromReadme(data);
-                nbLastProposedOutline = outline;
-
-                const thinkingMsg = nbAgentHistory[nbAgentHistory.length - 1];
-                if (thinkingMsg?.thinkingLog) {
-                    thinkingMsg.thinkingLog[0].status = 'done';
-                    thinkingMsg.thinkingLog[0].durationMs = getThinkingElapsedMs();
-                    thinkingMsg.thinkingActive = false;
-                    thinkingMsg.thinkingDurationMs = getThinkingElapsedMs();
-                    thinkingMsg.content = `✓ Loaded **${data.source}** — ${data.sections.length} sections + full file copy`;
-                }
-
-                nbAgentHistory.push({
-                    role: 'user',
-                    content: '📥 Import exact README.md into a new notebook (no AI rewriting).',
-                    dbSnapshot: JSON.stringify(notebookData)
-                });
-                renderNbChatMessages();
-                saveBookChatHistory(activeBookId);
-
-                stopNbThinkingTimer();
-                await executeApprovedOutlinePipeline(outline, null);
-            } catch (err) {
-                stopNbThinkingTimer();
-                clearNbAgentProgress();
-                const thinkingMsg = nbAgentHistory.filter(m => m.thinkingActive).pop();
-                if (thinkingMsg) {
-                    thinkingMsg.thinkingActive = false;
-                    if (thinkingMsg.thinkingLog?.[0]) {
-                        thinkingMsg.thinkingLog[0].status = 'error';
-                        thinkingMsg.thinkingLog[0].durationMs = getThinkingElapsedMs();
-                    }
-                }
-                console.error(err);
-                const hasAttached = NbReadmeSubAgent.findAttachedReadme(attachments);
-                const hint = hasAttached
-                    ? ''
-                    : ' Attach README.md with the paperclip, or open the app through the DEUS backend (`node backend/server.js`) on port 3001.';
-                nbAgentHistory.push({
-                    role: 'assistant',
-                    content: `✗ README import failed: ${err.message || err}.${hint}`
-                });
-                renderNbChatMessages();
-                saveBookChatHistory(activeBookId);
-            }
-        };
-
-        const sendNotebookAgentQuery = async (regenQuery = null, options = {}) => {
+        const sendNotebookAgentQuery = async (regenQuery = null) => {
             const input = document.getElementById('nbAgentInput');
-            let q = options.overrideQuery || (regenQuery !== null ? regenQuery : input.value.trim());
-            if (!q && !options.contentGeneration && nbAgentAttachedFiles.length === 0) return;
-            if (!q && nbAgentAttachedFiles.length) q = '(See attached files)';
-            if (regenQuery === null && !options.skipUserPush) {
+            let q = regenQuery !== null ? regenQuery : input.value.trim();
+            if (!q) return;
+            if (regenQuery === null) {
                 input.value = '';
             }
 
-            const pendingOutlineMsg = getLastPendingOutlineMessage();
-            const bookEnhanceMode = !options.contentGeneration && isBookEnhanceRequest(q);
-            const outlineRevisionMode = !options.contentGeneration && !!pendingOutlineMsg && regenQuery === null && !options.skipUserPush && !isBookCreationRequest(q) && !bookEnhanceMode;
-            if ((isBookCreationRequest(q) || bookEnhanceMode) && pendingOutlineMsg && !options.contentGeneration) {
-                pendingOutlineMsg.outlineState = 'superseded';
-            }
-            const outlineFirstMode = !options.contentGeneration && (isBookCreationRequest(q) || bookEnhanceMode || outlineRevisionMode);
-            const contentGenerationMode = !!(options.contentGeneration && options.approvedOutline);
-
-            if (contentGenerationMode && !q) {
-                const lastUser = [...nbAgentHistory].reverse().find(m => m.role === 'user');
-                q = lastUser?.content || 'Generate all pages from the approved content tree.';
-            }
-
-            // Consume pending file attachments
-            let sentAttachments = null;
-            if (regenQuery === null && nbAgentAttachedFiles.length) {
-                sentAttachments = nbAgentAttachedFiles.map(f => ({ ...f }));
-                const firstImage = sentAttachments.find(f => f.isImage);
-                if (firstImage) nbAgentImageForActions = firstImage.content;
-                clearNbAgentAttachments();
-            }
-
-            let queryAttachments = sentAttachments;
-            if (!queryAttachments?.length && regenQuery !== null) {
-                const userMsg = [...nbAgentHistory].reverse().find(m => m.role === 'user' && m.content === q);
-                queryAttachments = userMsg ? getNbMsgAttachments(userMsg) : null;
-                const regenImage = queryAttachments?.find(f => f.isImage);
-                if (regenImage) nbAgentImageForActions = regenImage.content;
+            // Consume a pending image attachment
+            let sentImage = null;
+            if (regenQuery === null) {
+                sentImage = nbAgentAttachedImage;
+                if (sentImage) {
+                    nbAgentImageForActions = sentImage;
+                    clearNbAgentImage();
+                }
             }
 
             // Check if this query is already the last message in history
             const lastMsg = nbAgentHistory[nbAgentHistory.length - 1];
-            if (!options.skipUserPush && (!lastMsg || lastMsg.role !== 'user' || lastMsg.content !== q)) {
+            if (!lastMsg || lastMsg.role !== 'user' || lastMsg.content !== q) {
                 nbAgentHistory.push({
                     role: 'user',
                     content: q,
-                    attachments: sentAttachments || undefined,
-                    image: sentAttachments?.find(f => f.isImage)?.content || undefined,
+                    image: sentImage,
                     dbSnapshot: JSON.stringify(notebookData)
                 });
             }
 
             renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
 
-            if (!options.contentGeneration && !regenQuery && typeof NbReadmeSubAgent !== 'undefined' && NbReadmeSubAgent.isReadmeNotebookRequest(q)) {
-                await runReadmeSubAgent(q, { skipUserPush: true, attachments: queryAttachments });
-                return;
-            }
-
-            // Check for confirmation — replay last proposed actions (not during outline/content phases)
-            if (!outlineFirstMode && !contentGenerationMode && isNbAgentConfirmation(q)) {
+            // Check for confirmation — replay last proposed actions
+            if (isNbAgentConfirmation(q)) {
                 if (!nbLastProposedActions || !nbLastProposedActions.length) {
                     for (let i = nbAgentHistory.length - 1; i >= 0; i--) {
                         if (nbAgentHistory[i].role !== 'assistant') continue;
@@ -4679,51 +2746,94 @@ ${JSON.stringify(outline, null, 2)}
             
             // Context: current book (notebook) ONLY
             const activeBook = notebookData.books.find(b => b.id === activeBookId);
-            const structureContext = buildBookStructureContext(activeBook || null, activeNoteId);
+            let structureContext = "";
+            if (activeBook) {
+                const col = notebookData.bookCollections.find(c => c.id === activeBook.collectionId);
+                const coverDesc = activeBook.coverImage ? 'custom image' : `color ${activeBook.coverColor || '#DAD5DC'}, pattern "${activeBook.coverPattern || 'classic'}"`;
+                structureContext += `CURRENT NOTEBOOK/BOOK CONTEXT:\n`;
+                structureContext += `You are inside and restricted to the book "${activeBook.name}"${col ? ` [collection: "${col.name}"]` : ''} (cover: ${coverDesc}).\n`;
+                structureContext += `You MUST ONLY propose changes (creating notes, creating groups, editing notes, deleting notes, deleting groups) inside this specific book "${activeBook.name}". You are NOT allowed to create or modify other books.\n\n`;
+                structureContext += `STRUCTURE OF THIS BOOK (with note content):\n`;
+                const bGroups = notebookData.groups.filter(g => g.bookId === activeBook.id);
+                const bNotes = notebookData.notes.filter(n => n.bookId === activeBook.id);
+                if (!bGroups.length && !bNotes.length) {
+                    structureContext += `  (empty book)\n`;
+                } else {
+                    bGroups.forEach(g => {
+                        const gNotes = bNotes.filter(n => n.groupId === g.id);
+                        structureContext += `  Group "${g.name}":\n`;
+                        if (gNotes.length) {
+                            gNotes.forEach(n => {
+                                const contentPreview = (n.content || '').slice(0, 1500);
+                                structureContext += `    Note "${n.title}":\n<<<NOTE\n${contentPreview}${n.content && n.content.length > 1500 ? '\n...(truncated)' : ''}\nNOTE>>>\n`;
+                            });
+                        } else {
+                            structureContext += `    (no notes)\n`;
+                        }
+                    });
+                    const loose = bNotes.filter(n => !n.groupId);
+                    if (loose.length) {
+                        structureContext += `  Ungrouped notes:\n`;
+                        loose.forEach(n => {
+                            const contentPreview = (n.content || '').slice(0, 1500);
+                            structureContext += `    Note "${n.title}":\n<<<NOTE\n${contentPreview}${n.content && n.content.length > 1500 ? '\n...(truncated)' : ''}\nNOTE>>>\n`;
+                        });
+                    }
+                }
+            } else {
+                structureContext += `FULL NOTEBOOK LIBRARY:\n`;
+                structureContext += `Collections: ${notebookData.bookCollections.length ? notebookData.bookCollections.map(c => `"${c.name}"`).join(', ') : '(none)'}\n`;
+                if (notebookData.books.length) {
+                    notebookData.books.forEach(b => {
+                        const col = notebookData.bookCollections.find(c => c.id === b.collectionId);
+                        const coverDesc = b.coverImage ? 'custom image' : `color ${b.coverColor || '#DAD5DC'}, pattern "${b.coverPattern || 'classic'}"`;
+                        structureContext += `Book "${b.name}"${col ? ` [collection: "${col.name}"]` : ''} (cover: ${coverDesc}):\n`;
+                        const bGroups = notebookData.groups.filter(g => g.bookId === b.id);
+                        const bNotes = notebookData.notes.filter(n => n.bookId === b.id);
+                        if (!bGroups.length && !bNotes.length) { structureContext += `  (empty)\n`; return; }
+                        bGroups.forEach(g => {
+                            const gNotes = bNotes.filter(n => n.groupId === g.id);
+                            structureContext += `  Group "${g.name}":\n`;
+                            if (gNotes.length) {
+                                gNotes.forEach(n => {
+                                    const contentPreview = (n.content || '').slice(0, 800);
+                                    structureContext += `    Note "${n.title}":\n<<<NOTE\n${contentPreview}${n.content && n.content.length > 800 ? '\n...(truncated)' : ''}\nNOTE>>>\n`;
+                                });
+                            } else {
+                                structureContext += `    (no notes)\n`;
+                            }
+                        });
+                        const loose = bNotes.filter(n => !n.groupId);
+                        if (loose.length) {
+                            structureContext += `  Ungrouped notes:\n`;
+                            loose.forEach(n => {
+                                const contentPreview = (n.content || '').slice(0, 800);
+                                structureContext += `    Note "${n.title}":\n<<<NOTE\n${contentPreview}${n.content && n.content.length > 800 ? '\n...(truncated)' : ''}\nNOTE>>>\n`;
+                            });
+                        }
+                    });
+                } else {
+                    structureContext += `(no books yet)\n`;
+                }
+            }
 
             let noteContext = "No note is currently open.";
             if (activeNoteId) {
                 const note = notebookData.notes.find(n => n.id === activeNoteId);
                 if (note) {
-                    noteContext = `The currently open note is "${note.title}" (${(note.content || '').split('\n').length} lines). Its live editor content (same as in FULL NOTE CONTENTS above):\n<<<NOTE_CONTENT\n${formatNoteContentForAgent(note.content, 8000)}\nNOTE_CONTENT>>>`;
+                    noteContext = `The currently open note is "${note.title}". Its full content:\n<<<NOTE_CONTENT\n${note.content}\nNOTE_CONTENT>>>`;
                 }
             }
 
-            const inBookRules = activeBook ? buildInBookAgentRules(activeBook, activeNoteId) : '';
+            const sysPrompt = `You are the Notebook AI Agent, a professional assistant integrated into the user's notebook. You can chat normally AND you can create/edit/organize content in the notebook through actions that the user must confirm.
 
-            const bookCreationGuide = isGuideBookRequest(q) ? buildGuideBookTemplate(q.replace(/["']/g, '').slice(0, 80)) : '';
+${buildWebsiteContext()}
 
-            let modeSection = '';
-            let strictRule2 = '2. NEVER ask the user to confirm your plan or architecture before proposing actions. When asked to create a book/notebook, immediately output the full deus-actions block with create_book, create_group, and create_note actions — do not wait for a "yes" first.';
-            let rule8 = activeBook
-                ? `8. A book is currently open ("${activeBook.name}"). Scope create_group, create_note, edit_note, and delete actions to this book only (set "book" to "${activeBook.name}"). Do NOT create or modify other books while inside this book.`
-                : `8. No book is open (library/home view). You MAY create new books with create_book, then immediately propose create_group and create_note actions targeting that new book by name. Build the full architecture: book → logical groups → notes with complete markdown content in every create_note.`;
-            let rules9to11 = `9. Every create_note MUST include full, substantive markdown in "content" — headings, sections, lists, and detail. Never create empty notes or placeholder stubs. If you create a group, also create its notes with complete content in the same action batch.
-10. When building a notebook from scratch, use a clear architecture (e.g. Overview, Getting Started, Core Features, Architecture, Reference — adapt to the topic). Propose all groups and notes in one batch after create_book. Always include a "📚 Contents & Index" note linking every other note.
-11. When asked to create a notebook/book about DEUS or this website, use WEBSITE KNOWLEDGE to produce a professional multi-group book with rich, thorough markdown notes in each section.`;
+${structureContext}
 
-            if (contentGenerationMode) {
-                modeSection = buildContentFromOutlineRules(options.approvedOutline) + '\n\n' + buildRichMarkdownRules();
-                strictRule2 = '2. The user already approved the content tree. Output the full deus-actions block now — do not output deus-outline or ask for confirmation.';
-            } else if (bookEnhanceMode && activeBook) {
-                modeSection = buildOutlineFirstRulesForEnhance(activeBook, outlineRevisionMode ? pendingOutlineMsg.proposedOutline : null);
-                strictRule2 = '2. The user wants to fill/enhance the open book. Output ONLY a deus-outline content tree first. Do NOT output deus-actions until the user approves the tree in the UI.';
-                rule8 = `8. You are enhancing the open book "${activeBook.name}". Every existing folder must appear in the outline. Empty folders MUST get 2–4 proposed pages each.`;
-                rules9to11 = `9. The content tree must list every page to create or enhance with an accurate title and summary.
-10. Always include "📚 Contents & Index" in ungroupedPages if it does not exist yet.
-11. Do NOT propose only 1–2 pages — plan the FULL book: all folders, all missing pages.`;
-            } else if (outlineFirstMode) {
-                modeSection = buildOutlineFirstRules(outlineRevisionMode ? pendingOutlineMsg.proposedOutline : null);
-                strictRule2 = '2. When creating a new book/notebook, output ONLY a deus-outline content tree first. Do NOT output deus-actions until the user approves the tree in the UI.';
-                rule8 = '8. No book is open. Plan the full book architecture in deus-outline only — titles and one-line summaries per page, no full markdown yet.';
-                rules9to11 = `9. The content tree must list every planned page with an accurate title and summary.
-10. Always include "📚 Contents & Index" in ungroupedPages.
-11. Use a professional multi-group architecture adapted to the topic.${bookCreationGuide ? `\n\n${bookCreationGuide}` : ''}`;
-            }
+${noteContext}
 
-            const capabilitiesBlock = outlineFirstMode && !contentGenerationMode
-                ? `CAPABILITIES - For book creation OR book enhance/fill requests you MUST append at the very END of your reply exactly one fenced code block labeled deus-outline (see OUTLINE-FIRST MODE below). Do NOT use deus-actions yet.`
-                : `CAPABILITIES - When the user asks you to create, write, edit, fix, reorganize or delete anything in the notebook, you MUST append at the very END of your reply exactly one fenced code block labeled deus-actions containing JSON in this schema:
+CAPABILITIES - When the user asks you to create, write, edit, fix, reorganize or delete anything in the notebook, you MUST append at the very END of your reply exactly one fenced code block labeled deus-actions containing JSON in this schema:
 
 \`\`\`deus-actions
 {"actions":[
@@ -4735,15 +2845,9 @@ ${JSON.stringify(outline, null, 2)}
   {"type":"delete_note","target":"exact note title","book":"book name (optional)"},
   {"type":"delete_group","target":"exact group name","book":"book name (optional)"}
 ]}
-\`\`\``;
+\`\`\`
 
-            const formatRulesBlock = outlineFirstMode && !contentGenerationMode
-                ? `CRITICAL FORMAT RULES:
-- ALWAYS wrap the outline JSON in a \`\`\`deus-outline code fence. NEVER output raw JSON in the message body.
-- Put a SHORT human-readable summary (1-3 sentences max) BEFORE the deus-outline block.
-- NEVER paste full page markdown in the outline — only titles and one-line summaries per page.
-- NEVER list the architecture only in prose — the UI renders the content tree from deus-outline.`
-                : `CRITICAL FORMAT RULES:
+CRITICAL FORMAT RULES:
 - ALWAYS wrap the JSON in a \`\`\`deus-actions code fence. NEVER output raw {"actions":...} in the message body.
 - The deus-actions block must be valid JSON (escape newlines in strings as \\n, escape quotes inside strings).
 - NEVER output literal "nn" or single "n" as line breaks in note content — always use \\n inside JSON strings.
@@ -4751,39 +2855,25 @@ ${JSON.stringify(outline, null, 2)}
 - Cross-note links use [label](note:Exact Note Title) — NEVER [label](link:Title).
 - Put a SHORT human-readable summary (1-3 sentences max) BEFORE the deus-actions block — never inside it.
 - NEVER paste note content, code samples, or markdown bodies in the conversational text. All note content belongs ONLY inside create_note "content" fields in the JSON block.
-- NEVER list the book architecture in prose (no "Group 1:", "I propose the following architecture", etc.) — the action cards show structure; your text should only briefly state what you are creating.`;
-
-            const sysPrompt = `You are the Notebook AI Agent, a professional assistant integrated into the user's notebook. You can chat normally AND you can create/edit/organize content in the notebook through actions that the user must confirm.
-
-${buildWebsiteContext()}
-
-${structureContext}
-
-${noteContext}
-
-${inBookRules ? `\n${inBookRules}\n` : ''}
-
-${capabilitiesBlock}
-
-${formatRulesBlock}
-
-${modeSection ? `\n${modeSection}\n` : ''}
+- NEVER list the book architecture in prose (no "Group 1:", "I propose the following architecture", etc.) — the action cards show structure; your text should only briefly state what you are creating.
 
 STRICT RULES:
 1. Actions are proposals - the user confirms each one in the UI, so never say you already created something. Say what you propose.
-${strictRule2}
+2. NEVER ask the user to confirm your plan or architecture before proposing actions. When asked to create a book/notebook, immediately output the full deus-actions block with create_book, create_group, and create_note actions — do not wait for a "yes" first.
 3. For edit_note ALWAYS return the complete resulting note content, not just the changed part. Unchanged lines must be preserved exactly.
 4. Use existing book/group/note titles exactly as listed above when targeting them.
 5. You may propose multiple actions at once. To build a whole book, propose create_book first, then create_group and create_note actions with the "book" field set to that new book's name — list them in dependency order.
-6. If the user is just chatting or asking questions, reply normally WITHOUT a deus-actions block${outlineFirstMode ? ' or deus-outline block' : ''}.
+6. If the user is just chatting or asking questions, reply normally WITHOUT a deus-actions block.
 7. Keep the text part of your reply brief and professional.
 12. For casual greetings or small talk, reply in 1-2 friendly sentences. Do not list capabilities unless the user asks what you can do.
-${rule8}
-${rules9to11}
+${activeBook ? `8. A book is currently open ("${activeBook.name}"). Scope create_group, create_note, edit_note, and delete actions to this book only (set "book" to "${activeBook.name}"). Do NOT create or modify other books while inside this book.` : `8. No book is open (library/home view). You MAY create new books with create_book, then immediately propose create_group and create_note actions targeting that new book by name. Build the full architecture: book → logical groups → notes with complete markdown content in every create_note.`}
+9. Every create_note MUST include full, substantive markdown in "content" — headings, sections, lists, and detail. Never create empty notes or placeholder stubs. If you create a group, also create its notes with complete content in the same action batch.
+10. When building a notebook from scratch, use a clear architecture (e.g. Overview, Getting Started, Core Features, Architecture, Reference — adapt to the topic). Propose all groups and notes in one batch after create_book. Always include a "📚 Contents & Index" note linking every other note.
+11. When asked to create a notebook/book about DEUS or this website, use WEBSITE KNOWLEDGE to produce a professional multi-group book with rich, thorough markdown notes in each section.
 
-${contentGenerationMode || outlineFirstMode ? '' : buildRichMarkdownRules()}
+${buildRichMarkdownRules()}
 
-${!contentGenerationMode && !outlineFirstMode && bookCreationGuide ? bookCreationGuide : ''}
+${isGuideBookRequest(q) ? buildGuideBookTemplate(q.replace(/["']/g, '').slice(0, 80)) : ''}
 
 BOOK COVERS & IMAGES:
 - With edit_book you can rename a book, move it to a collection, and restyle its cover (color, pattern, image). Only include the fields you want to change.
@@ -4791,67 +2881,23 @@ BOOK COVERS & IMAGES:
 ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To use it as a book cover, set "coverImage":"attached".' : '- No image is currently attached in this chat.'}`;
 
             const nbAiSystem = sysPrompt + (window.DeusWebSearch ? window.DeusWebSearch.getSystemPromptAppend() : '');
-
+            
+            const aiCont = document.createElement('div'); aiCont.className = 'ai-message-wrapper';
+            aiCont.innerHTML = `<canvas class="mini-eye-canvas" width="512" height="512"></canvas>`;
+            const aiMsg = document.createElement('div'); aiMsg.className = 'chat-message ai'; aiMsg.innerText = 'Thinking...';
+            // Stop button while generating
             nbAgentAbortCtrl = new AbortController();
-            let aiCont = null;
-            let aiMsg = null;
-
-            const progressLabel = contentGenerationMode
-                ? 'Generating book content…'
-                : (bookEnhanceMode ? 'Analyzing book & planning tree…' : (outlineFirstMode ? 'Building content tree…' : 'Planning notebook structure…'));
-
-            if (outlineFirstMode && !contentGenerationMode) {
-                if (bookEnhanceMode && activeBook) {
-                    const stats = getActiveBookStructureStats(activeBook);
-                    startLiveThinking([
-                        `🧠 Reading "${activeBook.name}"…`,
-                        `📁 ${stats.groups.length} folders · ${stats.notes.length} pages · ${stats.emptyGroups.length} empty folders`,
-                        '🌳 Planning full content tree for your approval…'
-                    ]);
-                } else {
-                    startLiveThinking([
-                        '🌳 Planning content tree for new book…',
-                        '⏳ Analyzing your request…'
-                    ]);
-                }
-                setNbAgentProgress({ phase: 'thinking', label: progressLabel, percent: 15, current: null, total: null });
-            } else {
-                aiCont = document.createElement('div');
-                aiCont.className = 'ai-message-wrapper';
-                aiCont.innerHTML = `<canvas class="mini-eye-canvas" width="512" height="512"></canvas>`;
-                aiMsg = document.createElement('div');
-                aiMsg.className = 'chat-message ai nb-thinking-bubble';
-                const thinkingLabel = document.createElement('span');
-                thinkingLabel.className = 'nb-thinking-label';
-                thinkingLabel.textContent = 'Thinking...';
-                const thinkingTimer = document.createElement('span');
-                thinkingTimer.className = 'nb-thinking-timer';
-                aiMsg.appendChild(thinkingLabel);
-                aiMsg.appendChild(thinkingTimer);
-                const thinkingTools = document.createElement('div');
-                thinkingTools.className = 'msg-actions-bar';
-                const stopBtn = nbMsgIconBtn('stop', 'Stop response', () => nbAgentAbortCtrl.abort());
-                stopBtn.classList.add('stop-btn');
-                thinkingTools.appendChild(stopBtn);
-                aiMsg.appendChild(thinkingTools);
-                aiCont.appendChild(aiMsg);
-                body.appendChild(aiCont);
-                body.scrollTop = body.scrollHeight;
-                startNbProgressPulse(0, 28, progressLabel);
-            }
-
-            nbThinkingDurationMs = null;
-            nbThinkingStartedAt = Date.now();
-            startNbThinkingTimer();
-
-            if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('thinking');
-
-            const setAiStatus = (text) => {
-                if (aiMsg) {
-                    const label = aiMsg.querySelector('.nb-thinking-label');
-                    if (label) label.textContent = text;
-                } else if (nbLiveThinkingMsg) appendLiveThinking(text, 'working');
-            };
+            const thinkingTools = document.createElement('div');
+            thinkingTools.className = 'msg-actions-bar';
+            const stopBtn = nbMsgIconBtn('stop', 'Stop response', () => nbAgentAbortCtrl.abort());
+            stopBtn.classList.add('stop-btn');
+            thinkingTools.appendChild(stopBtn);
+            aiMsg.appendChild(thinkingTools);
+            aiCont.appendChild(aiMsg);
+            body.appendChild(aiCont);
+            body.scrollTop = body.scrollHeight;
+            if (window.DeusLiquidEye) DeusLiquidEye.setMode('thinking');
+            startNbProgressPulse(0, 28, 'Planning notebook structure…');
 
             const aiProvider = nbAiProvider;
             const aiModel = nbAiModel;
@@ -4864,12 +2910,12 @@ ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To us
             })).slice(-16);
 
             let nbPreSearch = null;
-            let nbQueryForAi = q + buildNbAttachmentContext(queryAttachments);
+            let nbQueryForAi = q;
             const isExplicitSearchRequest = /\b(search the web|search online|search for|look up|google|find info on|find information on|find details about)\b/i.test(q);
             if (window.DeusWebSearch && isExplicitSearchRequest) {
                 try {
                     nbPreSearch = await DeusWebSearch.prepareSearchContext(q, nbAgentHistory, (queries) => {
-                        setAiStatus(`Searching the web: ${queries}…`);
+                        aiMsg.innerText = `Searching the web: ${queries}…`;
                         setNbAgentProgress({ phase: 'thinking', label: `Searching the web: ${queries}…`, percent: 20, current: null, total: null });
                     });
                     if (nbPreSearch) {
@@ -4953,14 +2999,13 @@ ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To us
             };
 
             try {
-                if (nbLiveThinkingMsg) appendLiveThinking('⏳ AI is drafting the content tree…', 'working');
                 responseText = await runNbAgentAi();
                 if (window.DeusWebSearch) {
                     responseText = await DeusWebSearch.enrichWithWebSearch({
                         userMessage: q,
                         response: responseText,
                         onSearching: (query) => {
-                            setAiStatus(`Searching the web for "${query}"…`);
+                            aiMsg.innerText = `Searching the web for "${query}"…`;
                             setNbAgentProgress({ phase: 'thinking', label: `Searching the web for "${query}"…`, percent: 22, current: null, total: null });
                         },
                         replay: (turns) => runNbAgentAi(turns),
@@ -4972,7 +3017,6 @@ ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To us
                 }
             } catch (err) {
                 stopNbProgressPulse();
-                stopNbThinkingTimer();
                 if (err.name === 'AbortError') {
                     responseText = "*Response stopped.*";
                     clearNbAgentProgress();
@@ -4984,99 +3028,17 @@ ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To us
             }
 
             stopNbProgressPulse();
-            const thinkingDurationMs = stopNbThinkingTimer();
 
-            if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('normal');
+            if (window.DeusLiquidEye) DeusLiquidEye.setMode('normal');
             if (window.DeusSounds) DeusSounds.notify();
 
             if (nbAgentProgress) {
-                setNbAgentProgress({
-                    phase: 'parsing',
-                    label: outlineFirstMode && !contentGenerationMode ? 'Parsing content tree…' : 'Preparing actions…',
-                    percent: 32,
-                    current: null,
-                    total: null
-                });
-                renderNbAgentProgressUI();
-            }
-
-            let finalContent = responseText;
-
-            if (outlineFirstMode && !contentGenerationMode) {
-                let proposedOutline = extractProposedOutline(responseText);
-
-                if (!proposedOutline && bookEnhanceMode && activeBook) {
-                    appendLiveThinking('⚠ First response had no tree — retrying with book structure…', 'working');
-                    setNbAgentProgress({ phase: 'thinking', label: 'Retrying content tree…', percent: 45 });
-                    try {
-                        const retryText = await callNotebookAgent({
-                            system: buildOutlineFirstRulesForEnhance(activeBook) + '\n\nReturn ONLY a valid deus-outline block. No deus-actions.',
-                            user: `${q}\n\nReturn the complete deus-outline for book "${activeBook.name}" covering EVERY folder and ALL missing pages.`,
-                            history: historyForApi.slice(-6),
-                            signal: nbAgentAbortCtrl?.signal
-                        });
-                        proposedOutline = extractProposedOutline(retryText);
-                        if (proposedOutline) responseText = retryText;
-                    } catch (e) {
-                        console.warn('Outline retry failed:', e);
-                    }
-                }
-
-                if (!proposedOutline && bookEnhanceMode && activeBook) {
-                    appendLiveThinking('📋 Using book structure as draft outline…', 'working');
-                    proposedOutline = buildOutlineFromActiveBook(activeBook);
-                    responseText = `Here is a draft content tree based on your book structure. Approve it or describe changes.\n\n\`\`\`deus-outline\n${JSON.stringify(proposedOutline, null, 2)}\n\`\`\``;
-                }
-
-                if (proposedOutline) {
-                    if (bookEnhanceMode || notebookData.books.some(b => b.name.toLowerCase() === proposedOutline.book.name.toLowerCase())) {
-                        proposedOutline.enhanceMode = true;
-                    }
-                    finishLiveThinking('✓ Content tree ready for your review');
-                    removeLiveThinking();
-                    if (outlineRevisionMode && pendingOutlineMsg) {
-                        pendingOutlineMsg.outlineState = 'superseded';
-                    }
-                    nbLastProposedOutline = proposedOutline;
-                    setNbAgentProgress({
-                        phase: 'ready',
-                        label: `Content tree ready · ${countOutlinePages(proposedOutline)} pages`,
-                        percent: 100,
-                        current: countOutlinePages(proposedOutline),
-                        total: countOutlinePages(proposedOutline)
-                    });
-                    nbAgentHistory.push({
-                        role: 'assistant',
-                        content: responseText,
-                        proposedOutline,
-                        outlineState: 'pending',
-                        proposedActions: [],
-                        actionStates: [],
-                        actionResults: []
-                    });
-                    renderNbChatMessages();
-                    saveBookChatHistory(activeBookId);
-                    setTimeout(clearNbAgentProgress, 1800);
-                    return;
-                }
-
-                finishLiveThinking('Could not build content tree');
-                removeLiveThinking();
-                clearNbAgentProgress();
-                nbAgentHistory.push({
-                    role: 'assistant',
-                    content: responseText + '\n\n**I could not parse a content tree.** Please ask again — I will show a folder/page tree for your approval before writing anything.',
-                    proposedActions: [],
-                    actionStates: [],
-                    actionResults: []
-                });
-                renderNbChatMessages();
-                saveBookChatHistory(activeBookId);
-                return;
+                setNbAgentProgress({ phase: 'parsing', label: 'Preparing actions…', percent: 32, current: null, total: null });
             }
 
             const { proposedActions, displayText } = extractProposedActions(responseText);
             let finalActions = proposedActions;
+            let finalContent = responseText;
 
             if (nbAgentProgress && finalActions.length) {
                 setNbAgentProgress({
@@ -5088,10 +3050,8 @@ ${nbAgentImageForActions ? '- The user HAS attached an image in this chat. To us
                 });
             }
 
-            if (needsActionRepair(responseText, finalActions) && !outlineFirstMode) {
-                const repairLabel = aiMsg?.querySelector('.nb-thinking-label');
-                if (repairLabel) repairLabel.textContent = 'Formatting notebook actions…';
-                else if (aiMsg) aiMsg.textContent = 'Formatting notebook actions…';
+            if (needsActionRepair(responseText, finalActions)) {
+                aiMsg.innerText = 'Formatting notebook actions…';
                 setNbAgentProgress({ phase: 'repair', label: 'Formatting notebook actions…', percent: 42, current: null, total: null });
                 try {
                     const rawCount = countRawActionObjects(responseText);
@@ -5139,32 +3099,6 @@ ${brokenJson || responseText.slice(0, 12000)}
 
             if (finalActions.length) nbLastProposedActions = finalActions;
 
-            if ((bookEnhanceMode || isBookCreationRequest(q)) && finalActions.length) {
-                removeLiveThinking();
-                const activeBookForOutline = notebookData.books.find(b => b.id === activeBookId);
-                let fallbackOutline = null;
-                if (bookEnhanceMode && activeBookForOutline) {
-                    fallbackOutline = buildOutlineFromActiveBook(activeBookForOutline);
-                    fallbackOutline.enhanceMode = true;
-                }
-                if (fallbackOutline) {
-                    nbLastProposedOutline = fallbackOutline;
-                    nbAgentHistory.push({
-                        role: 'assistant',
-                        content: `The AI tried to apply ${finalActions.length} quick action(s) instead of planning the full book. Review this **content tree** first — it covers every folder and page.\n\n\`\`\`deus-outline\n${JSON.stringify(fallbackOutline, null, 2)}\n\`\`\``,
-                        proposedOutline: fallbackOutline,
-                        outlineState: 'pending',
-                        proposedActions: [],
-                        actionStates: [],
-                        actionResults: []
-                    });
-                    renderNbChatMessages();
-                    saveBookChatHistory(activeBookId);
-                    clearNbAgentProgress();
-                    return;
-                }
-            }
-
             nbAgentHistory.push({
                 role: 'assistant',
                 content: finalContent,
@@ -5180,13 +3114,6 @@ ${brokenJson || responseText.slice(0, 12000)}
                 setTimeout(clearNbAgentProgress, 1800);
             }
         };
-
-        window.sendNotebookAgentQuery = sendNotebookAgentQuery;
-        window.runReadmeSubAgent = runReadmeSubAgent;
-        window.handleNbAgentFiles = handleNbAgentFiles;
-        window.handleNbAgentImage = handleNbAgentImage;
-        window.clearNbAgentAttachments = clearNbAgentAttachments;
-        window.clearNbAgentImage = clearNbAgentImage;
 
 
         // ===================== AI Agent Actions & Confirmation =====================
@@ -5294,24 +3221,24 @@ ${brokenJson || responseText.slice(0, 12000)}
         };
 
         const resolveNoteTarget = (action) => {
-            const target = action.target || action.title;
+            const target = action.target;
             if (!target) return null;
             if (target === 'current') return notebookData.notes.find(n => n.id === activeNoteId) || null;
             const book = resolveActionBook(action);
             if (book) {
-                const found = findNoteByTitle(target, book.id);
+                const found = notebookData.notes.find(n => n.bookId === book.id && n.title.toLowerCase() === String(target).toLowerCase());
                 if (found) return found;
             }
-            return notebookData.notes.find(n => titlesMatch(n.title, target)) || null;
+            // Fallback: search the whole library
+            return notebookData.notes.find(n => n.title.toLowerCase() === String(target).toLowerCase()) || null;
         };
 
-        const findOrCreateGroup = (name, bookId, markAiCreated = false) => {
+        const findOrCreateGroup = (name, bookId) => {
             if (!name) return null;
             let group = notebookData.groups.find(g => g.bookId === bookId && g.name.toLowerCase() === String(name).toLowerCase());
             if (!group) {
                 group = { id: generateId(), bookId, name, createdAt: Date.now() };
                 notebookData.groups.push(group);
-                if (markAiCreated) stampAiTreeCreated(group);
             }
             return group;
         };
@@ -5326,7 +3253,7 @@ ${brokenJson || responseText.slice(0, 12000)}
             }
         };
 
-        const executeAgentAction = (action, opts = {}) => {
+        const executeAgentAction = (action) => {
             switch (action.type) {
                 case 'create_book': {
                     const coverOpts = {};
@@ -5376,15 +3303,14 @@ ${brokenJson || responseText.slice(0, 12000)}
                 case 'create_group': {
                     const book = action.book ? findOrCreateBook(action.book) : resolveActionBook(action);
                     if (!book) return { ok: false, msg: 'No book specified or open' };
-                    const existed = notebookData.groups.some(g => g.bookId === book.id && g.name.toLowerCase() === String(action.name).toLowerCase());
-                    findOrCreateGroup(action.name, book.id, !existed);
+                    findOrCreateGroup(action.name, book.id);
                     refreshAfterAgentAction(book.id);
                     return { ok: true, msg: 'Group created' };
                 }
                 case 'create_note': {
                     const book = action.book ? findOrCreateBook(action.book) : resolveActionBook(action);
                     if (!book) return { ok: false, msg: 'No book specified or open' };
-                    const group = action.group ? findOrCreateGroup(action.group, book.id, true) : null;
+                    const group = action.group ? findOrCreateGroup(action.group, book.id) : null;
                     const now = Date.now();
                     const newNote = {
                         id: generateId(),
@@ -5397,63 +3323,21 @@ ${brokenJson || responseText.slice(0, 12000)}
                     };
                     notebookData.notes.push(newNote);
                     stampAiCreation(newNote);
-                    stampAiTreeCreated(newNote);
-                    saveNoteToBackend(newNote);
                     refreshAfterAgentAction(book.id);
-                    if (!opts.silent && book.id === activeBookId) openNote(newNote.id);
+                    if (book.id === activeBookId) openNote(newNote.id);
                     return { ok: true, msg: 'Note created' };
                 }
                 case 'edit_note': {
-                    let note = resolveNoteTarget(action);
-                    if (!note && action.target && action.target !== 'current') {
-                        const book = resolveActionBook(action);
-                        if (book && action.content) {
-                            const group = action.group ? findOrCreateGroup(action.group, book.id, true) : null;
-                            const now = Date.now();
-                            const newNote = {
-                                id: generateId(),
-                                bookId: book.id,
-                                groupId: group ? group.id : null,
-                                title: action.target,
-                                content: normalizeNoteMarkdown(action.content || ''),
-                                createdAt: now,
-                                updatedAt: now
-                            };
-                            notebookData.notes.push(newNote);
-                            stampAiCreation(newNote);
-                            stampAiTreeCreated(newNote);
-                            saveNoteToBackend(newNote);
-                            refreshAfterAgentAction(book.id);
-                            if (!opts.silent && book.id === activeBookId) openNote(newNote.id);
-                            return { ok: true, msg: `Created "${action.target}"` };
-                        }
-                        return { ok: false, msg: 'Note not found' };
-                    }
+                    const note = resolveNoteTarget(action);
                     if (!note) return { ok: false, msg: 'Note not found' };
-                    const content = normalizeNoteMarkdown(action.content || '');
-                    if (opts.autoApply) {
-                        if (note.bookId !== activeBookId && !opts.silent) openBookWorkspace(note.bookId);
-                        note.aiLineModels = buildLineAttribution(note.content, content, note.aiLineModels);
-                        note.content = content;
-                        note.updatedAt = Date.now();
-                        stampAiEdit(note);
-                        if (activeNoteId === note.id) {
-                            markdownInput.value = note.content;
-                            renderPreview();
-                            syncPageGenerationOverlay();
-                        }
-                        refreshAfterAgentAction(note.bookId);
-                        return { ok: true, msg: `Updated "${note.title}"` };
-                    }
                     if (note.bookId !== activeBookId) openBookWorkspace(note.bookId);
                     openNote(note.id);
-                    showAiDiffReview(note, content, nbAiProvider, nbAiModel);
+                    showAiDiffReview(note, normalizeNoteMarkdown(action.content || ''), nbAiProvider, nbAiModel);
                     return { ok: true, msg: 'Review changes in the editor', pending: true };
                 }
                 case 'delete_note': {
                     const note = resolveNoteTarget(action);
                     if (!note) return { ok: false, msg: 'Note not found' };
-                    recordAiTreeDeletion({ type: 'note', title: note.title, bookId: note.bookId, groupId: note.groupId });
                     notebookData.notes = notebookData.notes.filter(n => n.id !== note.id);
                     if (activeNoteId === note.id) closeNote();
                     refreshAfterAgentAction(note.bookId);
@@ -5464,954 +3348,12 @@ ${brokenJson || responseText.slice(0, 12000)}
                     if (!book) return { ok: false, msg: 'No book specified or open' };
                     const group = notebookData.groups.find(g => g.bookId === book.id && g.name.toLowerCase() === String(action.target).toLowerCase());
                     if (!group) return { ok: false, msg: 'Group not found' };
-                    recordAiTreeDeletion({ type: 'group', title: group.name, bookId: group.bookId });
                     notebookData.groups = notebookData.groups.filter(g => g.id !== group.id);
                     notebookData.notes.forEach(n => { if (n.groupId === group.id) n.groupId = null; });
                     refreshAfterAgentAction(book.id);
                     return { ok: true, msg: 'Group deleted' };
                 }
                 default: return { ok: false, msg: 'Unknown action type' };
-            }
-        };
-
-        const BOOK_CONTENT_BATCH_SIZE = 4;
-        let nbBookBuildMsg = null;
-        let nbLiveThinkingMsg = null;
-
-        const getBookContentBatchSize = () => {
-            if (nbAiProvider === 'local') return 1;
-            if (nbAiProvider === 'groq') return 2;
-            return BOOK_CONTENT_BATCH_SIZE;
-        };
-
-        const getAgentCallTimeoutMs = () => {
-            if (nbAiProvider === 'local') return 5 * 60 * 1000;
-            return 3 * 60 * 1000;
-        };
-
-        const setBookWriteProgress = (written, total, label) => {
-            const pct = 15 + Math.round((written / Math.max(1, total)) * 75);
-            setNbAgentProgress({
-                phase: 'executing',
-                label: nbGenerationRun?.paused ? `Paused · ${label}` : label,
-                current: written,
-                total,
-                percent: pct
-            });
-        };
-
-        const startLiveThinking = (steps) => {
-            const now = Date.now();
-            nbLiveThinkingMsg = {
-                role: 'assistant',
-                thinkingLog: steps.map((text, i) => ({
-                    text,
-                    status: i === steps.length - 1 ? 'working' : 'done',
-                    startedAt: i === steps.length - 1 ? now : null,
-                    completedAt: i === steps.length - 1 ? null : now,
-                    durationMs: i === steps.length - 1 ? null : 0
-                })),
-                thinkingActive: true,
-                thinkingStartedAt: nbThinkingStartedAt || now,
-                content: steps[steps.length - 1]
-            };
-            nbAgentHistory.push(nbLiveThinkingMsg);
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const appendLiveThinking = (text, status = 'working') => {
-            if (!nbLiveThinkingMsg) return;
-            const now = Date.now();
-            const last = nbLiveThinkingMsg.thinkingLog[nbLiveThinkingMsg.thinkingLog.length - 1];
-            if (last && last.status === 'working') {
-                last.status = 'done';
-                last.completedAt = now;
-                if (last.startedAt) last.durationMs = now - last.startedAt;
-                else last.durationMs = 0;
-            }
-            nbLiveThinkingMsg.thinkingLog.push({
-                text,
-                status,
-                startedAt: status === 'working' ? now : null,
-                completedAt: status === 'done' ? now : null,
-                durationMs: status === 'done' ? 0 : null
-            });
-            nbLiveThinkingMsg.content = text;
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const finishLiveThinking = (finalText) => {
-            if (!nbLiveThinkingMsg) return;
-            const now = Date.now();
-            const last = nbLiveThinkingMsg.thinkingLog[nbLiveThinkingMsg.thinkingLog.length - 1];
-            if (last && last.status === 'working') {
-                last.text = finalText || last.text;
-                last.status = 'done';
-                last.completedAt = now;
-                if (last.startedAt) last.durationMs = now - last.startedAt;
-                else last.durationMs = 0;
-            }
-            nbLiveThinkingMsg.thinkingDurationMs = nbThinkingDurationMs
-                || getThinkingElapsedMs()
-                || (nbLiveThinkingMsg.thinkingStartedAt ? now - nbLiveThinkingMsg.thinkingStartedAt : null);
-            nbLiveThinkingMsg.thinkingActive = false;
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-            nbLiveThinkingMsg = null;
-        };
-
-        const removeLiveThinking = () => {
-            if (!nbLiveThinkingMsg) return;
-            const idx = nbAgentHistory.indexOf(nbLiveThinkingMsg);
-            if (idx >= 0) nbAgentHistory.splice(idx, 1);
-            nbLiveThinkingMsg = null;
-        };
-
-        const bookBuildPageKey = (page) => `${String(page.group || '').toLowerCase()}::${page.title}`;
-
-        const bookBuildTodoId = (kind, key) => `${kind}:${key}`;
-
-        const isOutlinePageComplete = (outline, bookName, page) => {
-            const note = findOutlineNote(outline, bookName, page);
-            if (!note) return false;
-            const c = (note.content || '').trim();
-            if (c.length < 120) return false;
-            if (/writing content/i.test(c)) return false;
-            return true;
-        };
-
-        const formatBookBuildDuration = (ms, { liveStart } = {}) => {
-            let duration = ms;
-            if (duration == null && liveStart) duration = Math.max(0, Date.now() - liveStart);
-            if (duration == null) return '';
-            if (duration === 0) return '—';
-            if (duration < 1000) return `${duration}ms`;
-            const sec = Math.round(duration / 1000);
-            if (sec < 60) return `${sec}s`;
-            const min = Math.floor(sec / 60);
-            const rem = sec % 60;
-            return rem ? `${min}m ${rem}s` : `${min}m`;
-        };
-
-        const buildBookBuildTodoList = (outline, bookName, isEnhance) => {
-            const todos = [{
-                id: 'setup',
-                kind: 'setup',
-                text: isEnhance ? `Prepare book: ${bookName}` : `Create book: ${bookName}`,
-                status: 'pending',
-                startedAt: null,
-                completedAt: null,
-                durationMs: null
-            }];
-            (outline.groups || []).forEach(g => {
-                todos.push({
-                    id: bookBuildTodoId('folder', g.name.toLowerCase()),
-                    kind: 'folder',
-                    text: `Folder: ${g.name}`,
-                    status: 'pending',
-                    startedAt: null,
-                    completedAt: null,
-                    durationMs: null
-                });
-            });
-            collectOutlinePages(outline).forEach(p => {
-                todos.push({
-                    id: bookBuildTodoId('write', bookBuildPageKey(p)),
-                    kind: 'write',
-                    text: `Write: ${p.title}`,
-                    pageTitle: p.title,
-                    group: p.group || null,
-                    status: 'pending',
-                    startedAt: null,
-                    completedAt: null,
-                    durationMs: null
-                });
-            });
-            todos.push({
-                id: 'finalize',
-                kind: 'finalize',
-                text: 'Finalize book',
-                status: 'pending',
-                startedAt: null,
-                completedAt: null,
-                durationMs: null
-            });
-            return syncBookBuildTodosWithBookState(todos, outline, bookName);
-        };
-
-        const syncBookBuildTodosWithBookState = (todos, outline, bookName) => {
-            const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-            if (!book) return todos;
-            const markDone = (todo, note) => {
-                todo.status = 'done';
-                todo.completedAt = todo.completedAt || Date.now();
-                todo.durationMs = 0;
-                if (note) todo.note = note;
-            };
-            const setup = todos.find(t => t.id === 'setup');
-            if (setup) markDone(setup, 'Ready');
-            todos.filter(t => t.kind === 'folder').forEach(todo => {
-                const folderName = todo.text.replace(/^Folder:\s*/, '');
-                const exists = notebookData.groups.some(g =>
-                    g.bookId === book.id && g.name.toLowerCase() === folderName.toLowerCase()
-                );
-                if (exists) markDone(todo, 'Exists');
-            });
-            todos.filter(t => t.kind === 'write').forEach(todo => {
-                const page = { title: todo.pageTitle, group: todo.group };
-                if (isOutlinePageComplete(outline, bookName, page)) markDone(todo, 'Done');
-            });
-            return todos;
-        };
-
-        const getBookBuildTodoProgress = (todos) => {
-            const trackable = (todos || []).filter(t => t.kind !== 'event');
-            const done = trackable.filter(t => t.status === 'done').length;
-            return { done, total: trackable.length };
-        };
-
-        const getBookBuildTodo = (id) => nbBookBuildMsg?.bookBuildTodos?.find(t => t.id === id);
-
-        const refreshBookBuildTodoUI = () => {
-            if (!nbBookBuildMsg?.bookBuildTodos) return;
-            const { done, total } = getBookBuildTodoProgress(nbBookBuildMsg.bookBuildTodos);
-            const hasErrors = nbBookBuildMsg.bookBuildTodos.some(t => t.status === 'error');
-            if (nbBookBuildMsg.bookBuildActive) {
-                nbBookBuildMsg.content = `Filling your book · ${done}/${total}`;
-            } else if (hasErrors) {
-                nbBookBuildMsg.content = `Book build · ${done}/${total} done (some failed)`;
-            } else if (done >= total) {
-                nbBookBuildMsg.content = 'Book build complete';
-            } else {
-                nbBookBuildMsg.content = `Book build · ${done}/${total} done`;
-            }
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const startBookBuildTodo = (id, text) => {
-            const todo = getBookBuildTodo(id);
-            if (!todo || todo.status === 'done') return;
-            if (text) todo.text = text;
-            todo.status = 'working';
-            todo.startedAt = Date.now();
-            todo.completedAt = null;
-            todo.durationMs = null;
-            todo.note = null;
-            refreshBookBuildTodoUI();
-        };
-
-        const completeBookBuildTodo = (id, status = 'done', opts = {}) => {
-            const todo = getBookBuildTodo(id);
-            if (!todo) return;
-            if (todo.status === 'done' && status === 'done') {
-                if (opts.note) todo.note = opts.note;
-                refreshBookBuildTodoUI();
-                return;
-            }
-            todo.status = status;
-            todo.completedAt = Date.now();
-            if (todo.startedAt) todo.durationMs = todo.completedAt - todo.startedAt;
-            else if (opts.durationMs != null) todo.durationMs = opts.durationMs;
-            else todo.durationMs = 0;
-            if (opts.text) todo.text = opts.text;
-            if (opts.note) todo.note = opts.note;
-            refreshBookBuildTodoUI();
-        };
-
-        const resetBookBuildTodo = (id) => {
-            const todo = getBookBuildTodo(id);
-            if (!todo || todo.status === 'done') return;
-            todo.status = 'pending';
-            todo.startedAt = null;
-            todo.completedAt = null;
-            todo.durationMs = null;
-            todo.note = null;
-            refreshBookBuildTodoUI();
-        };
-
-        let nbBookBuildLiveTimer = null;
-
-        const stopBookBuildLiveTimer = () => {
-            if (nbBookBuildLiveTimer) {
-                clearInterval(nbBookBuildLiveTimer);
-                nbBookBuildLiveTimer = null;
-            }
-        };
-
-        const startBookBuildLiveTimer = () => {
-            stopBookBuildLiveTimer();
-            nbBookBuildLiveTimer = setInterval(() => {
-                if (!nbBookBuildMsg?.bookBuildActive) {
-                    stopBookBuildLiveTimer();
-                    return;
-                }
-                if (nbBookBuildMsg.bookBuildTodos?.some(t => t.status === 'working')) {
-                    renderNbChatMessages();
-                }
-            }, 1000);
-        };
-
-        const getPageWriteTodoId = (page) => bookBuildTodoId('write', bookBuildPageKey(page));
-
-        const pushBookBuildStep = (text, status = 'working') => {
-            if (!nbBookBuildMsg) return;
-            if (nbBookBuildMsg.bookBuildTodos) {
-                nbBookBuildMsg.statusBanner = text;
-                nbBookBuildMsg.statusBannerKind = status;
-                refreshBookBuildTodoUI();
-                return;
-            }
-            nbBookBuildMsg.bookBuildLog.push({ text, status });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const finishBookBuildStep = (text, status = 'done') => {
-            if (!nbBookBuildMsg) return;
-            if (nbBookBuildMsg.bookBuildTodos) {
-                if (status === 'done' && nbBookBuildMsg.statusBannerKind === 'working') {
-                    nbBookBuildMsg.statusBanner = text;
-                    nbBookBuildMsg.statusBannerKind = status;
-                } else {
-                    nbBookBuildMsg.statusBanner = text;
-                    nbBookBuildMsg.statusBannerKind = status;
-                }
-                refreshBookBuildTodoUI();
-                return;
-            }
-            const last = nbBookBuildMsg.bookBuildLog[nbBookBuildMsg.bookBuildLog.length - 1];
-            if (last && last.status === 'working') {
-                last.text = text;
-                last.status = status;
-            } else {
-                nbBookBuildMsg.bookBuildLog.push({ text, status });
-            }
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const findOutlineNote = (outline, bookName, page) => {
-            const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-            if (!book) return null;
-            const group = page.group
-                ? notebookData.groups.find(g => g.bookId === book.id && g.name.toLowerCase() === page.group.toLowerCase())
-                : null;
-            return notebookData.notes.find(n =>
-                n.bookId === book.id &&
-                titlesMatch(n.title, page.title) &&
-                (page.group ? n.groupId === group?.id : !n.groupId)
-            ) || null;
-        };
-
-        const findMissingOutlinePages = (outline, bookName) => {
-            return collectOutlinePages(outline).filter(p => {
-                const note = findOutlineNote(outline, bookName, p);
-                if (!note) return true;
-                const c = (note.content || '').trim();
-                if (c.length < 120) return true;
-                if (/writing content/i.test(c)) return true;
-                return false;
-            });
-        };
-
-        const initOutlineGenerationStatuses = (outline, bookName) => {
-            const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-            if (!book) return;
-            if (!nbGenerationRun) startGenerationRun(book.id);
-            collectOutlinePages(outline).forEach(p => {
-                const note = findOutlineNote(outline, bookName, p);
-                if (note) nbGenerationRun.noteStatus[note.id] = 'pending';
-            });
-            (outline.groups || []).forEach(g => {
-                const group = notebookData.groups.find(gr => gr.bookId === book.id && gr.name.toLowerCase() === g.name.toLowerCase());
-                if (group) nbGenerationRun.groupStatus[group.id] = 'pending';
-            });
-            scheduleGenTreeRender();
-            renderGenerationControls();
-        };
-
-        const waitForGenerationResume = async (signal) => {
-            while (nbGenerationRun?.paused) {
-                if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-                await new Promise(resolve => {
-                    if (!nbGenerationRun?.paused) return resolve();
-                    nbGenerationRun.pauseWaiters.push(resolve);
-                });
-            }
-        };
-
-        const pauseNbGeneration = () => {
-            if (!nbGenerationRun || !nbBookBuildMsg?.bookBuildActive || nbGenerationRun.paused) return;
-            nbGenerationRun.paused = true;
-            renderGenerationControls();
-            syncPageGenerationOverlay();
-            pushBookBuildStep('⏸ Generation paused', 'pending');
-            renderNbChatMessages();
-        };
-
-        const resumeNbGeneration = () => {
-            if (!nbGenerationRun?.paused) return;
-            nbGenerationRun.paused = false;
-            nbGenerationRun.pauseWaiters.splice(0).forEach(r => r());
-            renderGenerationControls();
-            syncPageGenerationOverlay();
-            pushBookBuildStep('▶ Resuming generation…', 'working');
-            renderNbChatMessages();
-        };
-
-        const stopNbGeneration = () => {
-            if (nbAgentAbortCtrl) {
-                try { nbAgentAbortCtrl.abort(); } catch (_) {}
-            }
-        };
-
-        const markBatchPagesGenerating = (outline, bookName, batch) => {
-            batch.pages.forEach(p => {
-                const note = findOutlineNote(outline, bookName, p);
-                if (note) setNoteGenStatus(note.id, 'generating');
-            });
-            if (batch.name) {
-                const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-                const group = book && notebookData.groups.find(g => g.bookId === book.id && g.name.toLowerCase() === batch.name.toLowerCase());
-                if (group) setGroupGenStatus(group.id, 'generating');
-            }
-        };
-
-        const finalizeOutlineGenerationStatuses = (outline, bookName) => {
-            collectOutlinePages(outline).forEach(p => {
-                const note = findOutlineNote(outline, bookName, p);
-                if (!note) return;
-                const c = (note.content || '').trim();
-                const ok = c.length >= 120 && !/writing content/i.test(c);
-                setNoteGenStatus(note.id, ok ? 'done' : 'error');
-            });
-            (outline.groups || []).forEach(g => {
-                const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-                const group = book && notebookData.groups.find(gr => gr.bookId === book.id && gr.name.toLowerCase() === g.name.toLowerCase());
-                if (group) syncGroupGenStatus(group.id);
-            });
-        };
-
-        const buildGroupContentSystem = (bookName) => {
-            if (nbAiProvider === 'local') {
-                return `Write ONE notebook page for book "${bookName}".
-Respond with ONLY a deus-actions fenced block containing VALID JSON:
-\`\`\`deus-actions
-{"actions":[{"type":"edit_note","target":"EXACT PAGE TITLE","book":"${bookName}","content":"# Title\\\\n\\\\n## Section\\\\nBody text..."}]}
-\`\`\`
-Rules: valid JSON only, escape newlines as \\\\n in content, 300-600 words, include ## headings and bullets.`;
-            }
-            return `You write notebook page content for book "${bookName}".
-Reply with ONLY one fenced deus-actions block containing edit_note action(s).
-Each edit_note needs "target" (exact page title), "book": "${bookName}", and "content" (markdown string with \\\\n line breaks).
-Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if useful, 400-900 words. No stubs.`;
-        };
-
-        const parsePageContentFromAi = (text, page, bookName) => {
-            const { proposedActions } = extractProposedActions(text);
-            let edit = (proposedActions || []).find(a => a.type === 'edit_note');
-            if (edit) {
-                if (!edit.target) edit.target = edit.title || page.title;
-                if (!edit.book) edit.book = bookName;
-                return edit;
-            }
-            const gemmaEdit = extractGemmaLooseEditNote(text);
-            if (gemmaEdit) {
-                if (!gemmaEdit.target) gemmaEdit.target = page.title;
-                if (!gemmaEdit.book) gemmaEdit.book = bookName;
-                return gemmaEdit;
-            }
-            const malformedEdit = extractEditNoteFromMalformedActionsBlock(text);
-            if (malformedEdit) {
-                if (!malformedEdit.target) malformedEdit.target = page.title;
-                if (!malformedEdit.book) malformedEdit.book = bookName;
-                return malformedEdit;
-            }
-            const mdMatch = text.match(/```(?:markdown|md)?\s*([\s\S]*?)```/i);
-            let content = mdMatch ? mdMatch[1].trim() : cleanNotebookDisplayText(text).trim();
-            if (content.length > 100 && !/\{\s*"actions"\s*:/.test(content)) {
-                if (!content.startsWith('#')) content = `# ${page.title}\n\n${content}`;
-                return { type: 'edit_note', target: page.title, book: bookName, content };
-            }
-            return null;
-        };
-
-        const applyPageContentToNote = (note, edit, bookName) => {
-            if (!note || !edit?.content) return { ok: false, msg: 'No content' };
-            const content = normalizeNoteMarkdown(edit.content || '');
-            if (content.length < 80) return { ok: false, msg: 'Content too short' };
-            note.aiLineModels = buildLineAttribution(note.content, content, note.aiLineModels);
-            note.content = content;
-            note.updatedAt = Date.now();
-            stampAiEdit(note);
-            saveNoteToBackend(note);
-            if (activeNoteId === note.id) {
-                markdownInput.value = note.content;
-                renderPreview();
-                syncPageGenerationOverlay();
-            }
-            refreshAfterAgentAction(note.bookId);
-            return { ok: true, msg: `Updated "${note.title}"` };
-        };
-
-        const writeReadmeOutlinePage = async (outline, page, bookName, written, total) => {
-            const todoId = getPageWriteTodoId(page);
-            let note = findOutlineNote(outline, bookName, page);
-            const content = page.exactContent || '';
-
-            startBookBuildTodo(todoId, `Import: ${page.title}`);
-            setNbAgentProgress({
-                phase: 'executing',
-                label: `Importing ${written + 1}/${total}: ${page.title}`,
-                current: written + 1,
-                total,
-                percent: 15 + Math.round((written / Math.max(1, total)) * 75)
-            });
-
-            if (!content) {
-                completeBookBuildTodo(todoId, 'error', { note: 'Missing README slice' });
-                return false;
-            }
-
-            if (!note) {
-                executeAgentAction({
-                    type: 'create_note',
-                    title: page.title,
-                    group: page.group,
-                    book: bookName,
-                    content
-                }, { silent: true });
-                note = findOutlineNote(outline, bookName, page);
-            } else {
-                const edit = { type: 'edit_note', target: page.title, book: bookName, content };
-                let result = executeAgentAction({ ...edit, book: bookName }, { silent: true, autoApply: true });
-                if (!result.ok) result = applyPageContentToNote(note, edit, bookName);
-                if (!result.ok) {
-                    completeBookBuildTodo(todoId, 'error', { note: result.msg || 'Import failed' });
-                    return false;
-                }
-            }
-
-            if (note) setNoteGenStatus(note.id, 'done');
-            completeBookBuildTodo(todoId, 'done');
-            return true;
-        };
-
-        const writeSingleOutlinePage = async (outline, page, bookName, signal, written, total) => {
-            const note = findOutlineNote(outline, bookName, page);
-            const todoId = getPageWriteTodoId(page);
-            if (!note) {
-                completeBookBuildTodo(todoId, 'error', { text: `Write: ${page.title}`, note: 'Not found' });
-                return false;
-            }
-
-            if (getBookBuildTodo(todoId)?.status === 'done') return true;
-
-            setNoteGenStatus(note.id, 'generating');
-            if (page.group) {
-                const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-                const group = book && notebookData.groups.find(g => g.bookId === book.id && g.name.toLowerCase() === page.group.toLowerCase());
-                if (group) setGroupGenStatus(group.id, 'generating');
-            }
-
-            setNbAgentProgress({
-                phase: 'executing',
-                label: nbGenerationRun?.paused ? `Paused · ${page.title}` : `Writing ${written + 1}/${total}: ${page.title}`,
-                current: written + 1,
-                total,
-                percent: 15 + Math.round((written / Math.max(1, total)) * 75)
-            });
-            startBookBuildTodo(todoId, `Write: ${page.title}`);
-
-            const pulseFrom = 15 + Math.round((written / Math.max(1, total)) * 75);
-            const pulseTo = Math.min(92, pulseFrom + Math.max(6, Math.round(75 / Math.max(1, total))));
-            startNbProgressPulse(pulseFrom, pulseTo, `AI writing · ${page.title}`, 500);
-
-            try {
-                const text = await callNotebookAgent({
-                    system: buildGroupContentSystem(bookName),
-                    user: `Write ONE page only.\nTitle (exact target): "${page.title}"\n${page.group ? `Folder: ${page.group}\n` : ''}Summary: ${page.summary || page.title}\n\nReturn one edit_note with target "${page.title}".`,
-                    history: [],
-                    signal,
-                    timeoutMs: getAgentCallTimeoutMs()
-                });
-                const edit = parsePageContentFromAi(text, page, bookName);
-                if (!edit) {
-                    completeBookBuildTodo(todoId, 'error', { note: 'No content' });
-                    setNoteGenStatus(note.id, 'pending');
-                    return false;
-                }
-
-                let result = executeAgentAction({ ...edit, book: bookName }, { silent: true, autoApply: true });
-                if (!result.ok) result = applyPageContentToNote(note, edit, bookName);
-
-                if (result.ok) {
-                    setNoteGenStatus(note.id, 'done');
-                    completeBookBuildTodo(todoId, 'done');
-                    if (page.group) {
-                        const book = notebookData.books.find(b => b.name.toLowerCase() === bookName.toLowerCase());
-                        const group = book && notebookData.groups.find(g => g.bookId === book.id && g.name.toLowerCase() === page.group.toLowerCase());
-                        if (group) syncGroupGenStatus(group.id);
-                    }
-                    return true;
-                }
-
-                completeBookBuildTodo(todoId, 'error', { note: result.msg || 'Failed' });
-                setNoteGenStatus(note.id, 'pending');
-                return false;
-            } catch (err) {
-                if (err.name === 'AbortError') throw err;
-                completeBookBuildTodo(todoId, 'error', { note: (err.message || err).slice(0, 48) });
-                setNoteGenStatus(note.id, 'pending');
-                return false;
-            } finally {
-                stopNbProgressPulse();
-            }
-        };
-
-        const fetchGroupPageContent = async (outline, batch, signal) => {
-            const bookName = outline.book.name;
-            const pageList = batch.pages.map(p =>
-                `- "${p.title}"${p.group ? ` (folder: ${p.group})` : ''}: ${p.summary || 'Write complete content for this page.'}`
-            ).join('\n');
-            const folderLabel = batch.name ? `folder "${batch.name}"` : 'ungrouped pages';
-            const user = `Write complete content for these pages in book "${bookName}" (${folderLabel}):\n${pageList}\n\nMatch titles exactly. Use rich markdown with headings, lists, and detail.`;
-            try {
-                const text = await callNotebookAgent({
-                    system: buildGroupContentSystem(bookName),
-                    user,
-                    history: [],
-                    signal,
-                    timeoutMs: getAgentCallTimeoutMs()
-                });
-                const { proposedActions } = extractProposedActions(text);
-                const edits = (proposedActions || []).filter(a => a.type === 'edit_note');
-                if (edits.length) return edits;
-                pushBookBuildStep(`⚠ AI returned no actions — retrying page by page…`, 'working');
-            } catch (err) {
-                if (err.name === 'AbortError') {
-                    if (signal?.aborted) throw err;
-                    pushBookBuildStep('⚠ AI call timed out — retrying page by page…', 'error');
-                } else {
-                    const msg = err.message || String(err);
-                    pushBookBuildStep(`⚠ AI call failed: ${msg.slice(0, 120)}`, 'error');
-                }
-            }
-            const fallbackEdits = [];
-            for (const p of batch.pages) {
-                if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-                await waitForGenerationResume(signal);
-                try {
-                    const single = await fetchSinglePageContent(outline, p, signal, { quiet: true });
-                    if (single) fallbackEdits.push(single);
-                    else pushBookBuildStep(`✗ No content for: ${p.title}`, 'error');
-                } catch (err) {
-                    if (err.name === 'AbortError') throw err;
-                    pushBookBuildStep(`✗ Failed: ${p.title} (${(err.message || err).slice(0, 80)})`, 'error');
-                }
-            }
-            return fallbackEdits;
-        };
-
-        const fetchSinglePageContent = async (outline, page, signal, { quiet = false } = {}) => {
-            const bookName = outline.book.name;
-            const user = `Write complete content for ONE page in book "${bookName}": "${page.title}"${page.group ? ` (folder: ${page.group})` : ''}.\n${page.summary || 'Write complete, detailed markdown for this page.'}\n\nReturn exactly one edit_note action with the exact title "${page.title}".`;
-            const text = await callNotebookAgent({
-                system: buildGroupContentSystem(bookName),
-                user,
-                history: [],
-                signal,
-                timeoutMs: getAgentCallTimeoutMs()
-            });
-            const edit = parsePageContentFromAi(text, page, bookName);
-            if (!edit && !quiet) pushBookBuildStep(`⚠ AI returned no edit_note for "${page.title}"`, 'error');
-            return edit;
-        };
-
-        const chunkPages = (pages, size) => {
-            const chunks = [];
-            for (let i = 0; i < pages.length; i += size) chunks.push(pages.slice(i, i + size));
-            return chunks;
-        };
-
-        const getApprovedOutlineForBook = () => {
-            if (nbLastProposedOutline) return nbLastProposedOutline;
-            for (let i = nbAgentHistory.length - 1; i >= 0; i--) {
-                if (nbAgentHistory[i].proposedOutline) return nbAgentHistory[i].proposedOutline;
-            }
-            return null;
-        };
-
-        const maybeOfferGenerationResume = () => {
-            if (!activeBookId || nbBookBuildMsg?.bookBuildActive) return;
-            const book = notebookData.books.find(b => b.id === activeBookId);
-            let outline = getApprovedOutlineForBook();
-            if (!outline && book) outline = buildOutlineFromActiveBook(book);
-            if (!book || !outline) return;
-            const merged = { ...outline, book: { ...outline.book, name: book.name }, enhanceMode: true };
-            const missing = findMissingOutlinePages(merged, book.name);
-            if (!missing.length) return;
-            const already = nbAgentHistory.some(m => m.resumeGenerationOffer && m.proposedOutline);
-            if (already) return;
-            nbAgentHistory.push({
-                role: 'assistant',
-                content: `**${missing.length} page(s)** in "${book.name}" still need content. Click **Continue generation** to finish writing with ${nbAiModel}.`,
-                resumeGenerationOffer: true,
-                proposedOutline: outline
-            });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-        };
-
-        const maybeAutoContinueBookGeneration = async () => {
-            if (!activeBookId || nbBookBuildMsg?.bookBuildActive) return;
-            endGenerationRun();
-            const book = notebookData.books.find(b => b.id === activeBookId);
-            if (!book) return;
-            const { thinNotes } = getActiveBookStructureStats(book);
-            if (!thinNotes.length) {
-                sessionStorage.removeItem(`deus_nb_autogen_${activeBookId}`);
-                return;
-            }
-
-            let outline = getApprovedOutlineForBook();
-            if (!outline) outline = buildOutlineFromActiveBook(book);
-            nbLastProposedOutline = outline;
-
-            const merged = { ...outline, book: { ...outline.book, name: book.name }, enhanceMode: true };
-            const missing = findMissingOutlinePages(merged, book.name);
-            if (!missing.length) {
-                sessionStorage.removeItem(`deus_nb_autogen_${activeBookId}`);
-                return;
-            }
-
-            const sessionKey = `deus_nb_autogen_${activeBookId}`;
-            if (sessionStorage.getItem(sessionKey) === 'running') return;
-
-            const ollamaReady = await ensureLocalOllamaForBookGeneration();
-            if (!ollamaReady) {
-                maybeOfferGenerationResume();
-                return;
-            }
-
-            sessionStorage.setItem(sessionKey, 'running');
-            nbAgentHistory.push({
-                role: 'assistant',
-                content: `Detected **${missing.length} pages** needing content in "${book.name}". Starting generation with **${nbAiModel}**…`,
-                autoGenerationStarted: true
-            });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-
-            try {
-                await continueBookGeneration(outline);
-            } finally {
-                sessionStorage.setItem(sessionKey, 'done');
-            }
-        };
-
-        const continueBookGeneration = async (outline) => {
-            if (!outline || !activeBookId) return;
-            if (nbBookBuildMsg?.bookBuildActive) return;
-            const book = notebookData.books.find(b => b.id === activeBookId);
-            if (!book) return;
-
-            sessionStorage.removeItem(`deus_nb_autogen_${activeBookId}`);
-            await ensureLocalOllamaForBookGeneration();
-
-            const wrap = document.getElementById('nbAgentPanelWrap');
-            if (wrap && !wrap.classList.contains('panel-open')) wrap.classList.add('panel-open');
-            const o = JSON.parse(JSON.stringify(outline));
-            o.enhanceMode = true;
-            o.book = { ...o.book, name: book.name };
-            nbAgentHistory.push({
-                role: 'user',
-                content: '▶ Continue generating all remaining pages with full content.',
-                dbSnapshot: JSON.stringify(notebookData)
-            });
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-            await executeApprovedOutlinePipeline(o, null);
-        };
-
-        const executeApprovedOutlinePipeline = async (outline, outlineMsg) => {
-            const bookName = outline.book.name;
-            const allPages = collectOutlinePages(outline);
-            const isReadmeImport = !!outline.readmeImportMode;
-            const isEnhance = !isReadmeImport && !!(outline.enhanceMode || notebookData.books.some(b => b.name.toLowerCase() === bookName.toLowerCase()));
-            if (isEnhance && activeBookId) {
-                const activeBook = notebookData.books.find(b => b.id === activeBookId);
-                if (activeBook) outline.book.name = activeBook.name;
-            }
-            const resolvedBookName = outline.book.name;
-            nbAgentAbortCtrl = new AbortController();
-            const signal = nbAgentAbortCtrl.signal;
-            const initialTodos = buildBookBuildTodoList(outline, resolvedBookName, isEnhance);
-            const { total: todoTotal } = getBookBuildTodoProgress(initialTodos);
-
-            nbBookBuildMsg = {
-                role: 'assistant',
-                bookBuildTodos: initialTodos,
-                bookBuildActive: true,
-                content: isReadmeImport
-                    ? `Importing README · 0/${getBookBuildTodoProgress(initialTodos).total}`
-                    : `Filling your book · ${getBookBuildTodoProgress(initialTodos).done}/${todoTotal}`,
-                statusBanner: isReadmeImport
-                    ? `README sub-agent · importing exact markdown from ${outline.readmeSource || 'README.md'}…`
-                    : (isEnhance ? 'Starting book enhancement…' : 'Starting notebook build…'),
-                statusBannerKind: 'working'
-            };
-            nbAgentHistory.push(nbBookBuildMsg);
-            renderNbChatMessages();
-            saveBookChatHistory(activeBookId);
-            startBookBuildLiveTimer();
-
-            if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('thinking');
-            setNbAgentProgress({ phase: 'executing', label: isEnhance ? 'Preparing book structure…' : 'Creating book structure…', percent: 5, current: 0, total: allPages.length + (outline.groups?.length || 0) + 2 });
-
-            try {
-                startBookBuildTodo('setup');
-                if (!isEnhance) {
-                    const coverOpts = {};
-                    if (outline.book.coverColor) coverOpts.coverColor = outline.book.coverColor;
-                    if (outline.book.coverPattern) coverOpts.coverPattern = outline.book.coverPattern;
-                    executeAgentAction({
-                        type: 'create_book',
-                        name: resolvedBookName,
-                        collection: outline.book.collection,
-                        ...coverOpts
-                    }, { silent: true });
-                }
-                completeBookBuildTodo('setup', 'done');
-
-                const runBook = notebookData.books.find(b => b.name.toLowerCase() === resolvedBookName.toLowerCase());
-                if (runBook) startGenerationRun(runBook.id);
-
-                const existingBook = runBook;
-
-                for (const g of outline.groups || []) {
-                    const folderId = bookBuildTodoId('folder', g.name.toLowerCase());
-                    const groupExists = existingBook && notebookData.groups.some(gr =>
-                        gr.bookId === existingBook.id && gr.name.toLowerCase() === g.name.toLowerCase()
-                    );
-                    if (groupExists) {
-                        completeBookBuildTodo(folderId, 'done', { note: 'Exists' });
-                    } else {
-                        startBookBuildTodo(folderId);
-                        executeAgentAction({ type: 'create_group', name: g.name, book: resolvedBookName }, { silent: true });
-                        completeBookBuildTodo(folderId, 'done');
-                    }
-                }
-
-                for (const p of allPages) {
-                    if (isReadmeImport) continue;
-                    const existingNote = findOutlineNote(outline, resolvedBookName, p);
-                    if (!existingNote) {
-                        executeAgentAction({
-                            type: 'create_note',
-                            title: p.title,
-                            group: p.group,
-                            book: resolvedBookName,
-                            content: `# ${p.title}\n\n*Writing content…*`
-                        }, { silent: true });
-                    }
-                }
-
-                initOutlineGenerationStatuses(outline, resolvedBookName);
-                nbBookBuildMsg.statusBanner = null;
-                refreshBookBuildTodoUI();
-
-                let written = 0;
-                const writeTodos = nbBookBuildMsg.bookBuildTodos.filter(t => t.kind === 'write');
-                const totalWrites = writeTodos.length;
-
-                if (isReadmeImport) {
-                    for (let i = 0; i < allPages.length; i++) {
-                        const p = allPages[i];
-                        await waitForGenerationResume(signal);
-                        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-                        const ok = await writeReadmeOutlinePage(outline, p, resolvedBookName, written, totalWrites);
-                        if (ok) {
-                            written++;
-                            setBookWriteProgress(written, totalWrites, `Imported ${written}/${totalWrites} pages`);
-                        }
-                    }
-                } else {
-                for (let i = 0; i < allPages.length; i++) {
-                    const p = allPages[i];
-                    await waitForGenerationResume(signal);
-                    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-                    const ok = await writeSingleOutlinePage(outline, p, resolvedBookName, signal, written, totalWrites);
-                    if (ok) {
-                        written++;
-                        setBookWriteProgress(written, totalWrites, `Finished ${written}/${totalWrites} pages`);
-                    }
-                }
-                }
-
-                let missing = findMissingOutlinePages(outline, resolvedBookName);
-                if (!isReadmeImport && missing.length) {
-                    nbBookBuildMsg.statusBanner = `Retrying ${missing.length} incomplete page(s)…`;
-                    nbBookBuildMsg.statusBannerKind = 'working';
-                    refreshBookBuildTodoUI();
-                    for (const p of missing) {
-                        resetBookBuildTodo(getPageWriteTodoId(p));
-                        await waitForGenerationResume(signal);
-                        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-                        const ok = await writeSingleOutlinePage(outline, p, resolvedBookName, signal, written, totalWrites);
-                        if (ok) {
-                            written++;
-                            setBookWriteProgress(written, totalWrites, `Finished ${written}/${totalWrites} pages`);
-                        }
-                    }
-                }
-
-                missing = findMissingOutlinePages(outline, resolvedBookName);
-                startBookBuildTodo('finalize');
-                if (missing.length) {
-                    completeBookBuildTodo('finalize', 'error', {
-                        text: `Finalize book (${missing.length} incomplete)`,
-                        note: `${missing.length} pages need content`
-                    });
-                    nbBookBuildMsg.statusBanner = `${missing.length} page(s) still need content`;
-                    nbBookBuildMsg.statusBannerKind = 'error';
-                } else {
-                    completeBookBuildTodo('finalize', 'done');
-                    nbBookBuildMsg.statusBanner = 'All pages ready';
-                    nbBookBuildMsg.statusBannerKind = 'done';
-                }
-
-                nbBookBuildMsg.bookBuildActive = false;
-                refreshBookBuildTodoUI();
-                finalizeOutlineGenerationStatuses(outline, resolvedBookName);
-
-                setNbAgentProgress({ phase: 'complete', label: 'Book build complete', percent: 100, current: allPages.length, total: allPages.length });
-                setTimeout(clearNbAgentProgress, 1400);
-                if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('normal');
-                endGenerationRun({ keepStatusesMs: 15000 });
-
-                const book = notebookData.books.find(b => b.name.toLowerCase() === resolvedBookName.toLowerCase());
-                if (book) openBookWorkspace(book.id);
-            } catch (err) {
-                if (err.name === 'AbortError') {
-                    pushBookBuildStep('Build stopped.', 'error');
-                    markGenerationStopped();
-                } else {
-                    console.error(err);
-                    pushBookBuildStep(`✗ Error: ${err.message}`, 'error');
-                }
-                nbBookBuildMsg.bookBuildActive = false;
-                renderNbChatMessages();
-                if (window.DeusLiquidEye?.setMode) DeusLiquidEye.setMode('normal');
-                clearNbAgentProgress();
-                endGenerationRun({ keepStatusesMs: 12000 });
-            } finally {
-                stopBookBuildLiveTimer();
-                nbBookBuildMsg = null;
-                nbAgentAbortCtrl = null;
             }
         };
 
@@ -6658,7 +3600,6 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
                     note.createdByAi = { ...note.lastAiEdit };
                 }
                 saveData();
-                saveNoteToBackend(note);
                 if (activeNoteId === note.id) {
                     markdownInput.value = note.content;
                     renderPreview();
@@ -6694,39 +3635,6 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
             openai: nbAiProvider === 'openai',
             anthropic: nbAiProvider === 'anthropic',
             groq: nbAiProvider === 'groq'
-        };
-
-        const normalizeOllamaModelName = (model) => {
-            const m = String(model || '').trim();
-            if (!m) return m;
-            if (/^gamma4/i.test(m)) return m.replace(/^gamma4/i, 'gemma4');
-            return m;
-        };
-
-        const ensureLocalOllamaForBookGeneration = async () => {
-            try {
-                const res = await fetch('http://localhost:11434/api/tags');
-                if (!res.ok) return false;
-                const data = await res.json();
-                const models = (data.models || []).map(m => m.name);
-                if (!models.length) return false;
-                nbAiProvider = 'local';
-                localStorage.setItem('deus_ai_provider', 'local');
-                let picked = models.includes('gemma4:latest') ? 'gemma4:latest'
-                    : models.find(m => /gemma4/i.test(m))
-                    || models[0];
-                let stored = normalizeOllamaModelName(localStorage.getItem('deus_ai_model'));
-                nbAiModel = (stored && models.includes(stored)) ? stored : picked;
-                nbAiModel = normalizeOllamaModelName(nbAiModel);
-                if (!models.includes(nbAiModel)) nbAiModel = picked;
-                localStorage.setItem('deus_ai_model', nbAiModel);
-                updateNbAgentContext();
-                updateNbCurrentModelLabel?.();
-                renderNbTreeMenu?.();
-                return true;
-            } catch (_) {
-                return false;
-            }
         };
 
         const scanNbLocalModels = async () => {
@@ -7047,4 +3955,179 @@ Write focused pages: emoji H1, 3-5 ## sections, bullets, one code block if usefu
             noiseCtx.fillRect(0, 0, noiseCanvas.width, noiseCanvas.height);
         }, 50);
 
-    
+        // --- Workspace Notebook feature ---
+        window.createWorkspaceNotebook = function() {
+            const wsName = prompt("Enter a name for the new Workspace Notebook:");
+            if (!wsName) return;
+            
+            const wsBookId = 'ws_' + Date.now();
+            const wsBook = { id: wsBookId, name: `Workspace: ${wsName}`, createdAt: Date.now() };
+            notebookData.books.push(wsBook);
+            
+            // Create default groups for a typical workspace
+            notebookData.groups.push({ id: 'g_' + Date.now() + 1, bookId: wsBookId, name: 'Reconnaissance', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 2, bookId: wsBookId, name: 'Scans', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 3, bookId: wsBookId, name: 'Exploitation', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 4, bookId: wsBookId, name: 'General Notes', parentId: null });
+            
+            saveData();
+            renderHomeView();
+            openBookWorkspace(wsBookId);
+        };
+        
+        // --- AI Enhance Scan logic ---
+        window.enhanceCurrentScan = async function() {
+            if (!activeNoteId) return;
+            const note = notebookData.notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            
+            const btn = document.getElementById('enhanceScanBtn');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner" style="width:12px;height:12px;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin 1s linear infinite;display:inline-block;margin-right:4px;"></span> Enhancing...';
+            btn.disabled = true;
+            
+            // Simulate AI enrichment
+            setTimeout(() => {
+                note.content += `\n\n## 🤖 AI Scan Enhancement\n\n> **Insight:** Based on the scan parameters, ensure you check for common misconfigurations on the discovered ports.\n> **Recommendation:** Follow up with targeted enumeration tools for any HTTP or SSH services found.\n\n*Enhanced on ${new Date().toLocaleString()}*`;
+                saveData();
+                openNote(note.id); // refresh
+                
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }, 1500);
+        };
+        
+        // --- Data Recovery ---
+        window.recoverLegacyBooks = async function() {
+            try {
+                let recovered = 0;
+                
+                // Recover from deus_docs_data
+                const docsRaw = localStorage.getItem('deus_docs_data');
+                if (docsRaw) {
+                    const docs = JSON.parse(docsRaw);
+                    if (Array.isArray(docs)) {
+                        docs.forEach(doc => {
+                            // Check if a book with this title already exists
+                            const title = doc.name || doc.codename || 'Recovered Doc';
+                            if (!notebookData.books.find(b => b.name === title)) {
+                                const newBookId = 'b_rec_' + Date.now() + Math.random().toString(36).substr(2,5);
+                                notebookData.books.push({ id: newBookId, name: title, collectionId: null, createdAt: Date.now() });
+                                
+                                // Create a single note containing the doc details
+                                let content = `# ${title}\n\n`;
+                                if (doc.occupation) content += `**Occupation:** ${doc.occupation}\n`;
+                                if (doc.summary) content += `\n## Summary\n${doc.summary}\n`;
+                                if (doc.intel) content += `\n## Intel\n${doc.intel}\n`;
+                                
+                                notebookData.notes.push({
+                                    id: 'n_rec_' + Date.now() + Math.random().toString(36).substr(2,5),
+                                    bookId: newBookId,
+                                    groupId: null,
+                                    title: title + ' Overview',
+                                    content: content,
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now()
+                                });
+                                recovered++;
+                            }
+                        });
+                    }
+                }
+                
+                // Recover from deus_sticky_notes
+                const notesRaw = localStorage.getItem('deus_sticky_notes');
+                if (notesRaw) {
+                    const sticky = JSON.parse(notesRaw);
+                    if (Array.isArray(sticky) && sticky.length > 0) {
+                        const stickyBookId = 'b_rec_sticky_' + Date.now();
+                        if (!notebookData.books.find(b => b.id === stickyBookId || b.name === 'Recovered Sticky Notes')) {
+                            notebookData.books.push({ id: stickyBookId, name: 'Recovered Sticky Notes', collectionId: null, createdAt: Date.now() });
+                            
+                            sticky.forEach((s, idx) => {
+                                notebookData.notes.push({
+                                    id: 'n_rec_s_' + Date.now() + idx,
+                                    bookId: stickyBookId,
+                                    groupId: null,
+                                    title: (s.title || `Note ${idx + 1}`),
+                                    content: (s.content || s.text || ''),
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now()
+                                });
+                            });
+                            recovered++;
+                        }
+                    }
+                }
+                
+                // Recover from PRO API Backend state
+                try {
+                    const res = await fetch('/api/notebook/state');
+                    if (res.ok) {
+                        const proState = await res.json();
+                        
+                        if (proState.bookCollections && Array.isArray(proState.bookCollections)) {
+                            proState.bookCollections.forEach(col => {
+                                if (!notebookData.bookCollections.find(c => c.id === col.id)) {
+                                    notebookData.bookCollections.push(col);
+                                }
+                            });
+                        }
+                        if (proState.books && Array.isArray(proState.books)) {
+                            proState.books.forEach(b => {
+                                if (!notebookData.books.find(existing => existing.id === b.id || existing.name === b.name)) {
+                                    notebookData.books.push(b);
+                                    recovered++;
+                                }
+                            });
+                        }
+                        if (proState.groups && Array.isArray(proState.groups)) {
+                            proState.groups.forEach(g => {
+                                if (!notebookData.groups.find(existing => existing.id === g.id)) {
+                                    notebookData.groups.push(g);
+                                }
+                            });
+                        }
+                        if (proState.notes && Array.isArray(proState.notes)) {
+                            proState.notes.forEach(n => {
+                                if (!notebookData.notes.find(existing => existing.id === n.id)) {
+                                    notebookData.notes.push(n);
+                                }
+                            });
+                        }
+                    }
+                } catch(e) {
+                    console.error("Failed to fetch PRO backend state", e);
+                }
+                
+                if (recovered > 0) {
+                    saveData();
+                    renderHomeView();
+                    alert(`Successfully recovered ${recovered} books/collections from legacy data & PRO backend!`);
+                } else {
+                    alert("No new legacy data found to recover.");
+                }
+                
+            } catch(e) {
+                console.error("Failed to recover data", e);
+                alert("Error recovering data.");
+            }
+        };
+
+        // --- URL Parameter Initialization ---
+        window.notebookReturnUrl = null;
+        const initUrlParams = () => {
+            const params = new URLSearchParams(window.location.search);
+            const rUrl = params.get('returnUrl');
+            if (rUrl) window.notebookReturnUrl = rUrl;
+            
+            const bId = params.get('bookId');
+            if (bId) {
+                // Ensure the book exists before attempting to open it
+                const bookExists = notebookData.books.find(b => b.id === bId);
+                if (bookExists) {
+                    setTimeout(() => openBookWorkspace(bId), 50);
+                }
+            }
+        };
+        initUrlParams();

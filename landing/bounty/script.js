@@ -1,3 +1,8 @@
+
+// Index Layout Settings
+window.indexLayoutSettings = JSON.parse(localStorage.getItem('indexLayoutSettings')) || { offsetX: 0, offsetY: 0, scale: 1.0 };
+window.isEditingIndexLayout = false;
+
         let workspaces = [];
         let folders = [];
         let currentFolder = null;
@@ -524,6 +529,15 @@
             updateTargetDetails();
             fetchVpnStatus();
             if (!options.skipUrlUpdate) updateBountyUrl();
+            
+            // Auto-center the main top section (header)
+            setTimeout(() => {
+                const firstSection = document.querySelector('.workspace-header-container');
+                if (firstSection) {
+                    firstSection.scrollIntoView({ behavior: 'auto', block: 'center' });
+                    window.determineActiveSection();
+                }
+            }, 100);
         }
 
         function showHub() {
@@ -615,6 +629,24 @@
             navigator.clipboard.writeText(ip);
         }
 
+        window.editTargetIp = async function() {
+            const currentIp = document.getElementById('wsTargetIp').textContent;
+            const newIp = prompt('Enter new target IP or Domain:', currentIp);
+            if (newIp && newIp.trim() !== '' && newIp !== currentIp) {
+                document.getElementById('wsTargetIp').textContent = newIp.trim();
+                if (currentTarget) {
+                    currentTarget.targetIp = newIp.trim();
+                    saveTargetState();
+                    // Update connection status in any open panels
+                    document.querySelectorAll('.btn-recon-config.active').forEach(btn => {
+                        const toolId = btn.dataset.tool;
+                        if (toolId) toggleReconConfig(toolId);
+                        if (toolId) toggleReconConfig(toolId);
+                    });
+                }
+            }
+        };
+
         // Checklist logic
         // Checklist logic
         // Checklist logic
@@ -622,17 +654,25 @@
             const list = document.getElementById('checklistItems');
             list.innerHTML = '';
             
-            const tasks = currentTarget.checklist || [];
+            let tasks = currentTarget.checklist || [];
+            
+            // Clean up auto-added spam tasks from previous versions
+            const originalLength = tasks.length;
+            tasks = tasks.filter(t => !(t.text && t.text.startsWith('Run ') && t.text.includes('via ')));
+            if (tasks.length !== originalLength) {
+                currentTarget.checklist = tasks;
+                saveTargetState();
+            }
             
             if (tasks.length === 0) {
-                // Prepopulate Cyber Kill Chain
-                tasks.push({ text: 'Reconnaissance: Gathering information about the target.', completed: false });
-                tasks.push({ text: 'Weaponization: Creating a malicious payload.', completed: false });
-                tasks.push({ text: 'Delivery: Transmitting the payload to the target.', completed: false });
-                tasks.push({ text: 'Exploitation: Executing the payload to exploit vulnerabilities.', completed: false });
-                tasks.push({ text: 'Installation: Installing malware on the target system.', completed: false });
-                tasks.push({ text: 'Command and Control (C2): Establishing a communication channel with the compromised system.', completed: false });
-                tasks.push({ text: 'Actions on Objectives: Carrying out the intended actions, such as data theft or system damage', completed: false });
+                // Prepopulate Cyber Kill Chain with requested tools
+                tasks.push({ text: '1. Reconnaissance: Gathering information (Nmap, Shodan, Maltego, theHarvester, WHOIS, Censys, Burp Suite passive).', completed: false });
+                tasks.push({ text: '2. Weaponization: Coupling payload with exploit (Metasploit, SET, Veil Framework, MSFvenom, Cobalt Strike).', completed: false });
+                tasks.push({ text: '3. Delivery: Sending weaponized payload (GoPhish, SMTP relay tools, malicious website hosting).', completed: false });
+                tasks.push({ text: '4. Exploitation: Triggering the exploit code (Metasploit, Beef, sqlmap, Burp Suite active).', completed: false });
+                tasks.push({ text: '5. Installation: Installing persistent backdoors (PowerShell Empire, Cobalt Strike, Netcat, custom rootkits).', completed: false });
+                tasks.push({ text: '6. Command & Control: Establishing remote channel (Cobalt Strike, Sliver, Meterpreter, DNS tunneling, Mythic).', completed: false });
+                tasks.push({ text: '7. Actions on Objectives: Achieving final goal (Mimikatz, Rclone, custom scripts, encryption tools).', completed: false });
                 currentTarget.checklist = tasks;
                 saveTargetState();
             }
@@ -648,23 +688,39 @@
                 else if (i === 5 || text.includes('command and control') || text.includes('c2')) phase = 'c2';
                 else if (i === 6 || text.includes('actions on objectives')) phase = 'actions';
 
-                const el = document.createElement('div');
-                el.className = `kill-chain-item${phase ? ` kill-chain-item--${phase}` : ''}${t.completed ? ' completed' : ''}`;
-                el.innerHTML = `
-                    <div class="kill-chain-circle" onclick="toggleTask(${i})">
-                        ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
-                    </div>
-                    <div class="kill-chain-content">
-                        <span class="kill-chain-text">${t.text}</span>
-                        ${phase ? renderPhaseToolbox(phase) : ''}
-                    </div>
-                    ${phase === 'recon' ? `
-                    <div class="kill-chain-asset" aria-hidden="true">
-                        <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
-                    </div>` : ''}
-                `;
-                list.appendChild(el);
+                                                    const el = document.createElement('div');
+                  el.className = 'kill-chain-wrapper';
+                  el.style.position = 'relative';
+                  el.style.marginBottom = '8px';
+                  el.style.transition = 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+                  el.dataset.index = i;
+                  
+                  el.innerHTML = `
+                      <div class="kill-chain-item${phase ? ` kill-chain-item--${phase}` : ''}${t.completed ? ' completed' : ''}" style="margin-bottom: 0;">
+                          <div class="kill-chain-circle" onclick="toggleTask(${i})" style="z-index: 1;">
+                              ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
+                          </div>
+                          <div class="kill-chain-content" style="z-index: 1; position: relative;">
+                              <span class="kill-chain-text">${t.text}</span>
+                              ${phase ? renderPhaseToolbox(phase) : ''}
+                          </div>
+                          <div class="kill-chain-asset" aria-hidden="true" style="z-index: 1;">
+                              <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
+                          </div>
+                      </div>
+                  `;
+                  list.appendChild(el);
             });
+            
+            window.updateHugeIndexNumbers();
+            if (!window.checklistObserverInit) {
+                const cl = document.getElementById('checklistItems');
+                if (cl) {
+                    const ro = new ResizeObserver(() => window.updateHugeIndexNumbers());
+                    ro.observe(cl);
+                    window.checklistObserverInit = true;
+                }
+            }
 
             if (activeReconTool) {
                 const meta = ReconTools.TOOL_META[activeReconTool];
@@ -718,11 +774,14 @@
                                 ${g.tools.map(id => {
                                     const m = ReconTools.TOOL_META[id];
                                     return `
-                                    <div class="recon-tool-item" data-tool="${id}">
-                                        <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}')" title="Run ${m.label}">${m.label}</button>
-                                        <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
-                                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-                                        </button>
+                                    <div class="recon-tool-wrapper">
+                                        <div class="recon-tool-item" data-tool="${id}">
+                                            <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}', true)" title="Run ${m.label}">${m.label}</button>
+                                            <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
+                                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                                            </button>
+                                        </div>
+                                        <div id="inline-config-${id}" class="nmap-config-panel inline-config-panel"></div>
                                     </div>`;
                                 }).join('')}
                             </div>
@@ -760,12 +819,11 @@
         }
 
         function getActiveConfigPanel() {
-            const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
-            if (phase) {
-                const el = document.getElementById(`${phase}ConfigPanel`);
+            if (activeReconTool) {
+                const el = document.getElementById(`inline-config-${activeReconTool}`);
                 if (el) return el;
             }
-            return document.getElementById('reconConfigPanel');
+            return null;
         }
 
         function getActiveStatusBox() {
@@ -895,10 +953,10 @@
             syncReconConfigForm(toolId);
         }
 
-        function renderReconConfigPanel() {
-            if (!activeReconTool) return;
-            if (activeReconTool === 'nmap') renderNmapConfigPanel();
-            else renderGenericReconPanel(activeReconTool);
+        function renderReconConfigPanel(panel) {
+            if (!activeReconTool || !panel) return;
+            if (activeReconTool === 'nmap') renderNmapConfigPanel(panel);
+            else renderGenericReconPanel(activeReconTool, panel);
         }
 
         function syncReconConfigForm(toolId) {
@@ -921,9 +979,15 @@
         }
 
         function applyReconPreset(toolId, preset) {
+            if (toolId === 'nmap') {
+                nmapConfig = Object.assign({}, NmapConfig.NMAP_PRESETS[preset]);
+                syncNmapConfigForm();
+                return;
+            }
             const next = ReconTools.applyPreset(toolId, preset, getReconConfig(toolId));
             setReconConfig(toolId, next);
-            renderReconConfigPanel();
+            const panel = document.getElementById(`inline-config-${toolId}`);
+            if (panel) renderReconConfigPanel(panel);
         }
 
         function updateReconConfigField(toolId, key, value) {
@@ -931,7 +995,8 @@
             setReconConfig(toolId, config);
             // Re-render when mode/OS changes so incompatible fields clear in the UI
             if (key === 'mode' || key === 'os' || key === 'preset') {
-                renderReconConfigPanel();
+                const panel = document.getElementById(`inline-config-${toolId}`);
+                if (panel) renderReconConfigPanel(panel);
                 return;
             }
             refreshReconPreview(toolId);
@@ -978,13 +1043,9 @@
             // Close any open panels first when switching phases/tools
             document.querySelectorAll('.nmap-config-panel').forEach(p => p.classList.remove('open'));
 
-            const meta = toolId ? ReconTools.TOOL_META[toolId] : null;
-            const phase = meta?.phase || 'recon';
-            const panel = document.getElementById(phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
-                || getActiveConfigPanel();
-            if (!panel) return;
+            const panel = toolId ? document.getElementById(`inline-config-${toolId}`) : null;
 
-            if (forceClose || !toolId) {
+            if (forceClose || !toolId || !panel) {
                 activeReconTool = null;
                 document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
                 return;
@@ -1001,7 +1062,7 @@
             document.querySelectorAll('.btn-recon-config').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.tool === toolId);
             });
-            renderReconConfigPanel();
+            renderReconConfigPanel(panel);
             if (toolId === 'nmap') updateNmapConnectivityStatus();
             else updateReconConnectivityStatus(toolId);
         }
@@ -1020,9 +1081,9 @@
             box.innerHTML = result.warnings.slice(0, 2).map(w => `<span class="nmap-status-info">${w}</span>`).join(' ');
         }
 
-        async function runReconTool(toolId) {
+        async function runReconTool(toolId, isDefaultClick = false) {
             if (toolId === 'nmap') {
-                runNmapScan();
+                runNmapScan(isDefaultClick);
                 return;
             }
             const { ip, name } = getReconTargetContext();
@@ -1091,15 +1152,13 @@
             if (!section) return;
             const willOpen = !section.classList.contains('open');
             section.classList.toggle('open', willOpen);
-            section.querySelector('.nmap-accordion-toggle')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
             const body = section.querySelector('.nmap-accordion-body');
             if (body) body.hidden = !willOpen;
             nmapSectionExpanded[id] = willOpen;
             localStorage.setItem('nmapSectionExpanded', JSON.stringify(nmapSectionExpanded));
         }
 
-        function renderNmapConfigPanel() {
-            const panel = document.getElementById('reconConfigPanel') || getActiveConfigPanel();
+        function renderNmapConfigPanel(panel) {
             if (!panel) return;
             nmapSectionExpanded = loadNmapSectionExpanded();
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
@@ -1114,7 +1173,6 @@
                     </div>
                     <div class="nmap-panel-header-actions">
                         <span class="nmap-valid-badge ${validation.valid ? 'ok' : 'bad'}">${validation.valid ? 'Valid' : 'Invalid'}</span>
-                        <button class="nmap-panel-close" onclick="toggleReconConfig('', true)" title="Close">×</button>
                     </div>
                 </div>
 
@@ -1497,9 +1555,9 @@
             return getFirstPaneId(node.children?.[0]);
         }
 
-        function sendToActivePane(command, retries = 20) {
+        function sendToActivePane(command, retries = 40) {
             const pane = getActiveTerminalPane();
-            if (pane?.ws?.readyState === WebSocket.OPEN) {
+            if (pane?.ws?.readyState === WebSocket.OPEN && pane.isReadyToReceive) {
                 pane.ws.send(JSON.stringify({ type: 'input', data: command }));
                 return true;
             }
@@ -1530,10 +1588,7 @@
         }
 
         async function proceedWithExecution(toolName, command, tabLabel) {
-            // 2. Add to checklist
-            await addChecklistTaskWithDelay(`Run ${toolName} on ${document.getElementById('wsTargetIp')?.textContent || 'Target'} via ${activeExecutionContext}`);
-            
-            // 3. Execution
+            // Execution
             if (!isTerminalVisible) toggleTerminalView();
             if (terminalTabs.length === 0) createTerminalTab(tabLabel || toolName);
             
@@ -1599,19 +1654,22 @@
             }
         }
 
-        async function runNmapScan() {
+        async function runNmapScan(isDefaultClick = false) {
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
             if (!ip) {
                 alert('Set a target IP before running nmap.');
                 return;
             }
 
-            nmapConfig = NmapConfig.loadNmapConfig();
-            let result = NmapConfig.validateNmapConfig(nmapConfig, ip);
-            if (!result.valid) {
-                alert('Fix validation errors before running the scan:\n\n' + result.errors.join('\n'));
-                refreshNmapPreview();
-                return;
+            let result = null;
+            if (!isDefaultClick) {
+                nmapConfig = NmapConfig.loadNmapConfig();
+                result = NmapConfig.validateNmapConfig(nmapConfig, ip);
+                if (!result.valid) {
+                    alert('Fix validation errors before running the scan:\n\n' + result.errors.join('\n'));
+                    refreshNmapPreview();
+                    return;
+                }
             }
 
             if (!vpnStatus.connected) {
@@ -1657,7 +1715,7 @@
                     alert('Could not prepare Nmap: ' + e.message);
                     return;
                 }
-                finalCommand = NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+                finalCommand = isDefaultClick ? `${nmapBin} ${ip}` : NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
             } else {
                 // WSL or Bash
                 nmapBin = 'nmap';
@@ -1665,10 +1723,10 @@
                 if (box) box.innerHTML = `<span class="nmap-status-ok">Nmap: Native Linux</span>`;
                 
                 // For Linux, wrap the command in an auto-installer check
-                const baseCommand = NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+                const baseCommand = isDefaultClick ? `${nmapBin} ${ip}` : NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
                 // Windows -sS relies on Npcap, on Linux -sS requires root. We'll just run it with sudo if -sS or other privileged flags are used.
                 // Or simply always use sudo for nmap to be safe in Kali since SYN scan is default for root.
-                const needsSudo = result.config.synScan || result.config.osDetection || result.config.udpScan;
+                const needsSudo = !isDefaultClick && (result.config.synScan || result.config.osDetection || result.config.udpScan);
                 const cmdWithSudo = needsSudo ? `sudo ${baseCommand}` : baseCommand;
                 
                 finalCommand = `if ! command -v nmap &> /dev/null; then echo -e "\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; ${cmdWithSudo}`;
@@ -1726,6 +1784,35 @@
         // VPN operations
         async function connectVpn(file) {
             activeVpnFile = file;
+
+            if (activeExecutionContext === 'wsl' || activeExecutionContext === 'bash') {
+                const useWslVpn = confirm(
+                    "WSL Networking Notice:\n\n" +
+                    "To access the CTF VPN from WSL, your Windows WSL MUST be configured with a bridged connection in .wslconfig.\n\n" +
+                    "If you don't have a bridged connection, your WSL tools will NOT be able to reach the VPN target.\n\n" +
+                    "Do you want to run OpenVPN directly inside the WSL terminal instead of Windows?\n" +
+                    "(OK = Run in WSL Terminal | Cancel = Connect in Windows)"
+                );
+
+                if (useWslVpn) {
+                    try {
+                        const res = await fetch('/api/bounty/vpn/wslpath', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ ovpnFile: file, wsId: currentWorkspace?.id })
+                        });
+                        const data = await res.json();
+                        if (data.wslPath) {
+                            const cmd = `if ! command -v openvpn &> /dev/null; then echo -e "\\e[33m[!] OpenVPN not found. Installing...\\e[0m"; sudo apt-get update && sudo apt-get install -y openvpn; clear; fi; sudo openvpn --config "${data.wslPath}"`;
+                            await executeToolAutomated('OpenVPN', cmd, 'VPN Connection');
+                            return; // skip Windows VPN connection
+                        }
+                    } catch (e) {
+                        console.error('Failed to get WSL path for ovpn', e);
+                    }
+                }
+            }
+
             try {
                 const res = await fetch('/api/bounty/vpn/connect', {
                     method: 'POST',
@@ -2186,7 +2273,7 @@
                     if (activePane && activePane.shell !== activeExecutionContext) {
                         createTerminalTab();
                     } else {
-                        setTimeout(() => resizeAllPanes(), 400);
+                        setTimeout(() => resizeAllPanes(), 150);
                     }
                 }
                 const sidebar = document.getElementById('terminalTreeSidebar');
@@ -2225,7 +2312,7 @@
             const activeBtn = document.querySelector(`.dock-btn[title="${titleMap[dock]}"]`);
             if (activeBtn) activeBtn.classList.add('active');
 
-            setTimeout(() => resizeAllPanes(), 450);
+            setTimeout(() => resizeAllPanes(), 150);
         }
 
         // --- Tabs ---
@@ -2319,24 +2406,14 @@
         // --- Panes ---
         let selectedShellValue = 'powershell';
 
-        function toggleShellDropdown() {
-            const list = document.getElementById('shellDropdownList');
-            list.style.display = list.style.display === 'none' ? 'block' : 'none';
-        }
-
-        function selectShell(value, name) {
-            selectedShellValue = value;
-            const btn = document.getElementById('activeShellBtn');
-            const list = document.getElementById('shellDropdownList');
-            
-            // Get icon from the corresponding option
-            const option = Array.from(list.querySelectorAll('.shell-option')).find(el => el.textContent.includes(name));
-            if (option) {
-                const iconSvg = option.querySelector('svg').outerHTML;
-                btn.innerHTML = `${iconSvg} <span>${name}</span> <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
-            }
-            list.style.display = 'none';
-        }
+        window.setTargetShell = function(shell) {
+            selectedShellValue = shell;
+            activeExecutionContext = shell;
+            document.querySelectorAll('.shell-launch-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('onclick').includes(shell));
+            });
+            console.log("Target environment set to:", shell);
+        };
 
         // Close dropdown when clicking outside
         document.addEventListener('click', (e) => {
@@ -2675,36 +2752,51 @@
 
         function buildTreeDOM(node, tabId, depth = 0) {
             const div = document.createElement('div');
-            div.className = 'tree-node';
-            div.style.marginLeft = `${depth * 10}px`;
+            div.className = 'tree-node-wrapper';
             
+            // For classic tree view indent, we can use padding or margin.
+            // A left border can simulate the tree branch.
+            const indentHTML = depth > 0 ? `<div class="tree-indent" style="width: ${depth * 12}px; border-left: 1px solid rgba(255,255,255,0.1); margin-left: 6px;"></div>` : '';
+
             if (node.type === 'pane') {
                 const tab = terminalTabs.find(t => t.id === tabId);
                 const pane = tab?.panes.find(p => p.id === node.paneId);
                 if (!pane) return div;
                 const status = getPaneStatusClass(pane);
                 div.innerHTML = `
-                    <div class="tree-node-content tree-pane-active" data-pane-id="${pane.id}">
-                        <div class="tree-node-main" onclick="focusPane('${tabId}', '${pane.id}')">
-                            <span class="tree-status-dot ${status}"></span>
-                            <span class="tree-node-icon">${getShellLabel(pane.shell).slice(0, 2).toUpperCase()}</span>
-                            <span class="tree-node-label">${pane.label || getShellLabel(pane.shell)}</span>
-                            <span class="tree-node-id">${pane.id.replace('pane-', '#')}</span>
-                        </div>
-                        <div class="tree-node-actions">
-                            <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to background">BG</button>
-                            <button onclick="closeTabPane('${tabId}', '${pane.id}')" title="Close pane">×</button>
+                    <div style="display:flex; width:100%;">
+                        ${indentHTML}
+                        <div class="tree-node-content tree-pane-active" data-pane-id="${pane.id}" style="flex:1;">
+                            <div class="tree-node-main" onclick="focusPane('${tabId}', '${pane.id}')">
+                                <span class="tree-status-dot ${status}"></span>
+                                <span class="tree-node-icon">${getShellLabel(pane.shell).slice(0, 2).toUpperCase()}</span>
+                                <span class="tree-node-label">${pane.label || getShellLabel(pane.shell)}</span>
+                                <span class="tree-node-id">${pane.id.replace('pane-', '#')}</span>
+                            </div>
+                            <div class="tree-node-actions">
+                                <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to background">BG</button>
+                                <button onclick="closeTabPane('${tabId}', '${pane.id}')" title="Close pane">×</button>
+                            </div>
                         </div>
                     </div>
                 `;
                 bindPaneDrag(div.querySelector('.tree-node-content'), { source: 'tab', tabId, paneId: pane.id });
             } else {
+                const isRow = node.type === 'row';
+                const layoutIcon = isRow 
+                    ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`
+                    : `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`;
+                
                 div.innerHTML = `
-                    <div class="tree-node-content tree-split-node">
-                        <span class="tree-split-label">${node.type === 'row' ? 'Horizontal split' : 'Vertical split'}</span>
-                        <span class="tree-split-count">${getPaneIdsInNode(node).length} panes</span>
+                    <div style="display:flex; width:100%;">
+                        ${indentHTML}
+                        <div class="tree-node-content tree-split-node" style="flex:1;">
+                            <span style="display:flex; align-items:center; color:#a1a1aa; margin-right:4px;">${layoutIcon}</span>
+                            <span class="tree-split-label">${isRow ? 'H-Split' : 'V-Split'}</span>
+                            <span class="tree-split-count">${getPaneIdsInNode(node).length} panes</span>
+                        </div>
                     </div>
-                    <div class="tree-children"></div>
+                    <div class="tree-children" style="display:flex; flex-direction:column;"></div>
                 `;
                 const container = div.querySelector('.tree-children');
                 node.children.forEach(child => container.appendChild(buildTreeDOM(child, tabId, depth + 1)));
@@ -2947,6 +3039,7 @@
                 pane.ws.send(JSON.stringify({ type: 'resize', cols: pane.term.cols, rows: pane.term.rows }));
             };
             pane.ws.onmessage = (event) => {
+                pane.isReadyToReceive = true;
                 if (typeof event.data === 'string') {
                     try {
                         const parsed = JSON.parse(event.data);
@@ -3653,41 +3746,253 @@ window.closeNotebookModal = function() {
     document.getElementById('notebookModal').style.display = 'none';
 };
 
+window.currentPage = 1;
+
+window.flipPage = function(e, isFlippingLeft, pageNum) {
+    if (!e) return;
+    const isOdd = pageNum % 2 !== 0;
+    
+    if (isFlippingLeft) {
+        e.classList.add('left-side');
+        // Flipping to the left side: Z becomes positive to stack properly, rotateY applied
+        if (isOdd) {
+            e.style.transform = `translatez(${pageNum}px) rotatey(-180deg)`;
+        } else {
+            e.style.transform = `translatez(${pageNum}px) scalex(-1) translatex(100%) rotatey(180deg)`;
+        }
+    } else {
+        e.classList.remove('left-side');
+        // Flipping back to the right side
+        if (isOdd) {
+            e.style.transform = `translatez(-${pageNum}px)`;
+        } else {
+            e.style.transform = `translatez(-${pageNum}px) scalex(-1) translatex(100%)`;
+        }
+    }
+};
+
+window.movePage = function(e, page) {
+    if (page == window.currentPage) {
+        window.currentPage += 2;
+        window.flipPage(e, true, page);
+        if (e.nextElementSibling) window.flipPage(e.nextElementSibling, true, page + 1);
+    } else if (page == window.currentPage - 1) {
+        window.currentPage -= 2;
+        window.flipPage(e, false, page);
+        if (e.previousElementSibling) window.flipPage(e.previousElementSibling, false, page - 1);
+    }
+};
+
 window.renderNotebook = function() {
-    const container = document.getElementById('notebookEntriesContainer');
+    const container = document.getElementById('notebookBookContainer');
+    if (!container) return;
     container.innerHTML = '';
-    if (!currentTarget || !currentTarget.notebook || currentTarget.notebook.length === 0) {
-        container.innerHTML = '<div style="color: #a1a1aa; font-size: 13px; text-align: center; padding: 20px;">No notebook entries yet. Results will automatically save here.</div>';
-        return;
+    
+    const entries = (currentTarget && currentTarget.notebook) ? currentTarget.notebook : [];
+    
+    // Page 1 & 2: Cover Front and Inside Cover
+    let html = `
+        <div class="page cover-front" onclick="window.movePage(this, 1)" style="transform-origin: 0% 50%; transform: translatez(-1px); z-index: 100;">
+            <h1>${currentTarget ? currentTarget.name : 'Target'}</h1>
+            <div class="hat"><i class="fab fa-pied-piper-hat"></i></div>
+            <h2>Workspace Notebook</h2>
+        </div>
+        <div class="page cover-front" onclick="window.movePage(this, 2)" style="transform-origin: 100% 50%; transform: translatez(-2px) scalex(-1) translatex(100%); background: #9bc8d6; z-index: 99;">
+        </div>
+    `;
+    
+    // Dynamic Entries
+    const totalPages = entries.length > 0 ? entries.length : 1; // at least one page if empty
+    
+    if (entries.length === 0) {
+        html += `
+        <div class="page text-page" onclick="window.movePage(this, 3)" style="transform-origin: 0% 50%; transform: translatez(-3px); z-index: 98; background: #f5f5f5;">
+            <div class="page-content" style="padding: 5% 4% 4% 5%;">
+                <p>No notebook entries yet. Results will automatically save here.</p>
+            </div>
+        </div>
+        <div class="page text-page" onclick="window.movePage(this, 4)" style="transform-origin: 100% 50%; transform: translatez(-4px) scalex(-1) translatex(100%); z-index: 97; background: #f5f5f5;">
+            <div class="page-content" style="padding: 5% 5% 4% 4%;"></div>
+        </div>`;
+    } else {
+        entries.forEach((entry, idx) => {
+            const pageNum = idx + 3; // 1 and 2 are cover
+            const zIndex = 100 - pageNum; // Decrease z-index so back pages are underneath
+            const isOdd = pageNum % 2 !== 0;
+            
+            const transform = isOdd 
+                ? `transform-origin: 0% 50%; transform: translatez(-${pageNum}px);` 
+                : `transform-origin: 100% 50%; transform: translatez(-${pageNum}px) scalex(-1) translatex(100%);`;
+            
+            const padding = isOdd ? '5% 4% 4% 5%' : '5% 5% 4% 4%';
+            
+            // Just alternating colors for pages slightly
+            const bg = (pageNum % 20 < 10) ? '#f5f5f5' : '#ccc';
+            
+            const contentHtml = isOdd ? 
+                `<h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre>` :
+                `<!-- If you wanted text to span, you'd split it, but we use scrollable pages --><h2 style="transform: scaleX(-1);">${entry.title}</h2><p style="transform: scaleX(-1); font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre style="transform: scaleX(-1);">${entry.content}</pre>`; // For even pages, we must counter-scale the content so it's readable, since the page itself has scalex(-1)
+
+            html += `
+            <div class="page text-page" onclick="window.movePage(this, ${pageNum})" style="${transform} z-index: ${zIndex}; background: ${bg};">
+                <div class="page-content" style="padding: ${padding};">
+                    ${isOdd ? 
+                    `<h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre>` 
+                    : 
+                    `<div style="transform: scaleX(-1);"><h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre></div>`
+                    }
+                </div>
+            </div>`;
+        });
+        
+        // Add one blank page at the end if we ended on an odd page, to make a full spread
+        if ((entries.length + 2) % 2 !== 0) {
+            const pageNum = entries.length + 3;
+            const zIndex = 100 - pageNum;
+            const bg = (pageNum % 20 < 10) ? '#f5f5f5' : '#ccc';
+            const transform = `transform-origin: 100% 50%; transform: translatez(-${pageNum}px) scalex(-1) translatex(100%);`;
+            html += `
+            <div class="page text-page" onclick="window.movePage(this, ${pageNum})" style="${transform} z-index: ${zIndex}; background: ${bg};">
+                <div class="page-content" style="padding: 5% 5% 4% 4%;"></div>
+            </div>`;
+        }
     }
     
-    [...currentTarget.notebook].reverse().forEach(entry => {
-        const div = document.createElement('div');
-        div.style.background = 'rgba(255,255,255,0.03)';
-        div.style.border = '1px solid rgba(255,255,255,0.05)';
-        div.style.borderRadius = '6px';
-        div.style.padding = '12px';
-        div.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px;">
-                <strong style="color: #fff; font-size: 14px;">${entry.title}</strong>
-                <span style="color: #a1a1aa; font-size: 11px;">${new Date(entry.timestamp).toLocaleString()}</span>
-            </div>
-            <div style="color: #d4d4d8; font-size: 13px; white-space: pre-wrap; font-family: monospace;">${entry.content}</div>
-        `;
-        container.appendChild(div);
+    // Add extra padding pages for the back cover illusion
+    const lastPageIdx = (entries.length > 0) ? (entries.length % 2 === 0 ? entries.length + 3 : entries.length + 4) : 5;
+    
+    html += `
+    <div class="page cover-front" onclick="window.movePage(this, ${lastPageIdx})" style="transform-origin: 0% 50%; transform: translatez(-${lastPageIdx}px); z-index: 10; background: #9bc8d6;"></div>
+    <div class="page cover-front" onclick="window.movePage(this, ${lastPageIdx + 1})" style="transform-origin: 100% 50%; transform: translatez(-${lastPageIdx + 1}px) scalex(-1) translatex(100%); z-index: 9;"></div>
+    `;
+    
+    container.innerHTML = html;
+    
+    // Auto-apply left-side class based on currentPage
+    const pages = container.querySelectorAll('.page');
+    pages.forEach((p, i) => {
+        const pageNum = i + 1;
+        if (pageNum < window.currentPage) {
+            window.flipPage(p, true, pageNum);
+        } else {
+            window.flipPage(p, false, pageNum);
+        }
     });
 };
 
-window.saveToNotebook = function(title, content) {
-    if (!currentTarget) return;
-    if (!currentTarget.notebook) currentTarget.notebook = [];
-    currentTarget.notebook.push({
-        title,
-        content,
-        timestamp: Date.now()
-    });
-    saveWorkspaceState();
+
+
+window.openNotebookPage = async function() {
+    if (!currentTarget || !currentWorkspace) return;
+    const bookId = 'b_ws_' + currentTarget.id;
+    
+    try {
+        const res = await fetch('/api/notebook/state');
+        const state = res.ok ? await res.json() : { books: [], groups: [], notes: [] };
+        
+        let stateChanged = false;
+        if (!state.books) state.books = [];
+        if (!state.groups) state.groups = [];
+        
+        let book = state.books.find(b => b.id === bookId);
+        if (!book) {
+            book = { id: bookId, name: currentWorkspace.name + ' - ' + currentTarget.name, createdAt: Date.now() };
+            state.books.push(book);
+            state.groups.push({ id: 'g_recon_' + currentTarget.id, bookId, name: 'Reconnaissance', parentId: null });
+            state.groups.push({ id: 'g_exploit_' + currentTarget.id, bookId, name: 'Exploitation', parentId: null });
+            state.groups.push({ id: 'g_notes_' + currentTarget.id, bookId, name: 'General Notes', parentId: null });
+            stateChanged = true;
+        }
+        
+        if (stateChanged) {
+            await fetch('/api/notebook/state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(state)
+            });
+        }
+    } catch (e) {
+        console.error('Failed to init notebook:', e);
+    }
+    
+    window.open(`../notebook/index.html?bookId=${bookId}&returnUrl=${encodeURIComponent(window.location.href)}`, '_self');
 };
+
+
+window.saveToNotebook = async function(title, content) {
+    if (!currentTarget || !currentWorkspace) return;
+    const bookId = 'b_ws_' + currentTarget.id;
+    const groupId = 'g_recon_' + currentTarget.id;
+    
+    try {
+        const res = await fetch('/api/notebook/state');
+        const state = res.ok ? await res.json() : { books: [], groups: [], notes: [] };
+        
+        let stateChanged = false;
+        
+        if (!state.books) state.books = [];
+        if (!state.groups) state.groups = [];
+        if (!state.notes) state.notes = [];
+        
+        // Ensure Book exists
+        let book = state.books.find(b => b.id === bookId);
+        if (!book) {
+            book = { id: bookId, name: currentWorkspace.name + ' - ' + currentTarget.name, createdAt: Date.now() };
+            state.books.push(book);
+            state.groups.push({ id: groupId, bookId, name: 'Reconnaissance', parentId: null });
+            state.groups.push({ id: 'g_exploit_' + currentTarget.id, bookId, name: 'Exploitation', parentId: null });
+            state.groups.push({ id: 'g_notes_' + currentTarget.id, bookId, name: 'General Notes', parentId: null });
+            stateChanged = true;
+        }
+        
+        // Find existing note
+        let note = state.notes.find(n => n.bookId === bookId && n.title === title);
+        let noteChanged = false;
+        
+        if (note) {
+            const existingLines = new Set(note.content.split('\n').map(l => l.trim()));
+            const newLines = content.split('\n');
+            let mergedContent = note.content;
+            
+            newLines.forEach(line => {
+                if (line.trim() && !existingLines.has(line.trim())) {
+                    mergedContent += '\n' + line;
+                    existingLines.add(line.trim());
+                    noteChanged = true;
+                }
+            });
+            
+            if (noteChanged) {
+                note.content = mergedContent;
+                note.updatedAt = Date.now();
+                stateChanged = true;
+            }
+        } else {
+            note = {
+                id: 'n_' + Date.now() + Math.random().toString(36).substring(2,7),
+                bookId,
+                groupId,
+                title,
+                content,
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            };
+            state.notes.push(note);
+            stateChanged = true;
+        }
+        
+        if (stateChanged) {
+            await fetch('/api/notebook/state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(state)
+            });
+        }
+    } catch (e) {
+        console.error('Failed to save to notebook API:', e);
+    }
+};
+
 
 window.addManualNotebookEntry = function() {
     const input = document.getElementById('notebookManualEntry');
@@ -3723,3 +4028,276 @@ window.generateAiTip = function(toolName) {
     } catch(e) {}
 };
 
+
+
+// ResizeObserver to track layout changes and update huge numbers
+let checklistObserver = null;
+
+
+let isScrolling = false;
+
+window.determineActiveSection = function() {
+    const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
+    if (!items.length) return;
+    
+    const centerY = window.innerHeight / 2;
+    const container = document.getElementById('hugeIndexContainer');
+    const maxDist = 350; // Pixels distance where highlight completely fades out
+    
+    let closestIndex = -1;
+    let minDistance = Infinity;
+
+    // Calculate continuous fade and find closest
+    items.forEach((item, i) => {
+        const rect = item.getBoundingClientRect();
+        const itemCenterY = rect.top + (rect.height / 2);
+        
+        let distance = Math.abs(centerY - itemCenterY);
+        
+        // Special case: Focus on the header when at the very top of the page
+        if (i === 0 && window.scrollY < 150) {
+            distance = 0;
+        }
+        
+        // Find closest for discrete margins
+        if (distance < minDistance) {
+            minDistance = distance;
+            closestIndex = i;
+        }
+
+        // Calculate fade factor (1 at center, 0 at maxDist)
+        if (distance > maxDist) distance = maxDist;
+        const factor = 1 - (distance / maxDist);
+        const easeFactor = factor * factor; // Smoother curve
+
+        // Continuous styles
+        const scale = 0.94 + (easeFactor * 0.06); 
+        item.style.transform = `scale(${scale})`;
+        
+        const numEl = container ? container.children[i] : null;
+        if (numEl) {
+            const opacity = 0.02 + (easeFactor * 0.10); 
+            const glowRadius = easeFactor * 40;
+            const glowAlpha = easeFactor * 0.9;
+            
+            // White highlight as requested
+            numEl.style.color = `rgba(255, 255, 255, ${opacity})`;
+            if (easeFactor > 0.05) {
+                numEl.style.textShadow = 'none';
+            } else {
+                numEl.style.textShadow = 'none';
+            }
+            numEl.style.transform = `translateY(-50%) translate(${window.indexLayoutSettings.offsetX}px, ${window.indexLayoutSettings.offsetY}px) scale(${(1 + (easeFactor * 0.05)) * window.indexLayoutSettings.scale})`;
+        }
+    });
+
+    // Massive margins and blur for inactive items to create a 'centered page view'
+    items.forEach((item, i) => {
+        // Continuous blur
+        const rect = item.getBoundingClientRect();
+        const itemCenterY = rect.top + (rect.height / 2);
+        let distance = Math.abs(centerY - itemCenterY);
+        if (distance > maxDist) distance = maxDist;
+        const factor = 1 - (distance / maxDist);
+        const easeFactor = factor * factor;
+        
+        const blurAmount = (1 - easeFactor) * 12; // up to 12px blur
+        item.style.filter = `blur(${blurAmount}px)`;
+        item.style.opacity = 0.15 + (easeFactor * 0.85);
+        
+        // Push siblings far away to isolate the active one
+        if (i === closestIndex) {
+            item.style.zIndex = '10';
+            item.style.marginTop = '150px';
+            item.style.marginBottom = '150px';
+        } else {
+            item.style.zIndex = '1';
+            item.style.marginTop = '16px';
+            item.style.marginBottom = '16px';
+        }
+    });
+    
+    isScrolling = false;
+};
+
+// Listen to scroll globally
+let scrollSnapTimeout = null;
+
+window.addEventListener('scroll', () => {
+    if (!isScrolling) {
+        window.requestAnimationFrame(window.determineActiveSection);
+        isScrolling = true;
+    }
+    
+    // Smooth JS Scroll Snapping when scrolling stops
+    clearTimeout(scrollSnapTimeout);
+    scrollSnapTimeout = setTimeout(() => {
+        const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
+        if (!items.length) return;
+        
+        const centerY = window.innerHeight / 2;
+        let closestItem = null;
+        let minDistance = Infinity;
+        
+        items.forEach((item) => {
+            const rect = item.getBoundingClientRect();
+            const itemCenterY = rect.top + (rect.height / 2);
+            const distance = Math.abs(centerY - itemCenterY);
+            if (distance < minDistance) {
+                minDistance = distance;
+                closestItem = item;
+            }
+        });
+        
+        // If the closest item is not perfectly centered, snap it to center
+        if (closestItem && minDistance > 5) {
+            if (window.scrollY > 100) {
+                closestItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+    }, 200);
+}, { passive: true });
+
+
+window.updateHugeIndexNumbers = function() {
+    const wsView = document.getElementById('workspaceView');
+    if (!wsView) return;
+    
+    if (window.itemViewObserver) {
+        window.itemViewObserver.disconnect();
+    }
+    
+
+    wsView.style.position = 'relative';
+    wsView.style.paddingLeft = '110px'; 
+    
+    let container = document.getElementById('hugeIndexContainer');
+    if (!container) {
+        container = document.createElement('div');
+        container.id = 'hugeIndexContainer';
+        container.style.position = 'absolute';
+        container.style.top = '0';
+        container.style.left = '40px';
+           // Sit safely inside the padded area
+        container.style.width = '60px';
+
+        container.style.height = '100%';
+        container.style.pointerEvents = window.isEditingIndexLayout ? 'auto' : 'none';
+        container.style.zIndex = '-1';
+          container.style.cursor = window.isEditingIndexLayout ? 'grab' : 'default';
+        wsView.appendChild(container);
+        window.determineActiveSection();
+    }
+    
+    container.innerHTML = '';
+    
+    const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
+    const wsRect = wsView.getBoundingClientRect();
+    
+    items.forEach((item, i) => {
+        const rect = item.getBoundingClientRect();
+        const num = document.createElement('div');
+        num.innerText = i + 1;
+        num.style.position = 'absolute';
+        
+        // Calculate Y position relative to workspaceView
+        const top = rect.top - wsRect.top + (rect.height / 2);
+        
+        num.style.top = top + 'px';
+        num.style.transform = 'translateY(-50%)';
+        num.style.fontSize = '80px';
+        num.style.fontWeight = '900';
+        num.style.color = 'rgba(255,255,255,0.06)';
+        num.style.textShadow = 'none';
+        num.style.fontFamily = "'Inter', sans-serif";
+        num.style.transition = 'all 0.4s ease';
+        container.appendChild(num);
+        
+        // No need for observer, handled by scroll event
+    });
+};
+
+
+
+// --- Index Layout Editor ---
+window.toggleIndexEditor = function() {
+    window.isEditingIndexLayout = !window.isEditingIndexLayout;
+    const btn = document.getElementById('btnEditIndexLayout');
+    const container = document.getElementById('hugeIndexContainer');
+    
+    if (window.isEditingIndexLayout) {
+        btn.textContent = 'Save Layout';
+        btn.style.background = '#10b981';
+        if (container) {
+            container.style.pointerEvents = 'auto';
+            container.style.cursor = 'grab';
+            container.style.border = '2px dashed rgba(255,255,255,0.3)';
+            container.style.backgroundColor = 'rgba(255,255,255,0.05)';
+        }
+    } else {
+        btn.textContent = 'Edit Layout';
+        btn.style.background = '#4f46e5';
+        localStorage.setItem('indexLayoutSettings', JSON.stringify(window.indexLayoutSettings));
+        if (container) {
+            container.style.pointerEvents = 'none';
+            container.style.cursor = 'default';
+            container.style.border = 'none';
+            container.style.backgroundColor = 'transparent';
+        }
+    }
+};
+
+window.initIndexEditor = function() {
+    // Edit button removed per user request
+    
+    // Drag Logic
+    let isDragging = false;
+    let startX, startY;
+    let initialOffsetX, initialOffsetY;
+    
+    document.addEventListener('mousedown', (e) => {
+        if (!window.isEditingIndexLayout) return;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && container.contains(e.target)) {
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            initialOffsetX = window.indexLayoutSettings.offsetX;
+            initialOffsetY = window.indexLayoutSettings.offsetY;
+            container.style.cursor = 'grabbing';
+        }
+    });
+    
+    document.addEventListener('mousemove', (e) => {
+        if (!isDragging || !window.isEditingIndexLayout) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        
+        window.indexLayoutSettings.offsetX = initialOffsetX + dx;
+        window.indexLayoutSettings.offsetY = initialOffsetY + dy;
+        window.determineActiveSection(); // Force UI update
+    });
+    
+    document.addEventListener('mouseup', () => {
+        isDragging = false;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && window.isEditingIndexLayout) container.style.cursor = 'grab';
+    });
+    
+    // Scroll Logic for Resize
+    document.addEventListener('wheel', (e) => {
+        if (!window.isEditingIndexLayout) return;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && container.contains(e.target)) {
+            e.preventDefault(); // Stop page scroll
+            if (e.deltaY < 0) {
+                window.indexLayoutSettings.scale += 0.05;
+            } else {
+                window.indexLayoutSettings.scale = Math.max(0.1, window.indexLayoutSettings.scale - 0.05);
+            }
+            window.determineActiveSection(); // Force UI update
+        }
+    }, { passive: false });
+};
+
+document.addEventListener('DOMContentLoaded', window.initIndexEditor);

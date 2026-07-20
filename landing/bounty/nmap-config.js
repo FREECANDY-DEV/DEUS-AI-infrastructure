@@ -44,6 +44,11 @@
     ];
 
     const NMAP_PRESETS = {
+        'basic': {
+            preset: 'basic', skipPing: false, version: false, aggressive: false,
+            synScan: false, connectScan: false, scriptMode: 'none', customScripts: [],
+            timing: '', topPorts: '', portRange: '', extraArgs: '',
+        },
         'lab-default': {
             preset: 'lab-default', skipPing: true, version: true, aggressive: false,
             synScan: false, connectScan: false, scriptMode: 'default', customScripts: [],
@@ -83,7 +88,7 @@
     };
 
     function defaultConfig() {
-        return { ...NMAP_PRESETS['lab-default'], customScripts: [] };
+        return { ...NMAP_PRESETS['basic'], customScripts: [] };
     }
 
     function loadNmapConfig() {
@@ -243,14 +248,26 @@
         if (c.portRange) parts.push('-p', c.portRange.replace(/\s+/g, ''));
         else if (c.topPorts) parts.push('--top-ports', String(c.topPorts).trim());
 
-        const safeExtra = String(c.extraArgs || '').trim().split(/\s+/).filter(t => {
-            const flag = t.split('=')[0];
-            return SAFE_EXTRA_FLAGS.has(flag) || flag.startsWith('--script-args');
-        });
-        parts.push(...safeExtra);
+        if (c.extraArgs) {
+            const extra = String(c.extraArgs).trim();
+            if (extra) parts.push(extra);
+        }
+
         parts.push(ip);
 
-        return parts.join(' ');
+        // Add automated webhook save for DEUS notebook
+        // This writes output to a temporary file, then curls it to the backend auto-save endpoint
+        const targetIpClean = String(ip).replace(/[^a-zA-Z0-9.-]/g, '_');
+        const tmpFile = `/tmp/nmap_${targetIpClean}_${Date.now()}.txt`;
+        
+        let cmd = parts.join(' ');
+        
+        // Append the webhook hook chain
+        const workspaceId = typeof currentTarget !== 'undefined' && currentTarget ? currentTarget.id : 'unknown';
+        const webhookCmd = `; curl -s -X POST -H "Content-Type: text/plain" --data-binary @${tmpFile} "http://localhost:3001/api/notebook/auto-save?ws=${workspaceId}&tool=nmap" > /dev/null &`;
+        
+        // Return the modified command
+        return `${cmd} -oN ${tmpFile}${webhookCmd}`;
     }
 
     function getScriptCatalogFlat() {

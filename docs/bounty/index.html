@@ -13,6 +13,7 @@
     <script src="recon-tools-config.js"></script>
     <script src="../shared/vendor/xterm/xterm.js"></script>
     <script src="../shared/vendor/xterm/xterm-addon-fit.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
     <!-- SVG Liquid Glass filters (ekino / feDisplacementMap refraction) -->
@@ -132,12 +133,18 @@
                 <!-- Left details panel -->
                 <div class="workspace-panel">
                     
-                    <div class="workspace-header-details">
-                        <div class="detail-meta-group">
-                            <h2 class="detail-meta-title" id="wsTitle">TryHackMe</h2>
-                            <span class="detail-meta-subtitle" id="wsSubtitle">Room: Advent of Cyber</span>
+                    <div class="workspace-header-details" style="display: flex; justify-content: space-between; width: 100%;">
+                        <div style="display: flex; gap: 12px; align-items: center;">
+                            <div class="detail-meta-group">
+                                <h2 class="detail-meta-title" id="wsTitle">TryHackMe</h2>
+                                <span class="detail-meta-subtitle" id="wsSubtitle">Room: Advent of Cyber</span>
+                            </div>
+                            <div id="wsTypeBadge" class="type-badge" style="position:relative; top:0; left:0;">THM</div>
                         </div>
-                        <div id="wsTypeBadge" class="type-badge" style="position:relative; top:0; left:0;">THM</div>
+                        <button class="btn-add-task-inline" onclick="openWorkspaceNotebookInFullApp()" style="background: rgba(99, 102, 241, 0.15); border-color: rgba(99, 102, 241, 0.4); color: #818cf8; padding: 4px 12px;">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+                            Notebook
+                        </button>
                     </div>
 
                     <!-- Target Scope/IP -->
@@ -172,6 +179,9 @@
                     </div>
 
                 </div>
+
+                </div>
+
 
 
             </div>

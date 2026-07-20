@@ -77,7 +77,21 @@ function App() {
   const [chatWidth, setChatWidth] = useState(450);
   
   const [workspacePath, setWorkspacePath] = useState('');
-  const [currentChatId, setCurrentChatId] = useState(null);
+  const [currentChatId, setCurrentChatId] = useState(() => {
+      try { 
+          const saved = localStorage.getItem('deus_current_chat_id');
+          if (!saved) return null;
+          return isNaN(Number(saved)) ? saved : Number(saved);
+      }
+      catch { return null; }
+  });
+
+  useEffect(() => {
+      try {
+          if (currentChatId) localStorage.setItem('deus_current_chat_id', currentChatId);
+          else localStorage.removeItem('deus_current_chat_id');
+      } catch {}
+  }, [currentChatId]);
 
   const startResizeSidebar = (e) => {
     e.preventDefault();

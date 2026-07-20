@@ -556,71 +556,34 @@ function killElevatedOpenVpn() {
 
 function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
     const id = Date.now();
-    const logPath = path.join(os.tmpdir(), `deus-ovpn-${id}.log`);
-    const exitPath = path.join(os.tmpdir(), `deus-ovpn-${id}.exit`);
-    const pidPath = path.join(os.tmpdir(), `deus-ovpn-${id}.pid`);
-    const ps1Path = path.join(os.tmpdir(), `deus-ovpn-${id}.ps1`);
-    // Copy config to ASCII-only TEMP path — Hebrew / RTL folder names break elevated OpenVPN.
-    const safeConfigPath = path.join(os.tmpdir(), `deus-ovpn-${id}.ovpn`);
-    fs.copyFileSync(configPath, safeConfigPath);
+    const userProfile = process.env.USERPROFILE;
+    const ovpnConfigDir = path.join(userProfile, 'OpenVPN', 'config');
+    const ovpnLogDir = path.join(userProfile, 'OpenVPN', 'log');
 
+    if (!fs.existsSync(ovpnConfigDir)) fs.mkdirSync(ovpnConfigDir, { recursive: true });
+    if (!fs.existsSync(ovpnLogDir)) fs.mkdirSync(ovpnLogDir, { recursive: true });
+
+    const targetConfigPath = path.join(ovpnConfigDir, 'deus_target.ovpn');
+    const logPath = path.join(ovpnLogDir, 'deus_target.log');
+
+    // 1. Copy config
+    fs.copyFileSync(configPath, targetConfigPath);
+    
+    // 2. Clear old log
     fs.writeFileSync(logPath, '', 'utf8');
-    try { fs.unlinkSync(exitPath); } catch { /* ignore */ }
-    try { fs.unlinkSync(pidPath); } catch { /* ignore */ }
 
-    const q = (s) => String(s).replace(/'/g, "''");
-    const ps1DebugPath = path.join(os.tmpdir(), `deus-ovpn-${id}-debug.log`);
-    const ps1 = [
-        "$ErrorActionPreference = 'Continue'",
-        `Start-Transcript -Path '${q(ps1DebugPath)}' -Append`,
-        `$bin = '${q(openVpnBin)}'`,
-        `$config = '${q(safeConfigPath)}'`,
-        `$log = '${q(logPath)}'`,
-        `$exitFile = '${q(exitPath)}'`,
-        `$pidFile = '${q(pidPath)}'`,
-        // disable-dco: OpenVPN 2.7 otherwise grabs NordVPN's ovpn-dco adapter and fails with Access denied.
-        `$argList = @('--config', $config, '--route-delay', '2', '--disable-dco', '--windows-driver', 'tap-windows6', '--log', $log, '--verb', '3')`,
-        'try {',
-        '  if (-not (Test-Path -LiteralPath $bin)) { Set-Content -Path $exitFile -Value 1; Stop-Transcript; exit 1 }',
-        '  if (-not (Test-Path -LiteralPath $config)) { Set-Content -Path $exitFile -Value 1; Stop-Transcript; exit 1 }',
-        // Do NOT write into $log while OpenVPN holds it open — causes IOException lock errors.
-        '  $p = Start-Process -FilePath $bin -ArgumentList $argList -PassThru -WindowStyle Hidden',
-        '  if ($null -eq $p) { Set-Content -Path $exitFile -Value 1223; Stop-Transcript; exit 1223 }',
-        '  Set-Content -Path $pidFile -Value $p.Id -Encoding ascii',
-        '  Wait-Process -Id $p.Id',
-        '  $code = if ($null -ne $p.ExitCode) { $p.ExitCode } else { 1 }',
-        '  Set-Content -Path $exitFile -Value $code -Encoding ascii',
-        '} catch {',
-        '  Write-Error $_',
-        '  Set-Content -Path $exitFile -Value 1 -Encoding ascii',
-        '}',
-        'Stop-Transcript'
-    ].join('\r\n');
+    onLog('[System] VPN configuration copied to OpenVPN GUI folder.');
+    onLog(`[System] Please click the OpenVPN icon in your Windows Taskbar (bottom right), right-click "deus_target", and select "Connect".`);
+    onLog('[System] DEUS is now listening for the connection logs...');
 
-    fs.writeFileSync(ps1Path, ps1, 'utf8');
-    onLog('[System] Requesting Administrator (UAC) so OpenVPN can run netsh / TAP…');
-    onLog('[System] Approve the Windows prompt — without it, NETSH set address will fail.');
-    onLog(`[System] Using safe config copy: ${safeConfigPath}`);
+    vpnElevatedMeta = { logPath, pid: null };
 
-    const launcher = spawn('powershell.exe', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-        `Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','${q(ps1Path)}') -Verb RunAs`,
-    ], { 
-        windowsHide: true,
-        detached: true,
-        stdio: 'ignore'
-    });
-
-    vpnElevatedMeta = { logPath, exitPath, pidPath, pid: null, ps1Path, safeConfigPath };
-
-    // Pseudo-process so disconnect() can kill the elevated OpenVPN
     const pseudo = {
         killed: false,
         kill() {
             if (this.killed) return;
             this.killed = true;
-            killElevatedOpenVpn();
-            pushVpnLog('[System] Disconnected by user.');
+            onLog(`[System] Please right-click the OpenVPN icon in your Taskbar and select "Disconnect" for "deus_target".`);
             if (global.vpnEmitter) global.vpnEmitter.emit('status', { connected: false });
             activeVpnProcess = null;
             activeVpnFile = null;
@@ -632,16 +595,11 @@ function spawnOpenVpnElevated(openVpnBin, configPath, onLog) {
         on() {},
     };
 
-    launcher.on('error', (err) => {
-        pushVpnLog(`[Error] Failed to request elevation: ${err.message}`);
-    });
-
-    startVpnLogTail(logPath, exitPath, pidPath);
+    startVpnLogTail(logPath, null, null);
     return pseudo;
 }
 
 function spawnOpenVpnProcess(openVpnBin, configPath, onLog = () => {}) {
-    // Always use ASCII temp copy — workspace path may contain Hebrew / RTL marks.
     const safeConfigPath = path.join(os.tmpdir(), `deus-ovpn-${Date.now()}.ovpn`);
     try {
         fs.copyFileSync(configPath, safeConfigPath);
@@ -771,6 +729,29 @@ router.post('/vpn/test-target', (req, res) => {
         ...reach,
         recommendation,
     });
+});
+
+router.post('/vpn/wslpath', (req, res) => {
+    const { ovpnFile, wsId } = req.body;
+    if (!ovpnFile) return res.status(400).json({ error: 'ovpnFile is required' });
+
+    let safePath = path.resolve(ovpnDir, path.basename(ovpnFile));
+    if (wsId) {
+        const wsSafePath = path.join(projectsDir, wsId, 'vpn configuration files', path.basename(ovpnFile));
+        if (fs.existsSync(wsSafePath)) {
+            safePath = wsSafePath;
+        }
+    }
+
+    // Convert Windows path to WSL path
+    // e.g., C:\Users\emilt\... -> /mnt/c/Users/emilt/...
+    let wslPath = safePath.replace(/\\/g, '/');
+    if (wslPath.match(/^[a-zA-Z]:/)) {
+        const drive = wslPath.charAt(0).toLowerCase();
+        wslPath = `/mnt/${drive}${wslPath.substring(2)}`;
+    }
+
+    res.json({ wslPath });
 });
 
 router.post('/vpn/disconnect', (req, res) => {

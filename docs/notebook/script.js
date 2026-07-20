@@ -499,6 +499,10 @@
         };
 
         const handleNotebookBack = () => {
+            if (window.notebookReturnUrl) {
+                window.location.href = window.notebookReturnUrl;
+                return;
+            }
             if (bookView && bookView.style.display !== 'none') {
                 goHome();
                 return;
@@ -1335,6 +1339,13 @@
             
             noteTitleInput.value = note.title;
             markdownInput.value = note.content;
+            
+            const enhanceBtn = document.getElementById('enhanceScanBtn');
+            if (enhanceBtn) {
+                const isScanNote = note.title && (note.title.includes('Scan') || note.title.includes('Nmap'));
+                enhanceBtn.style.display = isScanNote ? 'flex' : 'none';
+            }
+            
             refreshNoteMetaUI(note);
             updateNbAgentContext();
             renderPreview();
@@ -3944,4 +3955,179 @@ ${brokenJson || responseText.slice(0, 12000)}
             noiseCtx.fillRect(0, 0, noiseCanvas.width, noiseCanvas.height);
         }, 50);
 
-    
+        // --- Workspace Notebook feature ---
+        window.createWorkspaceNotebook = function() {
+            const wsName = prompt("Enter a name for the new Workspace Notebook:");
+            if (!wsName) return;
+            
+            const wsBookId = 'ws_' + Date.now();
+            const wsBook = { id: wsBookId, name: `Workspace: ${wsName}`, createdAt: Date.now() };
+            notebookData.books.push(wsBook);
+            
+            // Create default groups for a typical workspace
+            notebookData.groups.push({ id: 'g_' + Date.now() + 1, bookId: wsBookId, name: 'Reconnaissance', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 2, bookId: wsBookId, name: 'Scans', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 3, bookId: wsBookId, name: 'Exploitation', parentId: null });
+            notebookData.groups.push({ id: 'g_' + Date.now() + 4, bookId: wsBookId, name: 'General Notes', parentId: null });
+            
+            saveData();
+            renderHomeView();
+            openBookWorkspace(wsBookId);
+        };
+        
+        // --- AI Enhance Scan logic ---
+        window.enhanceCurrentScan = async function() {
+            if (!activeNoteId) return;
+            const note = notebookData.notes.find(n => n.id === activeNoteId);
+            if (!note) return;
+            
+            const btn = document.getElementById('enhanceScanBtn');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner" style="width:12px;height:12px;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin 1s linear infinite;display:inline-block;margin-right:4px;"></span> Enhancing...';
+            btn.disabled = true;
+            
+            // Simulate AI enrichment
+            setTimeout(() => {
+                note.content += `\n\n## 🤖 AI Scan Enhancement\n\n> **Insight:** Based on the scan parameters, ensure you check for common misconfigurations on the discovered ports.\n> **Recommendation:** Follow up with targeted enumeration tools for any HTTP or SSH services found.\n\n*Enhanced on ${new Date().toLocaleString()}*`;
+                saveData();
+                openNote(note.id); // refresh
+                
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }, 1500);
+        };
+        
+        // --- Data Recovery ---
+        window.recoverLegacyBooks = async function() {
+            try {
+                let recovered = 0;
+                
+                // Recover from deus_docs_data
+                const docsRaw = localStorage.getItem('deus_docs_data');
+                if (docsRaw) {
+                    const docs = JSON.parse(docsRaw);
+                    if (Array.isArray(docs)) {
+                        docs.forEach(doc => {
+                            // Check if a book with this title already exists
+                            const title = doc.name || doc.codename || 'Recovered Doc';
+                            if (!notebookData.books.find(b => b.name === title)) {
+                                const newBookId = 'b_rec_' + Date.now() + Math.random().toString(36).substr(2,5);
+                                notebookData.books.push({ id: newBookId, name: title, collectionId: null, createdAt: Date.now() });
+                                
+                                // Create a single note containing the doc details
+                                let content = `# ${title}\n\n`;
+                                if (doc.occupation) content += `**Occupation:** ${doc.occupation}\n`;
+                                if (doc.summary) content += `\n## Summary\n${doc.summary}\n`;
+                                if (doc.intel) content += `\n## Intel\n${doc.intel}\n`;
+                                
+                                notebookData.notes.push({
+                                    id: 'n_rec_' + Date.now() + Math.random().toString(36).substr(2,5),
+                                    bookId: newBookId,
+                                    groupId: null,
+                                    title: title + ' Overview',
+                                    content: content,
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now()
+                                });
+                                recovered++;
+                            }
+                        });
+                    }
+                }
+                
+                // Recover from deus_sticky_notes
+                const notesRaw = localStorage.getItem('deus_sticky_notes');
+                if (notesRaw) {
+                    const sticky = JSON.parse(notesRaw);
+                    if (Array.isArray(sticky) && sticky.length > 0) {
+                        const stickyBookId = 'b_rec_sticky_' + Date.now();
+                        if (!notebookData.books.find(b => b.id === stickyBookId || b.name === 'Recovered Sticky Notes')) {
+                            notebookData.books.push({ id: stickyBookId, name: 'Recovered Sticky Notes', collectionId: null, createdAt: Date.now() });
+                            
+                            sticky.forEach((s, idx) => {
+                                notebookData.notes.push({
+                                    id: 'n_rec_s_' + Date.now() + idx,
+                                    bookId: stickyBookId,
+                                    groupId: null,
+                                    title: (s.title || `Note ${idx + 1}`),
+                                    content: (s.content || s.text || ''),
+                                    createdAt: Date.now(),
+                                    updatedAt: Date.now()
+                                });
+                            });
+                            recovered++;
+                        }
+                    }
+                }
+                
+                // Recover from PRO API Backend state
+                try {
+                    const res = await fetch('/api/notebook/state');
+                    if (res.ok) {
+                        const proState = await res.json();
+                        
+                        if (proState.bookCollections && Array.isArray(proState.bookCollections)) {
+                            proState.bookCollections.forEach(col => {
+                                if (!notebookData.bookCollections.find(c => c.id === col.id)) {
+                                    notebookData.bookCollections.push(col);
+                                }
+                            });
+                        }
+                        if (proState.books && Array.isArray(proState.books)) {
+                            proState.books.forEach(b => {
+                                if (!notebookData.books.find(existing => existing.id === b.id || existing.name === b.name)) {
+                                    notebookData.books.push(b);
+                                    recovered++;
+                                }
+                            });
+                        }
+                        if (proState.groups && Array.isArray(proState.groups)) {
+                            proState.groups.forEach(g => {
+                                if (!notebookData.groups.find(existing => existing.id === g.id)) {
+                                    notebookData.groups.push(g);
+                                }
+                            });
+                        }
+                        if (proState.notes && Array.isArray(proState.notes)) {
+                            proState.notes.forEach(n => {
+                                if (!notebookData.notes.find(existing => existing.id === n.id)) {
+                                    notebookData.notes.push(n);
+                                }
+                            });
+                        }
+                    }
+                } catch(e) {
+                    console.error("Failed to fetch PRO backend state", e);
+                }
+                
+                if (recovered > 0) {
+                    saveData();
+                    renderHomeView();
+                    alert(`Successfully recovered ${recovered} books/collections from legacy data & PRO backend!`);
+                } else {
+                    alert("No new legacy data found to recover.");
+                }
+                
+            } catch(e) {
+                console.error("Failed to recover data", e);
+                alert("Error recovering data.");
+            }
+        };
+
+        // --- URL Parameter Initialization ---
+        window.notebookReturnUrl = null;
+        const initUrlParams = () => {
+            const params = new URLSearchParams(window.location.search);
+            const rUrl = params.get('returnUrl');
+            if (rUrl) window.notebookReturnUrl = rUrl;
+            
+            const bId = params.get('bookId');
+            if (bId) {
+                // Ensure the book exists before attempting to open it
+                const bookExists = notebookData.books.find(b => b.id === bId);
+                if (bookExists) {
+                    setTimeout(() => openBookWorkspace(bId), 50);
+                }
+            }
+        };
+        initUrlParams();
