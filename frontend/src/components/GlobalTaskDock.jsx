@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createManagedSocket } from '../utils/managedSocket';
-import { ListChecks, Square, Ban, X, TerminalSquare, MessageSquare } from 'lucide-react';
+import { ListChecks, Square, Ban, X, TerminalSquare, MessageSquare, Loader, FileCode2, Activity } from 'lucide-react';
 
 const API = 'http://localhost:3001';
 
@@ -24,7 +24,14 @@ function sourceLabel(source, kind) {
  * a compact management panel listing every running process across all chats,
  * labelled with which chat it belongs to, each stoppable individually.
  */
-const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
+const GlobalTaskDock = ({ 
+    currentChatId = null, 
+    inline = false,
+    aiLoading = false,
+    aiStatusText = '',
+    aiFileNames = [],
+    onStopAi = null
+}) => {
     const [tasks, setTasks] = useState([]);
     const [open, setOpen] = useState(false);
     const [chatNames, setChatNames] = useState({});
@@ -70,6 +77,7 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                             if (exists) return prev.map(t => t.id === data.payload.id ? { ...t, ...data.payload } : t);
                             return [{ ...data.payload, status: 'running' }, ...prev];
                         });
+                        setOpen(true);
                     } else if (data.type === 'task-stopped' || data.type === 'tool-stopped') {
                         const id = data.payload?.id || (data.payload?.toolCallId ? `agent-${data.payload.toolCallId}` : null);
                         if (id) setTasks(prev => prev.filter(t => t.id !== id));
@@ -83,6 +91,10 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
             if (ws) ws.close();
         };
     }, [refresh, refreshChatNames]);
+
+    useEffect(() => {
+        if (aiLoading) setOpen(true);
+    }, [aiLoading]);
 
     const chatLabel = (cid) => {
         if (!cid) return 'Unknown chat';
@@ -113,6 +125,7 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
     };
 
     const count = tasks.length;
+    const showAi = !!aiLoading;
     const badgeCount = (inline && currentChatId) 
         ? tasks.filter(t => String(t.chatId) === String(currentChatId)).length 
         : count;
@@ -166,10 +179,27 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                         }}>
                             {count}
                         </span>
+                        {showAi && count === 0 && onStopAi && (
+                            <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); onStopAi(); }}
+                                title="Stop AI task"
+                                style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px',
+                                    borderRadius: 6, border: '1px solid rgba(248,113,113,0.35)',
+                                    background: 'transparent', color: '#f87171', fontSize: 10.5, fontWeight: 650, cursor: 'pointer',
+                                }}
+                            >
+                                <Ban size={11} /> Stop
+                            </button>
+                        )}
                         {count > 0 && (
                             <button
                                 type="button"
-                                onClick={killAll}
+                                onClick={(e) => {
+                                    if (showAi && onStopAi) onStopAi();
+                                    killAll(e);
+                                }}
                                 title="Stop all running processes"
                                 style={{
                                     display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px',
@@ -191,12 +221,62 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                     </div>
 
                     <div style={{ overflowY: 'auto', flex: 1 }}>
-                        {count === 0 ? (
+                        {!showAi && count === 0 ? (
                             <div style={{ padding: '22px 14px', textAlign: 'center', color: '#71717a', fontSize: 12 }}>
                                 No processes are running.
                             </div>
                         ) : (
-                            Object.entries(groups).map(([cid, list]) => (
+                            <>
+                                {showAi && (
+                                    <div style={{
+                                        padding: '12px 14px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: 10,
+                                        borderBottom: count > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',
+                                    }}>
+                                        <div style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 8,
+                                            fontSize: 12,
+                                            color: '#67e8f9',
+                                            fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                                            fontWeight: 500,
+                                        }}>
+                                            <Loader size={13} style={{ animation: 'spin 1.5s linear infinite' }} />
+                                            <span>{aiStatusText || 'AI is processing…'}</span>
+                                        </div>
+                                        {aiFileNames.length > 0 && (
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                                {aiFileNames.slice(0, 12).map((name, i) => (
+                                                    <span
+                                                        key={`${name}-${i}`}
+                                                        style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: 4,
+                                                            background: 'rgba(74, 222, 128, 0.12)',
+                                                            color: '#4ade80',
+                                                            padding: '3px 8px',
+                                                            borderRadius: 4,
+                                                            fontSize: 10.5,
+                                                            fontWeight: 650,
+                                                            fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                                                        }}
+                                                    >
+                                                        <FileCode2 size={11} />
+                                                        {name}
+                                                    </span>
+                                                ))}
+                                                {aiFileNames.length > 12 && (
+                                                    <span style={{ fontSize: 10.5, color: '#71717a' }}>+{aiFileNames.length - 12}</span>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                                {Object.entries(groups).map(([cid, list]) => (
                                 <div key={cid}>
                                     <div style={{
                                         display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
@@ -252,7 +332,8 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                                         </div>
                                     ))}
                                 </div>
-                            ))
+                            ))}
+                            </>
                         )}
                     </div>
                 </div>
@@ -261,14 +342,14 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
             <button
                 type="button"
                 onClick={() => setOpen(v => !v)}
-                title={badgeCount ? `${badgeCount} running process${badgeCount === 1 ? '' : 'es'} in this chat` : 'Running processes'}
+                title={badgeCount ? `${badgeCount} running process${badgeCount === 1 ? '' : 'es'} in this chat` : (showAi ? aiStatusText || 'AI is processing…' : 'Running processes')}
                 style={inline ? {
                     position: 'relative',
                     width: 28, height: 28, borderRadius: 'var(--radius-sm)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: open ? 'var(--accent-primary)' : 'transparent',
-                    border: `1px solid ${open ? 'var(--accent-primary)' : (badgeCount ? 'rgba(96,165,250,0.4)' : 'var(--border-color)')}`,
-                    color: open ? '#000' : (badgeCount ? '#60a5fa' : 'var(--text-secondary)'),
+                    border: `1px solid ${open ? 'var(--accent-primary)' : ((showAi || badgeCount) ? 'rgba(96,165,250,0.4)' : 'var(--border-color)')}`,
+                    color: open ? '#000' : ((showAi || badgeCount) ? '#60a5fa' : 'var(--text-secondary)'),
                     cursor: 'pointer', transition: 'all 0.2s ease',
                 } : {
                     position: 'relative',
@@ -276,14 +357,18 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: open ? 'rgba(96,165,250,0.18)' : 'rgba(20,20,26,0.95)',
                     border: '1px solid',
-                    borderColor: open ? 'rgba(96,165,250,0.55)' : (badgeCount ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
-                    color: badgeCount ? '#60a5fa' : '#a1a1aa',
+                    borderColor: open ? 'rgba(96,165,250,0.55)' : ((showAi || badgeCount) ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
+                    color: (showAi || badgeCount) ? '#60a5fa' : '#a1a1aa',
                     cursor: 'pointer',
                     boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
                     transition: 'all 0.2s ease',
                 }}
             >
-                <ListChecks size={inline ? 14 : 20} style={{ animation: badgeCount ? 'deusDockPulse 1.8s infinite' : 'none' }} />
+                {showAi && badgeCount === 0 ? (
+                    <Activity size={inline ? 14 : 20} style={{ animation: 'deusDockPulse 1.8s infinite' }} />
+                ) : (
+                    <ListChecks size={inline ? 14 : 20} style={{ animation: badgeCount ? 'deusDockPulse 1.8s infinite' : 'none' }} />
+                )}
                 {badgeCount > 0 && (
                     <span style={{
                         position: 'absolute', top: -6, right: -6, minWidth: inline ? 15 : 18, height: inline ? 15 : 18, padding: '0 4px',

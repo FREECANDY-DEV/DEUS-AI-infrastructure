@@ -2940,36 +2940,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     })()}
                 </div>
 
-                {(() => {
-                    const lastMsg = messages[messages.length - 1];
-                    const lastCalls = getMsgToolCalls(lastMsg);
-                    const commandTools = lastCalls.filter(t => t.function && ['run_terminal_command', 'run_command', 'shell', 'manage_running_tasks', 'manage_background_tasks', 'manage_task'].includes(t.function.name));
-                    const fileTools = lastCalls.filter(t => t.function && FILE_WRITE_TOOLS.includes(t.function.name));
-                    const pendingNames = [
-                        ...fileTools.map((t) => {
-                            try {
-                                const args = typeof t.function.arguments === 'string' ? JSON.parse(t.function.arguments) : t.function.arguments;
-                                return String(args?.TargetFile || args?.path || '').split(/[/\\]/).pop();
-                            } catch (_) { return ''; }
-                        }).filter(Boolean),
-                        ...cursorPendingWrites.map((pw) => String(pw.path || '').split(/[/\\]/).pop()).filter(Boolean),
-                    ];
-                    const uniqueFiles = [...new Set(pendingNames.filter(Boolean))];
-                    let aiStatusText = 'AI is processing…';
-                    if (commandTools.length > 0) aiStatusText = 'Executing commands…';
-                    else if (uniqueFiles.length > 0) aiStatusText = 'Editing files…';
-                    return (
-                        <div style={{ marginBottom: 8 }}>
-                            <RunningTasks
-                                chatId={chatId}
-                                aiLoading={loading}
-                                aiStatusText={aiStatusText}
-                                aiFileNames={uniqueFiles}
-                                onStopAi={handleStop}
-                            />
-                        </div>
-                    );
-                })()}
+
 
                 <div style={{
                     display: 'flex', flexDirection: 'column', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
@@ -3013,7 +2984,35 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             {/* Running processes (global) — inline in the toolbar */}
-                            <GlobalTaskDock inline currentChatId={chatId} />
+                            {(() => {
+                                const lastMsg = messages[messages.length - 1];
+                                const lastCalls = getMsgToolCalls(lastMsg);
+                                const commandTools = lastCalls.filter(t => t.function && ['run_terminal_command', 'run_command', 'shell', 'manage_running_tasks', 'manage_background_tasks', 'manage_task'].includes(t.function.name));
+                                const fileTools = lastCalls.filter(t => t.function && FILE_WRITE_TOOLS.includes(t.function.name));
+                                const pendingNames = [
+                                    ...fileTools.map((t) => {
+                                        try {
+                                            const args = typeof t.function.arguments === 'string' ? JSON.parse(t.function.arguments) : t.function.arguments;
+                                            return String(args?.TargetFile || args?.path || '').split(/[/\\]/).pop();
+                                        } catch (_) { return ''; }
+                                    }).filter(Boolean),
+                                    ...cursorPendingWrites.map((pw) => String(pw.path || '').split(/[/\\]/).pop()).filter(Boolean),
+                                ];
+                                const uniqueFiles = [...new Set(pendingNames.filter(Boolean))];
+                                let aiStatusText = 'AI is processing…';
+                                if (commandTools.length > 0) aiStatusText = 'Executing commands…';
+                                else if (uniqueFiles.length > 0) aiStatusText = 'Editing files…';
+                                return (
+                                    <GlobalTaskDock 
+                                        inline 
+                                        currentChatId={chatId}
+                                        aiLoading={loading}
+                                        aiStatusText={aiStatusText}
+                                        aiFileNames={uniqueFiles}
+                                        onStopAi={handleStop}
+                                    />
+                                );
+                            })()}
                             
                             <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', overflow: 'visible', transition: 'all 0.2s ease' }}>
                                 <button
