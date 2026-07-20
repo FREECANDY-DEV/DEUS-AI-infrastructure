@@ -7,7 +7,8 @@ import TerminalPanel from './components/Terminal/TerminalPanel';
 import SettingsModal from './components/SettingsModal';
 import SystemStats from './components/SystemStats';
 import FloatingEye from './components/FloatingEye';
-import { MessageSquare, Terminal, Settings, ChevronDown, Home, Eye } from 'lucide-react';
+import { MessageSquare, Terminal, Settings, ChevronDown, Home, Eye, Maximize2, Minimize2 } from 'lucide-react';
+import { createManagedSocket } from './utils/managedSocket';
 import './index.css';
 
 const normalizeWorkspacePath = (pathStr, workspacePath) => {
@@ -38,6 +39,16 @@ function App() {
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
   /** When true, middle pane shows live website preview instead of the code editor */
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  /** When true, the Agent panel widens to a large fixed fraction of the screen */
+  const [isChatExpanded, setIsChatExpanded] = useState(false);
+
+  // On a small screen, start with the side drawers collapsed so the editor is usable.
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      setIsSidebarOpen(false);
+      setIsChatOpen(false);
+    }
+  }, []);
 
   useEffect(() => {
       // Only open when the user (or an explicit UI action with userInitiated) asks
@@ -126,7 +137,7 @@ function App() {
   }, [currentChatId]);
 
   useEffect(() => {
-      const ws = new WebSocket('ws://localhost:3001/api/fs-events');
+      const ws = createManagedSocket('ws://localhost:3001/api/fs-events');
       ws.onmessage = (event) => {
           try {
               const data = JSON.parse(event.data);
@@ -360,7 +371,7 @@ function App() {
   };
 
   return (
-    <div id="app-container" className="app-container" style={{ flexDirection: 'column', position: 'relative', '--sidebar-width': isSidebarOpen ? `${sidebarWidth}px` : '0px', '--chat-width': `${chatWidth}px` }}>
+    <div id="app-container" className="app-container" style={{ flexDirection: 'column', position: 'relative', '--sidebar-width': isSidebarOpen ? `${sidebarWidth}px` : '0px', '--chat-width': isChatExpanded ? 'min(920px, 70vw)' : `${chatWidth}px` }}>
       {/* FloatingEye lives at root level so nothing clips it */}
       {!isSidebarOpen && <FloatingEye onClick={() => setIsSidebarOpen(true)} />}
       {/* Top Header */}
@@ -392,7 +403,7 @@ function App() {
              <div style={{ display: 'flex', flex: 1, justifyContent: 'center', minWidth: 0 }}>
                  <SystemStats />
              </div>
-             <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+             <div className="ide-header-actions" style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
                  <button
                     type="button"
                     onClick={() => setIsPreviewMode((v) => !v)}
@@ -408,7 +419,7 @@ function App() {
                     }}
                  >
                      <Eye size={16} />
-                     <span style={{ fontSize: '13px', fontWeight: 500 }}>Preview</span>
+                     <span className="btn-label" style={{ fontSize: '13px', fontWeight: 500 }}>Preview</span>
                  </button>
 
                  <div style={{ position: 'relative', display: 'flex' }}>
@@ -417,7 +428,7 @@ function App() {
                         style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isTerminalOpen ? 'var(--bg-tertiary)' : 'transparent', border: '1px solid', borderColor: isTerminalOpen ? 'var(--border-color)' : 'transparent', borderRadius: 'var(--radius-sm) 0 0 var(--radius-sm)', color: isTerminalOpen ? 'var(--text-primary)' : 'var(--text-secondary)' }}
                      >
                          <Terminal size={16} />
-                         <span style={{ fontSize: '13px', fontWeight: 500 }}>Terminal</span>
+                         <span className="btn-label" style={{ fontSize: '13px', fontWeight: 500 }}>Terminal</span>
                      </button>
                      <button 
                         onClick={() => setShowTerminalMenu(!showTerminalMenu)}
@@ -440,17 +451,28 @@ function App() {
                      )}
                  </div>
                  
-                 <button 
+                 {isChatOpen && (
+                     <button
+                        type="button"
+                        onClick={() => setIsChatExpanded(v => !v)}
+                        title={isChatExpanded ? 'Restore panel width' : 'Expand panel'}
+                        className="mobile-hide"
+                        style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isChatExpanded ? 'var(--accent-glow)' : 'transparent', border: '1px solid', borderColor: isChatExpanded ? 'var(--accent-primary)' : 'var(--border-color)', borderRadius: 'var(--radius-sm)', color: isChatExpanded ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
+                     >
+                         {isChatExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                     </button>
+                 )}
+                 <button
                     onClick={() => setIsChatOpen(!isChatOpen)}
                     style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isChatOpen ? 'var(--accent-glow)' : 'transparent', border: '1px solid', borderColor: isChatOpen ? 'var(--accent-primary)' : 'var(--border-color)', borderRadius: 'var(--radius-sm)', color: isChatOpen ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
                  >
                      <MessageSquare size={16} />
-                     <span style={{ fontSize: '13px', fontWeight: 500 }}>{isChatOpen ? 'Hide Agent' : 'Agent Chat'}</span>
+                     <span className="btn-label" style={{ fontSize: '13px', fontWeight: 500 }}>{isChatOpen ? 'Hide Agent' : 'Agent Chat'}</span>
                  </button>
              </div>
       </div>
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className="ide-body" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
 
           <div className="sidebar-container glass-panel" style={{ position: 'relative', display: isSidebarOpen ? 'block' : 'none' }}>
             <div onMouseDown={startResizeSidebar} style={{ position: 'absolute', right: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 50 }} />
@@ -500,8 +522,10 @@ function App() {
 
             {/* ChatPanel (Right Column) */}
             <div className={`chat-overlay ${isChatOpen ? 'open' : ''}`} style={{ position: 'relative', flexShrink: 0 }}>
-                <div onMouseDown={startResizeChat} style={{ position: 'absolute', left: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 50 }} />
-                <div style={{ width: 'var(--chat-width)', height: '100%', minWidth: 'var(--chat-width)' }}>
+                {!isChatExpanded && (
+                    <div className="chat-resize-handle" onMouseDown={startResizeChat} style={{ position: 'absolute', left: -3, top: 0, bottom: 0, width: 6, cursor: 'col-resize', zIndex: 50 }} />
+                )}
+                <div className="chat-inner">
                     <ChatPanel chatId={currentChatId} onChatCreated={setCurrentChatId} onOpenFile={handleOpenFile} activeFile={activeFile} openFiles={openFiles} />
                 </div>
             </div>

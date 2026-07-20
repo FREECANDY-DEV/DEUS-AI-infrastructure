@@ -15,14 +15,15 @@ const providerInfo = {
     anthropic: { label: 'Claude (Anthropic)', icon: '🧠', desc: 'Claude 3.5 Sonnet, Opus, Haiku', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-20240620', 'claude-3-opus-20240229', 'claude-3-haiku-20240307'] },
     gemini: { label: 'Google Gemini', icon: '✨', desc: 'Gemini 1.5 Pro, Flash, and more', models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash'] },
     deepseek: { label: 'DeepSeek', icon: '🔍', desc: 'DeepSeek Coder, DeepSeek Chat', models: ['deepseek-coder', 'deepseek-chat', 'deepseek-reasoner'] },
-    groq: { label: 'Groq', icon: '🚀', desc: 'Fast inference via Groq', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] }
+    groq: { label: 'Groq', icon: '🚀', desc: 'Fast inference via Groq', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
+    zai: { label: 'Z.AI (GLM)', icon: '🇿', desc: 'Zhipu GLM models — GLM-4.6, GLM-4.5, Air, Flash', models: ['glm-4.6', 'glm-4.5', 'glm-4.5-air', 'glm-4.5-flash'] }
 };
 
 const SettingsModal = ({ onClose, onSave, initialSection }) => {
     const [ollamaUrl, setOllamaUrl] = useState('http://localhost:11434');
     const [defaultModel, setDefaultModel] = useState('llama3');
     const [provider, setProvider] = useState('ollama');
-    const [apiKeys, setApiKeys] = useState({ openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '' });
+    const [apiKeys, setApiKeys] = useState({ openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', zai: '' });
     const [roles, setRoles] = useState(defaultRoles);
     const [newRoleName, setNewRoleName] = useState('');
     const [newRolePrompt, setNewRolePrompt] = useState('');
@@ -43,13 +44,14 @@ const SettingsModal = ({ onClose, onSave, initialSection }) => {
                 if (safeStorage.getItem('deus_ai_provider')) setProvider(safeStorage.getItem('deus_ai_provider'));
                 else if (data.provider) setProvider(data.provider);
                 
-                const localApiKeys = { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', ...data.apiKeys };
+                const localApiKeys = { openai: '', anthropic: '', gemini: '', deepseek: '', cursor: '', groq: '', zai: '', ...data.apiKeys };
                 if (safeStorage.getItem('deus_api_key_openai')) localApiKeys.openai = safeStorage.getItem('deus_api_key_openai');
                 if (safeStorage.getItem('deus_api_key_anthropic')) localApiKeys.anthropic = safeStorage.getItem('deus_api_key_anthropic');
                 if (safeStorage.getItem('deus_api_key_gemini')) localApiKeys.gemini = safeStorage.getItem('deus_api_key_gemini');
                 if (safeStorage.getItem('deus_api_key_deepseek')) localApiKeys.deepseek = safeStorage.getItem('deus_api_key_deepseek');
                 if (safeStorage.getItem('deus_api_key_cursor')) localApiKeys.cursor = safeStorage.getItem('deus_api_key_cursor');
                 if (safeStorage.getItem('deus_api_key_groq')) localApiKeys.groq = safeStorage.getItem('deus_api_key_groq');
+                if (safeStorage.getItem('deus_api_key_zai')) localApiKeys.zai = safeStorage.getItem('deus_api_key_zai');
                 setApiKeys(localApiKeys);
 
                 if (data.roles && Array.isArray(data.roles) && data.roles.length > 0) {
@@ -90,6 +92,7 @@ const SettingsModal = ({ onClose, onSave, initialSection }) => {
             if (apiKeys.deepseek) safeStorage.setItem('deus_api_key_deepseek', apiKeys.deepseek);
             if (apiKeys.cursor) safeStorage.setItem('deus_api_key_cursor', apiKeys.cursor);
             if (apiKeys.groq) safeStorage.setItem('deus_api_key_groq', apiKeys.groq);
+            if (apiKeys.zai) safeStorage.setItem('deus_api_key_zai', apiKeys.zai);
 
             if (onSave) onSave({ ollamaUrl, defaultModel, provider, apiKeys, roles });
             onClose();

@@ -1,6 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles, Brain, LineChart } from 'lucide-react';
+import { Send, Cpu, User, Wrench, ChevronDown, ChevronRight, Clock, Loader, Copy, Trash2, Edit3, Check, X, RotateCcw, Square, Shield, ShieldAlert, Settings, Zap, Play, Pause, Globe, Image as ImageIcon, Code, AlignLeft, Video, Terminal, AlertTriangle, KeyRound, Timer, WifiOff, Boxes, Sparkles, Brain, LineChart, Volume2, VolumeX, Paperclip, FileText } from 'lucide-react';
+
+/** Strip markdown/code to plain text for natural text-to-speech. */
+const toPlainSpeech = (md) => String(md || '')
+    .replace(/```[\s\S]*?```/g, ' (code block) ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/[*_~>#]/g, '')
+    .replace(/\r?\n{2,}/g, '. ')
+    .replace(/\s+/g, ' ')
+    .trim();
 import { safeStorage } from '../../utils/storage';
+import { createManagedSocket } from '../../utils/managedSocket';
 import { stripAnsi, formatTerminalDisplay, cleanToolResultInContent } from '../../utils/terminalDisplay';
 import { buildTradingChartHtml, tryParseTradingChartConfig, DEUS_CHART_WRAPPER_STYLE, DEUS_CHART_IFRAME_STYLE } from '../../utils/tradingChart';
 import RunningTasks from './RunningTasks';
@@ -384,21 +397,86 @@ const ThinkingIndicator = ({ elapsed }) => {
     );
 };
 
-const ActionBar = ({ isUser, content, onCopy, onDelete, onEdit, onRewind }) => {
+const ActionBar = ({ isUser, content, onCopy, onDelete, onEdit, onRewind, ttsEnabled = true }) => {
     const [copied, setCopied] = useState(false);
+    const [speaking, setSpeaking] = useState(false);
     const handleCopy = () => {
         navigator.clipboard.writeText(content);
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
         if (onCopy) onCopy();
     };
+    const handleSpeak = () => {
+        if (typeof window === 'undefined' || !window.speechSynthesis) return;
+        if (window.speechSynthesis.speaking) {
+            window.speechSynthesis.cancel();
+            setSpeaking(false);
+            if (speaking) return; // this message was the one speaking → just stop
+        }
+        const text = toPlainSpeech(content);
+        if (!text) return;
+        const u = new SpeechSynthesisUtterance(text);
+        u.onend = () => setSpeaking(false);
+        u.onerror = () => setSpeaking(false);
+        setSpeaking(true);
+        window.speechSynthesis.speak(u);
+    };
+    // Stop any speech if this bubble unmounts
+    useEffect(() => () => { if (speaking && window.speechSynthesis) window.speechSynthesis.cancel(); }, [speaking]);
     const btnStyle = { padding: '4px', color: 'var(--text-muted)', background: 'transparent', borderRadius: '4px', display: 'flex', alignItems: 'center', transition: 'all 0.15s', opacity: 1 };
     return (
         <div style={{ display: 'flex', gap: '4px', opacity: 0, transition: 'opacity 0.15s', position: 'absolute', top: isUser ? '-14px' : '-8px', [isUser ? 'right' : 'right']: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '2px 4px', boxShadow: '0 4px 12px rgba(0,0,0,0.4)', zIndex: 20 }} className="msg-actions">
             <button onClick={handleCopy} style={btnStyle} title="Copy" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}>{copied ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}</button>
+            {!isUser && ttsEnabled && <button onClick={handleSpeak} style={{ ...btnStyle, color: speaking ? 'var(--accent-primary)' : 'var(--text-muted)' }} title={speaking ? 'Stop reading' : 'Read aloud'} onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = speaking ? 'var(--accent-primary)' : 'var(--text-muted)'}>{speaking ? <Square size={12} fill="currentColor" /> : <Volume2 size={12} />}</button>}
             {isUser && onEdit && <button onClick={onEdit} style={btnStyle} title="Edit" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Edit3 size={12} /></button>}
             {onRewind && <button onClick={onRewind} style={btnStyle} title="Rewind to here" onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><RotateCcw size={12} /></button>}
             {onDelete && <button onClick={onDelete} style={btnStyle} title="Delete" onMouseOver={e => e.currentTarget.style.color = 'var(--danger)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><Trash2 size={12} /></button>}
+        </div>
+    );
+};
+
+/** Persistent read-aloud controls shown under an AI message (play / pause / stop). */
+const TtsControls = ({ text }) => {
+    const [state, setState] = useState('idle'); // idle | playing | paused
+    const supported = typeof window !== 'undefined' && !!window.speechSynthesis;
+    useEffect(() => () => { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) {} }, []);
+    if (!supported) return null;
+    const play = () => {
+        const clean = toPlainSpeech(text);
+        if (!clean) return;
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.onend = () => setState('idle');
+        u.onerror = () => setState('idle');
+        window.speechSynthesis.speak(u);
+        setState('playing');
+    };
+    const pill = (onClick, title, icon, label, active) => (
+        <button
+            onClick={onClick}
+            title={title}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 500, color: active ? 'var(--accent-primary)' : 'var(--text-muted)', background: 'transparent', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '3px 9px' }}
+            onMouseOver={e => e.currentTarget.style.color = 'var(--text-primary)'}
+            onMouseOut={e => e.currentTarget.style.color = active ? 'var(--accent-primary)' : 'var(--text-muted)'}
+        >
+            {icon}{label && <span>{label}</span>}
+        </button>
+    );
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+            {state === 'idle' && pill(play, 'Read aloud', <Volume2 size={12} />, 'Read aloud', false)}
+            {state === 'playing' && (
+                <>
+                    {pill(() => { window.speechSynthesis.pause(); setState('paused'); }, 'Pause', <Pause size={12} />, 'Pause', true)}
+                    {pill(() => { window.speechSynthesis.cancel(); setState('idle'); }, 'Stop', <Square size={12} fill="currentColor" />, null, true)}
+                </>
+            )}
+            {state === 'paused' && (
+                <>
+                    {pill(() => { window.speechSynthesis.resume(); setState('playing'); }, 'Resume', <Play size={12} />, 'Resume', true)}
+                    {pill(() => { window.speechSynthesis.cancel(); setState('idle'); }, 'Stop', <Square size={12} fill="currentColor" />, null, true)}
+                </>
+            )}
         </div>
     );
 };
@@ -560,7 +638,7 @@ const ErrorCard = ({ info, fallbackText, onRetry, provider }) => {
     );
 };
 
-const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId, provider, onApproveAll, pendingCount }) => {
+const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, onDelete, onEdit, onRewind, onToolAction, onOpenFile, onRetry, chatId, provider, onApproveAll, pendingCount, ttsEnabled = true }) => {
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(msg.content);
     const [showRunMenuId, setShowRunMenuId] = useState(null);
@@ -621,6 +699,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 <ActionBar
                     isUser={isUser}
                     content={msg.content}
+                    ttsEnabled={ttsEnabled}
                     onDelete={() => onDelete(idx)}
                     onEdit={isUser ? () => { setEditing(true); setEditText(msg.content); } : null}
                     onRewind={() => onRewind(idx)}
@@ -637,6 +716,28 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                         {msg.responseTime && (
                             <span title="Total AI response time">· {msg.responseTime}s total</span>
                         )}
+                    </div>
+                )}
+
+                {/* Attached files (user messages) */}
+                {Array.isArray(msg.attachments) && msg.attachments.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: 4 }}>
+                        {msg.attachments.map((a, i) => (
+                            a.isImage && a.dataUrl ? (
+                                <img
+                                    key={i}
+                                    src={a.dataUrl}
+                                    alt={a.name}
+                                    title={a.name}
+                                    style={{ maxWidth: '180px', maxHeight: '180px', borderRadius: 8, border: '1px solid var(--border-color)', objectFit: 'cover' }}
+                                />
+                            ) : (
+                                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '6px 10px', maxWidth: '220px' }}>
+                                    <FileText size={14} style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />
+                                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.name}>{a.name}</span>
+                                </div>
+                            )
+                        ))}
                     </div>
                 )}
 
@@ -1099,6 +1200,11 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                         </div>
                     )
                 )}
+
+                {/* Read-aloud controls under the AI response */}
+                {!isUser && !isSystem && ttsEnabled && parsed.actualContent && parsed.actualContent.trim() && (
+                    <TtsControls text={parsed.actualContent} />
+                )}
             </div>
         </div>
     );
@@ -1124,6 +1230,11 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     }, [messages.length]);
 
     const [input, setInput] = useState('');
+    const [attachments, setAttachments] = useState([]);
+    const fileInputRef = useRef(null);
+    // TTS is always available; the per-message "Read aloud" control under each AI response toggles playback.
+    const ttsEnabled = true;
+    const [ideaLoading, setIdeaLoading] = useState(false);
     const [loading, setLoading] = useState(false);
     const [messageQueue, setMessageQueue] = useState([]);
     const [role, setRole] = useState('Coder');
@@ -1239,7 +1350,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     }, []);
 
     useEffect(() => {
-        const ws = new WebSocket('ws://localhost:3001/api/task-events');
+        const ws = createManagedSocket('ws://localhost:3001/api/task-events');
         ws.onmessage = (e) => {
             try {
                 const data = JSON.parse(e.data);
@@ -1645,6 +1756,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                         deepseek: localStorage.getItem('deus_api_key_deepseek') || '',
                         cursor: localStorage.getItem('deus_api_key_cursor') || '',
                         groq: localStorage.getItem('deus_api_key_groq') || '',
+                        zai: localStorage.getItem('deus_api_key_zai') || '',
                     },
                     role,
                     enableTools: actualProvider === 'cursor' ? false : enableTools,
@@ -2071,7 +2183,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         let content = args.content ?? args.fileText ?? args.CodeContent ?? args.contents ?? null;
         const filePath = args.path || args.TargetFile || '';
         const candidate = tool.pendingWriteId || tool.id;
-        const looksLikeToolId = /^tool[_-]/i.test(String(candidate || ''));
+        const looksLikeToolId = /^(tool[_-]|call[_-]|fc_|toolu_|chatcmpl)/i.test(String(candidate || ''));
 
         const norm = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
         const want = norm(filePath);
@@ -2412,12 +2524,79 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         }
     };
 
+    const generateIdea = async () => {
+        if (ideaLoading) return;
+        setIdeaLoading(true);
+        const startedAt = Date.now();
+        try {
+            const res = await fetch('http://localhost:3001/api/chat/generate-idea', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    provider,
+                    model,
+                    apiKeys: {
+                        openai: localStorage.getItem('deus_api_key_openai') || '',
+                        anthropic: localStorage.getItem('deus_api_key_anthropic') || '',
+                        gemini: localStorage.getItem('deus_api_key_gemini') || '',
+                        deepseek: localStorage.getItem('deus_api_key_deepseek') || '',
+                        cursor: localStorage.getItem('deus_api_key_cursor') || '',
+                        groq: localStorage.getItem('deus_api_key_groq') || '',
+                        zai: localStorage.getItem('deus_api_key_zai') || '',
+                    },
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.idea) {
+                setInput(data.idea);
+            } else {
+                // Connected AI unavailable — fall back to a static idea so the button still helps
+                setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)]);
+            }
+        } catch (_) {
+            setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)]);
+        } finally {
+            // Keep the loading circle visible for at least ~450ms so it never just flashes.
+            const wait = Math.max(0, 450 - (Date.now() - startedAt));
+            setTimeout(() => setIdeaLoading(false), wait);
+        }
+    };
+
+    const MAX_ATTACH_BYTES = 4 * 1024 * 1024; // 4MB per file cap (keeps chat JSON sane)
+    const handleFilesSelected = (fileList) => {
+        const files = Array.from(fileList || []);
+        for (const file of files) {
+            if (file.size > MAX_ATTACH_BYTES) {
+                alert(`"${file.name}" is larger than 4MB and was skipped.`);
+                continue;
+            }
+            const isImage = (file.type || '').startsWith('image/');
+            const reader = new FileReader();
+            reader.onload = () => {
+                setAttachments(prev => [...prev, {
+                    name: file.name,
+                    size: file.size,
+                    type: file.type || 'application/octet-stream',
+                    isImage,
+                    dataUrl: isImage ? reader.result : null,
+                    text: !isImage ? String(reader.result).slice(0, 100000) : null,
+                }]);
+            };
+            reader.onerror = () => console.error('Failed to read file', file.name);
+            if (isImage) reader.readAsDataURL(file);
+            else reader.readAsText(file);
+        }
+    };
+    const removeAttachment = (i) => setAttachments(prev => prev.filter((_, idx) => idx !== i));
+
     const handleSend = async () => {
-        if (!input.trim()) return;
+        if (!input.trim() && attachments.length === 0) return;
 
         if (loading) {
-            setMessageQueue(prev => [...prev, input.trim()]);
-            setInput('');
+            if (input.trim()) {
+                setMessageQueue(prev => [...prev, input.trim()]);
+                setInput('');
+            }
             return;
         }
 
@@ -2442,11 +2621,17 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             }
         }
 
-        const userMsg = { role: 'user', content: input, timestamp: nowIso() };
+        const userMsg = {
+            role: 'user',
+            content: input,
+            timestamp: nowIso(),
+            ...(attachments.length ? { attachments } : {}),
+        };
         const newMessages = [...messages, userMsg];
         setMessages(newMessages);
         setInput('');
-        
+        setAttachments([]);
+
         triggerGeneration(newMessages, targetChatId);
     };
 
@@ -2485,6 +2670,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (provider === 'deepseek') displayModels = [{name: 'deepseek-coder'}, {name: 'deepseek-chat'}];
                                 if (provider === 'cursor') displayModels = [{name: 'composer-2.5'}, {name: 'composer-2'}, {name: 'claude-4.5-sonnet-thinking'}, {name: 'gpt-5.2'}];
                                 if (provider === 'groq') displayModels = [{name: 'llama-3.3-70b-versatile'}, {name: 'llama-3.1-8b-instant'}];
+                                if (provider === 'zai') displayModels = [{name: 'glm-4.6'}, {name: 'glm-4.5'}, {name: 'glm-4.5-air'}, {name: 'glm-4.5-flash'}];
                                 if (!displayModels.find(m => m.name === model)) displayModels = [{name: model}, ...displayModels];
                                 return displayModels.map(m => (
                                     <button key={m.name} onClick={() => { setModel(m.name); setShowModelMenu(false); saveModelToConfig(m.name); }}
@@ -2565,6 +2751,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 provider={provider}
                                 onApproveAll={handleApproveAll}
                                 pendingCount={totalPendingCount}
+                                ttsEnabled={ttsEnabled}
                             />
                         </div>
                     ));
@@ -2986,7 +3173,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             ) : (
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     <button
-                                        onClick={() => setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)])}
+                                        onClick={() => fileInputRef.current?.click()}
                                         style={{
                                             padding: '6px', background: 'transparent',
                                             color: 'var(--text-secondary)',
@@ -2995,16 +3182,31 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                                             width: '28px', height: '28px', transition: 'all 0.2s ease'
                                         }}
-                                        title="Random Idea Prompt"
+                                        title="Attach files"
                                     >
-                                        <Sparkles size={16} />
+                                        <Paperclip size={16} />
+                                    </button>
+                                    <button
+                                        onClick={generateIdea}
+                                        disabled={ideaLoading}
+                                        style={{
+                                            padding: '6px', background: 'transparent',
+                                            color: 'var(--text-secondary)',
+                                            borderRadius: 'var(--radius-sm)',
+                                            border: '1px solid var(--border-color)',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                            width: '28px', height: '28px', transition: 'all 0.2s ease'
+                                        }}
+                                        title={ideaLoading ? 'Generating idea…' : 'AI idea prompt'}
+                                    >
+                                        {ideaLoading ? <Loader size={16} style={{ animation: 'spin 1s linear infinite' }} /> : <Sparkles size={16} />}
                                     </button>
                                     <button
                                         onClick={handleSend}
-                                        disabled={!input.trim()}
+                                        disabled={!input.trim() && attachments.length === 0}
                                         style={{
-                                            padding: '6px', background: input.trim() ? 'var(--accent-primary)' : 'transparent',
-                                            color: input.trim() ? 'var(--bg-primary)' : 'var(--text-muted)',
+                                            padding: '6px', background: (input.trim() || attachments.length) ? 'var(--accent-primary)' : 'transparent',
+                                            color: (input.trim() || attachments.length) ? 'var(--bg-primary)' : 'var(--text-muted)',
                                             borderRadius: 'var(--radius-sm)',
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                                             width: '28px', height: '28px', transition: 'all 0.2s ease'
@@ -3014,8 +3216,28 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                     </button>
                                 </div>
                             )}
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                multiple
+                                onChange={(e) => { handleFilesSelected(e.target.files); e.target.value = ''; }}
+                                style={{ display: 'none' }}
+                            />
                         </div>
                     </div>
+                    {attachments.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '8px 12px 0' }}>
+                            {attachments.map((a, i) => (
+                                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '4px 6px', maxWidth: '180px' }}>
+                                    {a.isImage && a.dataUrl
+                                        ? <img src={a.dataUrl} alt={a.name} style={{ width: 24, height: 24, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }} />
+                                        : <FileText size={14} style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />}
+                                    <span style={{ fontSize: '11px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.name}>{a.name}</span>
+                                    <button onClick={() => removeAttachment(i)} title="Remove" style={{ display: 'flex', color: 'var(--text-muted)', padding: 0, flexShrink: 0 }} onMouseOver={e => e.currentTarget.style.color = 'var(--danger)'} onMouseOut={e => e.currentTarget.style.color = 'var(--text-muted)'}><X size={12} /></button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <textarea
                         dir="auto"
                         value={input}

@@ -128,7 +128,9 @@ app.post('/api/open-folder', (req, res) => {
         command = `xdg-open "${path}"`;
     }
     exec(command, (err) => {
-        if (err) return res.status(500).json({ error: err.message });
+        // Windows explorer.exe returns exit code 1 even when it opens successfully —
+        // treat that as success instead of surfacing a bogus 500.
+        if (err && process.platform !== 'win32') return res.status(500).json({ error: err.message });
         res.json({ success: true });
     });
 });
@@ -172,7 +174,28 @@ app.get('/api/providers/:provider/models', async (req, res) => {
             if (!response.ok) return res.status(response.status).json(data);
             const models = data.data.map(m => m.id);
             return res.json({ models });
-            
+
+        } else if (provider === 'zai') {
+            const zaiBase = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
+            const fallback = ['glm-4.6', 'glm-4.5', 'glm-4.5-air', 'glm-4.5-flash'];
+            try {
+                const response = await fetchFn(`${zaiBase}/models`, {
+                    headers: { 'Authorization': `Bearer ${apiKey}` }
+                });
+                if (!response.ok) {
+                    if (response.status === 401 || response.status === 403) {
+                        const data = await response.json().catch(() => ({}));
+                        return res.status(response.status).json(data);
+                    }
+                    return res.json({ models: fallback });
+                }
+                const data = await response.json().catch(() => ({}));
+                const models = (data.data || []).map(m => (typeof m === 'string' ? m : m.id)).filter(Boolean);
+                return res.json({ models: models.length ? models : fallback });
+            } catch (_) {
+                return res.json({ models: fallback });
+            }
+
         } else if (provider === 'gemini') {
             const response = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
             const data = await response.json();

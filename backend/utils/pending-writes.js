@@ -6,6 +6,10 @@ const pendingWrites = new Map();
 /** @type {Map<string, { targetPath: string, originalContent: string|null, existed: boolean }>} */
 const writeBackups = new Map();
 
+// Cursor may merge two ids (call_id + fc_ id) for one tool call, joined by a newline.
+// Keep only the first canonical segment so staged ids stay URL-safe and match the display id.
+const canonId = (x) => String(x ?? '').split('\n')[0].trim();
+
 function broadcast(type, payload) {
     if (global.broadcastTaskWebSocket) {
         global.broadcastTaskWebSocket(type, payload);
@@ -355,7 +359,7 @@ async function handleCursorWriteEvent(event, { chatId, cwd } = {}) {
     const toolName = getEventToolName(event);
     if (!isWriteToolName(toolName)) return null;
 
-    const callId = String(event.call_id || event.callId || event.id || `write-${Date.now()}`);
+    const callId = canonId(event.call_id || event.callId || event.id) || `write-${Date.now()}`;
     const status = String(event.status || '').toLowerCase();
     const n = normalizeToolName(toolName);
     const isDelete = n === 'delete' || (n.includes('delete') && n.includes('file'));

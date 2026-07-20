@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { createManagedSocket } from '../../utils/managedSocket';
 import { Activity, Square, ChevronDown, ChevronRight, TerminalSquare, Ban } from 'lucide-react';
 
 const API = 'http://localhost:3001';
@@ -42,7 +43,7 @@ const ActiveTasks = () => {
 
         let ws;
         try {
-            ws = new WebSocket(`ws://localhost:3001/api/task-events`);
+            ws = createManagedSocket(`ws://localhost:3001/api/task-events`);
             ws.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);

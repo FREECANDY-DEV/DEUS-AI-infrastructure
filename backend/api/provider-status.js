@@ -153,6 +153,37 @@ const fetchDeepseekModels = async (apiKey) => {
     return { ok: true, models: models.length ? models : [{ id: 'deepseek-chat', displayName: 'deepseek-chat' }] };
 };
 
+const ZAI_DEFAULT_MODELS = [
+    { id: 'glm-4.6', displayName: 'GLM-4.6' },
+    { id: 'glm-4.5', displayName: 'GLM-4.5' },
+    { id: 'glm-4.5-air', displayName: 'GLM-4.5-Air' },
+    { id: 'glm-4.5-flash', displayName: 'GLM-4.5-Flash (free)' },
+];
+
+const fetchZaiModels = async (apiKey) => {
+    const base = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
+    try {
+        const response = await fetch(`${base}/models`, {
+            headers: { Authorization: `Bearer ${apiKey}` }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            // Key may be valid even if there is no OpenAI-style /models listing — fall back.
+            if (response.status === 401 || response.status === 403) {
+                return { ok: false, status: response.status, error: data.error?.message || 'Invalid Z.AI API key', models: [] };
+            }
+            return { ok: true, models: ZAI_DEFAULT_MODELS };
+        }
+        const models = (data.data || [])
+            .map((m) => (typeof m === 'string' ? m : m.id))
+            .filter(Boolean)
+            .map((id) => ({ id, displayName: id }));
+        return { ok: true, models: models.length ? models : ZAI_DEFAULT_MODELS };
+    } catch (_) {
+        return { ok: true, models: ZAI_DEFAULT_MODELS };
+    }
+};
+
 const inspectProvider = async (provider, apiKey) => {
     if (provider === 'cursor') {
         const [identityRes, modelsRes] = await Promise.all([
@@ -187,6 +218,7 @@ const inspectProvider = async (provider, apiKey) => {
     else if (provider === 'gemini') modelsRes = await fetchGeminiModels(apiKey);
     else if (provider === 'groq') modelsRes = await fetchGroqModels(apiKey);
     else if (provider === 'deepseek') modelsRes = await fetchDeepseekModels(apiKey);
+    else if (provider === 'zai') modelsRes = await fetchZaiModels(apiKey);
     else if (supportsQuotaTracking(provider, apiKey)) {
         return {
             ok: true,

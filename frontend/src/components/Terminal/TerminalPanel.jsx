@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, memo } from 'react';
 import { Terminal } from 'xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { createManagedSocket } from '../../utils/managedSocket';
 import 'xterm/css/xterm.css';
 import { X, Maximize2, Minimize2, Plus, ChevronDown, Minus, Copy } from 'lucide-react';
 
@@ -66,7 +67,7 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
         xtermRef.current = term;
         fitAddonRef.current = fitAddon;
         
-        const ws = new WebSocket(`ws://localhost:3001/api/terminal?chatId=${currentChatId || ''}&shell=${shell || 'powershell'}`);
+        const ws = createManagedSocket(`ws://localhost:3001/api/terminal?chatId=${currentChatId || ''}&shell=${shell || 'powershell'}`);
         wsRef.current = ws;
         
         ws.onopen = () => {

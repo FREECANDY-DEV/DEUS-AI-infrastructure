@@ -138,6 +138,18 @@ canvas.mini-eye-canvas.deus-pro-eye {
   border-left: 1px solid var(--border-color);
 }
 
+/* The 3-column IDE body; positioned so the drawers can anchor to it on small screens. */
+.ide-body {
+  position: relative;
+}
+
+/* Fills whatever width .chat-overlay resolves to (fixed px, expanded, or 100% on mobile). */
+.chat-inner {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
@@ -192,35 +204,65 @@ canvas.mini-eye-canvas.deus-pro-eye {
   }
 }
 
-/* Narrow / tablet-ish */
+/* Narrow / tablet-ish — sidebar & agent become full-height drawers that float
+   over the editor, so the editor never gets squeezed to nothing. */
 @media (max-width: 768px) {
-  .app-container {
-    flex-direction: column;
-  }
-
-  .sidebar-container {
-    width: 100%;
-    max-width: 100%;
-    min-width: unset;
-    height: 35vh;
-    max-height: 40vh;
-    border-right: none;
-    border-bottom: 1px solid var(--border-color);
-    overflow-y: auto;
-    padding-bottom: 10px;
-  }
-
   .mobile-hide {
     display: none !important;
   }
-  
+
   .sidebar-header-visuals {
     padding: 8px 0 !important;
     height: 48px !important;
   }
 
+  /* Sidebar: left drawer */
+  .sidebar-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    height: 100%;
+    width: min(84vw, 300px);
+    min-width: 0;
+    max-width: 84vw;
+    border-right: 1px solid var(--border-color);
+    border-bottom: none;
+    z-index: 45;
+    box-shadow: 6px 0 28px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Agent: right drawer, full width */
   .chat-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+  }
+  .chat-overlay.open {
+    width: 100% !important;
+    box-shadow: -6px 0 28px rgba(0, 0, 0, 0.55);
+  }
+  .chat-inner {
+    width: 100% !important;
+  }
+
+  /* Editor stays the full-width base layer */
+  .main-content {
     width: 100%;
+  }
+
+  /* Drag-to-resize handles are pointless on touch drawers */
+  .chat-resize-handle {
+    display: none !important;
+  }
+}
+
+/* Phones — tighten the header so its controls don't overflow */
+@media (max-width: 480px) {
+  .ide-header-actions .btn-label {
+    display: none;
   }
 }
 
