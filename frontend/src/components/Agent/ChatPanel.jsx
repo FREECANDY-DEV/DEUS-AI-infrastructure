@@ -1263,6 +1263,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         "Build an AI-powered code reviewer using the OpenAI API"
     ];
     const [showShellMenu, setShowShellMenu] = useState(false);
+    const [showAdvancedMenu, setShowAdvancedMenu] = useState(false);
     const [terminalShell, setTerminalShell] = useState(() => safeStorage.getItem(TERMINAL_SHELL_STORAGE_KEY) || 'default');
     const [availableModels, setAvailableModels] = useState([]);
     const [provider, setProvider] = useState('ollama');
@@ -3010,77 +3011,95 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', position: 'relative' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             {/* Running processes (global) — inline in the toolbar */}
                             <GlobalTaskDock inline currentChatId={chatId} />
-                            <div style={{ position: 'relative' }}>
+                            
+                            <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', overflow: 'visible', transition: 'all 0.2s ease' }}>
                                 <button
-                                    onClick={() => { setShowShellMenu(!showShellMenu); setShowToolConfig(false); setShowRoleMenu(false); setShowModelMenu(false); }}
-                                    style={{
-                                        padding: '6px', borderRadius: 'var(--radius-sm)',
-                                        background: 'transparent',
-                                        color: terminalShell !== 'default' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                                        border: `1px solid ${terminalShell !== 'default' ? 'rgba(0, 255, 70, 0.3)' : 'var(--border-color)'}`,
-                                        transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        width: '28px', height: '28px'
-                                    }}
-                                    title={`Terminal: ${getTerminalShellLabel(terminalShell)}`}
+                                    onClick={() => { setShowAdvancedMenu(!showAdvancedMenu); setShowShellMenu(false); setShowToolConfig(false); }}
+                                    style={{ padding: '6px 8px', background: 'transparent', color: 'var(--text-secondary)', border: 'none', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', outline: 'none' }}
+                                    title="Advanced Tools"
                                 >
-                                    <Terminal size={14} />
+                                    <Settings size={14} />
+                                    <ChevronRight size={12} style={{ transform: showAdvancedMenu ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }} />
                                 </button>
-                                {showShellMenu && (
-                                    <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '180px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
-                                        <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', padding: '4px 8px 6px' }}>Agent shell</div>
-                                        {TERMINAL_SHELL_OPTIONS.map(opt => (
+
+                                {showAdvancedMenu && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px 4px 4px', borderLeft: '1px solid var(--border-color)' }}>
+                                        <div style={{ position: 'relative' }}>
                                             <button
-                                                key={opt.id}
-                                                onClick={() => handleTerminalShellChange(opt.id)}
+                                                onClick={() => { setShowShellMenu(!showShellMenu); setShowToolConfig(false); setShowRoleMenu(false); setShowModelMenu(false); }}
                                                 style={{
-                                                    padding: '6px 8px', textAlign: 'left', fontSize: '12px', borderRadius: '4px',
-                                                    background: terminalShell === opt.id ? 'var(--bg-tertiary)' : 'transparent',
-                                                    color: terminalShell === opt.id ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                                    border: 'none', cursor: 'pointer'
+                                                    padding: '6px', borderRadius: 'var(--radius-sm)',
+                                                    background: 'transparent',
+                                                    color: terminalShell !== 'default' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                                                    border: `1px solid ${terminalShell !== 'default' ? 'rgba(0, 255, 70, 0.3)' : 'transparent'}`,
+                                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                    height: '26px'
                                                 }}
+                                                title={`Terminal: ${getTerminalShellLabel(terminalShell)}`}
                                             >
-                                                {opt.label}
+                                                <Terminal size={14} />
+                                                {terminalShell !== 'default' && <span style={{ fontSize: '9px', marginLeft: '4px', fontWeight: 'bold' }}>{terminalShell === 'powershell.exe' ? 'PS' : terminalShell === 'cmd.exe' ? 'CMD' : terminalShell === 'bash' ? 'BASH' : 'SYS'}</span>}
                                             </button>
-                                        ))}
+                                            {showShellMenu && (
+                                                <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '180px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>
+                                                    <div style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.5px', padding: '4px 8px 6px' }}>Agent shell</div>
+                                                    {TERMINAL_SHELL_OPTIONS.map(opt => (
+                                                        <button
+                                                            key={opt.id}
+                                                            onClick={() => handleTerminalShellChange(opt.id)}
+                                                            style={{
+                                                                padding: '6px 8px', textAlign: 'left', fontSize: '12px', borderRadius: '4px',
+                                                                background: terminalShell === opt.id ? 'var(--bg-tertiary)' : 'transparent',
+                                                                color: terminalShell === opt.id ? 'var(--accent-primary)' : 'var(--text-primary)',
+                                                                border: 'none', cursor: 'pointer'
+                                                            }}
+                                                        >
+                                                            {opt.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <button 
+                                            onClick={() => {
+                                                if (allowedTools.includes('search_web')) {
+                                                    setAllowedTools(allowedTools.filter(t => t !== 'search_web'));
+                                                } else {
+                                                    setAllowedTools([...allowedTools, 'search_web']);
+                                                }
+                                            }}
+                                            style={{ 
+                                                padding: '6px', borderRadius: 'var(--radius-sm)', 
+                                                background: allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'transparent', 
+                                                color: allowedTools.includes('search_web') ? '#000000' : 'var(--text-secondary)',
+                                                border: `1px solid ${allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'transparent'}`,
+                                                transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                height: '26px'
+                                            }}
+                                            title={allowedTools.includes('search_web') ? "Web Search Enabled" : "Enable Web Search"}
+                                        >
+                                            <Globe size={14} />
+                                        </button>
+                                        <button 
+                                            onClick={() => setShowToolConfig(!showToolConfig)}
+                                            style={{ 
+                                                padding: '6px', borderRadius: 'var(--radius-sm)', 
+                                                background: enableTools ? 'var(--accent-primary)' : 'transparent', 
+                                                color: enableTools ? '#000000' : 'var(--text-secondary)',
+                                                border: `1px solid ${enableTools ? 'var(--accent-primary)' : 'transparent'}`,
+                                                transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                height: '26px'
+                                            }}
+                                            title="Configure Tools"
+                                        >
+                                            <Wrench size={14} />
+                                        </button>
                                     </div>
                                 )}
                             </div>
-                            <button 
-                                onClick={() => {
-                                    if (allowedTools.includes('search_web')) {
-                                        setAllowedTools(allowedTools.filter(t => t !== 'search_web'));
-                                    } else {
-                                        setAllowedTools([...allowedTools, 'search_web']);
-                                    }
-                                }}
-                                style={{ 
-                                    padding: '6px', borderRadius: 'var(--radius-sm)', 
-                                    background: allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'transparent', 
-                                    color: allowedTools.includes('search_web') ? '#000000' : 'var(--text-secondary)',
-                                    border: `1px solid ${allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                }}
-                                title={allowedTools.includes('search_web') ? "Web Search Enabled" : "Enable Web Search"}
-                            >
-                                <Globe size={14} />
-                            </button>
-
-                            <button 
-                                onClick={() => setShowToolConfig(!showToolConfig)}
-                                style={{ 
-                                    padding: '6px', borderRadius: 'var(--radius-sm)', 
-                                    background: enableTools ? 'var(--accent-primary)' : 'transparent', 
-                                    color: enableTools ? '#000000' : 'var(--text-secondary)',
-                                    border: `1px solid ${enableTools ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                                    transition: 'all 0.2s ease', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                }}
-                                title="Configure Tools"
-                            >
-                                <Wrench size={14} />
-                            </button>
 
                             {showToolConfig && (
                                 <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '200px', boxShadow: '0 4px 16px rgba(0,0,0,0.8)', zIndex: 9999 }}>

@@ -134,12 +134,12 @@ const GlobalTaskDock = ({ currentChatId = null, inline = false }) => {
                 <div
                     style={{
                         position: 'absolute',
-                        bottom: inline ? '130%' : 56,
-                        right: inline ? 'auto' : 0,
-                        left: inline ? '50%' : 'auto',
-                        transform: inline ? 'translateX(-50%)' : 'none',
-                        width: 340,
-                        maxWidth: 'calc(100vw - 40px)',
+                        bottom: inline ? 'calc(100% + 8px)' : 56,
+                        left: inline ? 0 : 'auto',
+                        right: inline ? 0 : 0,
+                        transform: 'none',
+                        width: inline ? '100%' : 340,
+                        maxWidth: inline ? 'none' : 'calc(100vw - 40px)',
                         maxHeight: 'min(420px, 60vh)',
                         display: 'flex',
                         flexDirection: 'column',
