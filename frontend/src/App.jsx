@@ -481,7 +481,13 @@ function App() {
                 onOpenFile={handleOpenFile} 
                 workspacePath={workspacePath} 
                 onChangeWorkspace={handleWorkspaceChange}
-                onSelectChat={setCurrentChatId}
+                onSelectChat={(id) => {
+                    setCurrentChatId(id);
+                    setIsChatOpen(true);
+                    if (window.innerWidth <= 768) {
+                        setIsSidebarOpen(false);
+                    }
+                }}
                 currentChatId={currentChatId}
                 onOpenSettings={() => setIsSettingsOpen(true)}
                 onCloseSidebar={() => setIsSidebarOpen(false)}

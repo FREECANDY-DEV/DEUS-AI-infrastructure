@@ -90,6 +90,11 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
             return;
         }
         if (window.confirm(`Delete folder "${folder.name}"? Chats inside will be moved to default.`)) {
+            setData(prev => ({
+                ...prev,
+                folders: prev.folders.filter(f => f.id !== folder.id),
+                chats: prev.chats.map(c => c.folderId === folder.id ? { ...c, folderId: 'default' } : c)
+            }));
             try {
                 await fetch(`http://localhost:3001/api/chats/folders/${folder.id}`, { method: 'DELETE' });
                 fetchChats();
@@ -115,6 +120,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
     const handleDeleteChat = async (e, chat) => {
         e.stopPropagation();
         if (window.confirm(`Are you sure you want to delete the chat "${chat.title}" AND all its project files? This action cannot be undone.`)) {
+            setData(prev => ({ ...prev, chats: prev.chats.filter(c => c.id !== chat.id) }));
             try {
                 await fetch(`http://localhost:3001/api/chats/${chat.id}`, { method: 'DELETE' });
                 if (currentChatId === chat.id) onSelectChat(null);
