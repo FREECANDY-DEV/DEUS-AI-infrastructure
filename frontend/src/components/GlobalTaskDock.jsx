@@ -77,7 +77,6 @@ const GlobalTaskDock = ({
                             if (exists) return prev.map(t => t.id === data.payload.id ? { ...t, ...data.payload } : t);
                             return [{ ...data.payload, status: 'running' }, ...prev];
                         });
-                        setOpen(true);
                     } else if (data.type === 'task-stopped' || data.type === 'tool-stopped') {
                         const id = data.payload?.id || (data.payload?.toolCallId ? `agent-${data.payload.toolCallId}` : null);
                         if (id) setTasks(prev => prev.filter(t => t.id !== id));
@@ -93,7 +92,7 @@ const GlobalTaskDock = ({
     }, [refresh, refreshChatNames]);
 
     useEffect(() => {
-        if (aiLoading) setOpen(true);
+        // removed auto-expand on aiLoading
     }, [aiLoading]);
 
     const chatLabel = (cid) => {
@@ -129,6 +128,7 @@ const GlobalTaskDock = ({
     const badgeCount = (inline && currentChatId) 
         ? tasks.filter(t => String(t.chatId) === String(currentChatId)).length 
         : count;
+    const displayCount = badgeCount + (showAi ? 1 : 0);
 
     // Group tasks by chat for a tidy, professional listing
     const groups = tasks.reduce((acc, t) => {
@@ -357,26 +357,26 @@ const GlobalTaskDock = ({
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     background: open ? 'rgba(96,165,250,0.18)' : 'rgba(20,20,26,0.95)',
                     border: '1px solid',
-                    borderColor: open ? 'rgba(96,165,250,0.55)' : ((showAi || badgeCount) ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
-                    color: (showAi || badgeCount) ? '#60a5fa' : '#a1a1aa',
+                    borderColor: open ? 'rgba(96,165,250,0.55)' : ((showAi || displayCount) ? 'rgba(96,165,250,0.4)' : 'rgba(255,255,255,0.14)'),
+                    color: (showAi || displayCount) ? '#60a5fa' : '#a1a1aa',
                     cursor: 'pointer',
                     boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
                     transition: 'all 0.2s ease',
                 }}
             >
-                {showAi && badgeCount === 0 ? (
+                {showAi && displayCount === 0 ? (
                     <Activity size={inline ? 14 : 20} style={{ animation: 'deusDockPulse 1.8s infinite' }} />
                 ) : (
-                    <ListChecks size={inline ? 14 : 20} style={{ animation: badgeCount ? 'deusDockPulse 1.8s infinite' : 'none' }} />
+                    <ListChecks size={inline ? 14 : 20} style={{ animation: displayCount ? 'deusDockPulse 1.8s infinite' : 'none' }} />
                 )}
-                {badgeCount > 0 && (
+                {displayCount > 0 && (
                     <span style={{
                         position: 'absolute', top: -6, right: -6, minWidth: inline ? 15 : 18, height: inline ? 15 : 18, padding: '0 4px',
-                        borderRadius: 10, background: '#3b82f6', color: '#fff',
-                        fontSize: inline ? 9 : 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 0 0 2px var(--bg-primary, rgba(16,16,20,0.95))',
+                        borderRadius: 10, background: '#ef4444', color: '#fff',
+                        fontSize: inline ? 9 : 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        boxShadow: '0 2px 5px rgba(0,0,0,0.4)',
                     }}>
-                        {badgeCount > 99 ? '99+' : badgeCount}
+                        {displayCount > 99 ? '99+' : displayCount}
                     </span>
                 )}
             </button>
