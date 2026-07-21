@@ -1069,10 +1069,10 @@
         .workspace-panel, .notes-panel {
             border: none;
             background: transparent;
-            padding: 12px 0; /* Remove padding if there's no border to maximize space */
+            padding: 4px 0;
             display: flex;
             flex-direction: column;
-            gap: 24px;
+            gap: 12px;
             flex: 1;
         }
 
