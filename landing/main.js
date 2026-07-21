@@ -902,7 +902,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                             gemini: apiKeys.gemini || '',
                             groq: apiKeys.groq || '',
                             cursor: apiKeys.cursor || '',
-                            deepseek: apiKeys.deepseek || ''
+                            deepseek: apiKeys.deepseek || '',
+                        zai: apiKeys.zai || ''
                         }
                     })
                 }).catch(() => {});
@@ -923,7 +924,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             anthropic: deusStorage.getItem('deus_api_key_anthropic') || "",
             groq: deusStorage.getItem('deus_api_key_groq') || "",
             deepseek: deusStorage.getItem('deus_api_key_deepseek') || "",
-            cursor: deusStorage.getItem('deus_api_key_cursor') || ""
+            cursor: deusStorage.getItem('deus_api_key_cursor') || "",
+            zai: deusStorage.getItem('deus_api_key_zai') || ""
         };
         let userApiKey = apiKeys[aiProvider] || "";
         
@@ -1042,6 +1044,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 apiKeys.anthropic = deusStorage.getItem('deus_api_key_anthropic') || "";
                 apiKeys.groq = deusStorage.getItem('deus_api_key_groq') || "";
                 apiKeys.cursor = deusStorage.getItem('deus_api_key_cursor') || "";
+                apiKeys.zai = deusStorage.getItem('deus_api_key_zai') || "";
                 userApiKey = apiKeys[aiProvider] || "";
                 updateToggleText();
                 if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
@@ -1146,6 +1149,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             { id: 'groq', name: 'Groq', models: ['llama3-8b-8192', 'mixtral-8x7b-32768'] },
             { id: 'deepseek', name: 'DeepSeek', models: ['deepseek-chat', 'deepseek-reasoner'] },
             { id: 'cursor', name: 'Cursor', models: ['composer-2.5', 'composer-2', 'default', 'grok-4.5'] },
+            { id: 'zai', name: 'Z.ai (GLM)', models: ['glm-4.6', 'glm-4.5', 'glm-4-flash'] },
             { id: 'local', name: 'Local Model', models: [] }
         ];
 
@@ -1201,7 +1205,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         };
 
         // Providers that support server-side dynamic model discovery from the API key.
-        const DYNAMIC_MODEL_PROVIDERS = ['anthropic', 'openai', 'groq', 'gemini', 'cursor'];
+        const DYNAMIC_MODEL_PROVIDERS = ['anthropic', 'openai', 'groq', 'gemini', 'cursor', 'zai'];
 
         // Fetch the real model list for a provider using its stored API key.
         // If the currently-selected model is no longer valid, switch to the first available one.
@@ -1307,7 +1311,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             gemini: aiProvider === 'gemini',
             openai: aiProvider === 'openai',
             anthropic: aiProvider === 'anthropic',
-            groq: aiProvider === 'groq'
+            groq: aiProvider === 'groq',
+            zai: aiProvider === 'zai'
         };
 
         const renderTreeMenu = () => {

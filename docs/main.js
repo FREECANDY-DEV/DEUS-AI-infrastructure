@@ -58,6 +58,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         };
 
         const updateNoiseBackground = () => {
+            if (document.body.classList.contains('chat-collapse-flip')) return;
             if (noiseCanvas.width !== window.innerWidth || noiseCanvas.height !== window.innerHeight) {
                 noiseCanvas.width = window.innerWidth;
                 noiseCanvas.height = window.innerHeight;
@@ -502,16 +503,81 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const settingsToggleBtn = document.getElementById('settingsToggleBtn');
         const settingsPanel = document.getElementById('settingsPanel');
         const settingsCloseBtn = document.getElementById('settingsCloseBtn');
+        
+        const pluginsToggleBtn = document.getElementById('pluginsToggleBtn');
+        const pluginsPanel = document.getElementById('pluginsPanel');
+        const pluginsCloseBtn = document.getElementById('pluginsCloseBtn');
+        const pluginFinanceToggle = document.getElementById('pluginFinanceToggle');
+        const pluginFinanceInfoBtn = document.getElementById('pluginFinanceInfoBtn');
+        const pluginFinanceInfoPanel = document.getElementById('pluginFinanceInfoPanel');
+        const SMALL_VIEW_EYE_TOP_RATIO = 0.19;
+        const SMALL_VIEW_LAYOUT = {
+            chatTop: '33%',
+            chatTopPrimed: '46%',
+            chatTopIncognito: '40%',
+            chatTopIncognitoPrimed: '52%',
+        };
+
+        // Load plugin states
+        let enabledPlugins = [];
+        try {
+            const savedPlugins = localStorage.getItem('deus_plugins');
+            if (savedPlugins) {
+                enabledPlugins = JSON.parse(savedPlugins);
+                if (enabledPlugins.includes('finance')) {
+                    pluginFinanceToggle.checked = true;
+                }
+            }
+        } catch (e) { console.error('Error loading plugins state', e); }
+
+        pluginFinanceToggle.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                if (!enabledPlugins.includes('finance')) enabledPlugins.push('finance');
+            } else {
+                enabledPlugins = enabledPlugins.filter(p => p !== 'finance');
+            }
+            localStorage.setItem('deus_plugins', JSON.stringify(enabledPlugins));
+            if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
+        });
+
         const toggleSettingsPanel = (forceState) => {
             const shouldOpen = forceState !== undefined ? forceState : !settingsPanel.classList.contains('open');
+            if (shouldOpen) togglePluginsPanel(false); // close plugins if opening settings
             settingsPanel.classList.toggle('open', shouldOpen);
             settingsToggleBtn.classList.toggle('active', shouldOpen);
         };
         settingsToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleSettingsPanel(); });
         settingsCloseBtn.addEventListener('click', () => toggleSettingsPanel(false));
+        
+        const togglePluginsPanel = (forceState) => {
+            const shouldOpen = forceState !== undefined ? forceState : !pluginsPanel.classList.contains('open');
+            if (shouldOpen) {
+                toggleSettingsPanel(false);
+                if (typeof deusHistoryOpen !== 'undefined' && deusHistoryOpen) {
+                    deusHistoryOpen = false;
+                    deusStorage.setItem('deus_history_open', '0');
+                    if (typeof updateStickyNotesVisibility === 'function') updateStickyNotesVisibility();
+                }
+            }
+            pluginsPanel.classList.toggle('open', shouldOpen);
+            pluginsToggleBtn.classList.toggle('active', shouldOpen);
+        };
+        pluginsToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePluginsPanel(); });
+        pluginsCloseBtn.addEventListener('click', () => togglePluginsPanel(false));
+        if (pluginFinanceInfoBtn && pluginFinanceInfoPanel) {
+            pluginFinanceInfoBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isOpen = pluginFinanceInfoPanel.classList.toggle('open');
+                pluginFinanceInfoBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            });
+        }
+
         document.addEventListener('click', (e) => {
             if (settingsPanel.classList.contains('open') && !settingsPanel.contains(e.target) && e.target !== settingsToggleBtn) {
                 toggleSettingsPanel(false);
+            }
+            if (pluginsPanel.classList.contains('open') && !pluginsPanel.contains(e.target) && e.target !== pluginsToggleBtn) {
+                togglePluginsPanel(false);
             }
         });
 
@@ -562,6 +628,36 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         });
 
         const chatInput = document.getElementById('chatInput');
+        const CHAT_INPUT_MIN_H = 38;
+        const CHAT_INPUT_MAX_H = 160;
+        const CHAT_INPUT_EXPAND_H = 50;
+        const CHAT_INPUT_COLLAPSE_H = 42;
+        const adjustTextareaHeight = (el = chatInput) => {
+            if (!el) return;
+            const row = el.closest('.chat-input-row');
+            if (!row) return;
+
+            const wasExpanded = row.classList.contains('is-expanded');
+            const hasLineBreak = el.value.includes('\n');
+
+            row.classList.add('is-expanded');
+            el.style.height = 'auto';
+            const fullWidthHeight = el.scrollHeight;
+
+            let shouldExpand = hasLineBreak || fullWidthHeight > CHAT_INPUT_EXPAND_H;
+            if (wasExpanded) {
+                shouldExpand = hasLineBreak || fullWidthHeight > CHAT_INPUT_COLLAPSE_H;
+            }
+
+            row.classList.toggle('is-expanded', shouldExpand);
+
+            el.style.height = 'auto';
+            const nextHeight = Math.min(
+                CHAT_INPUT_MAX_H,
+                Math.max(CHAT_INPUT_MIN_H, el.scrollHeight)
+            );
+            el.style.height = `${nextHeight}px`;
+        };
         const micBtn = document.getElementById('micBtn');
         const webSearchBtn = document.getElementById('webSearchBtn');
         let webSearchEnabled = false;
@@ -581,24 +677,261 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const rescanLocalBtn = document.getElementById('rescanLocalBtn');
         const aiSourceStatus = document.getElementById('aiSourceStatus');
 
-        let aiProvider = localStorage.getItem('deus_ai_provider') || "gemini";
-        let aiModel = localStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
+        // Safe storage wrapper — avoids crashes when browser tracking prevention blocks localStorage.
+        const deusStorage = (() => {
+            const mem = Object.create(null);
+            let available = true;
+            try {
+                const probe = '__deus_storage_probe__';
+                localStorage.setItem(probe, '1');
+                localStorage.removeItem(probe);
+            } catch (_) {
+                available = false;
+            }
+            return {
+                getItem(key) {
+                    try {
+                        return available ? localStorage.getItem(key) : (mem[key] ?? null);
+                    } catch (_) {
+                        return mem[key] ?? null;
+                    }
+                },
+                setItem(key, value) {
+                    try {
+                        if (available) localStorage.setItem(key, value);
+                        else mem[key] = String(value);
+                    } catch (_) {
+                        mem[key] = String(value);
+                    }
+                },
+                removeItem(key) {
+                    try {
+                        if (available) localStorage.removeItem(key);
+                    } catch (_) { /* ignore */ }
+                    delete mem[key];
+                }
+            };
+        })();
+
+        let aiProvider = deusStorage.getItem('deus_ai_provider') || 'local';
+        let aiModel = deusStorage.getItem('deus_ai_model') || '';
         
-        let mockApiUsage = parseInt(localStorage.getItem('deus_api_usage')) || 0;
-        const API_QUOTA_LIMIT = 500;
-        let showApiUsage = localStorage.getItem('deus_show_api_usage') === 'true';
+        // Live usage / allowed-models state (replaces the old mock counter).
+        let showApiUsage = deusStorage.getItem('deus_show_api_usage') !== 'false'; // on by default
+        let providerUsage = null; // latest /api/providers/inspect or /usage payload
+        let allowedModelsByProvider = {}; // providerId -> Set of model ids from live API
+        let providerIdentity = null;
+
+        const detectProviderFromKey = (key) => {
+            const k = String(key || '').trim();
+            if (!k) return null;
+            if (/^crsr_/i.test(k) || /^key_/i.test(k)) return 'cursor';
+            if (/^sk-ant-/i.test(k)) return 'anthropic';
+            if (/^gsk_/i.test(k)) return 'groq';
+            if (/^AIza/i.test(k)) return 'gemini';
+            if (/^sk-/i.test(k)) return aiProvider === 'deepseek' ? 'deepseek' : 'openai';
+            return null;
+        };
+
+        const QUOTA_TRACKED_PROVIDERS = new Set(['cursor', 'openai', 'anthropic', 'gemini', 'groq', 'deepseek']);
+
+        const supportsQuotaTracking = (provider, key) => {
+            const p = provider || detectProviderFromKey(key);
+            return Boolean(p && QUOTA_TRACKED_PROVIDERS.has(p));
+        };
+
+        const fetchProviderUsage = async (rawKey, provider) => {
+            const key = String(rawKey || '').trim();
+            const prov = provider || detectProviderFromKey(key) || aiProvider;
+            if (!key || !supportsQuotaTracking(prov, key)) return null;
+            try {
+                const res = await fetch(`/api/providers/usage?provider=${encodeURIComponent(prov || '')}`, {
+                    headers: { Authorization: `Bearer ${key}` }
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) return null;
+                applyUsageToUi(data);
+                return data;
+            } catch (_) {
+                return null;
+            }
+        };
+
+        const recordProviderUsage = async (provider, rawKey, { model, inputTokens = 0, outputTokens = 0, totalTokens = 0 } = {}) => {
+            window._lastAiResponseUsage = {
+                inputTokens: Number(inputTokens) || 0,
+                outputTokens: Number(outputTokens) || 0,
+                totalTokens: Number(totalTokens) || (Number(inputTokens) || 0) + (Number(outputTokens) || 0),
+            };
+            const key = String(rawKey || '').trim();
+            const prov = provider || detectProviderFromKey(key);
+            if (!key || !supportsQuotaTracking(prov, key)) return null;
+            try {
+                const res = await fetch('/api/providers/record', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${key}`
+                    },
+                    body: JSON.stringify({ provider: prov, model, inputTokens, outputTokens, totalTokens, apiKey: key })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    applyUsageToUi(data);
+                    if (aiTreeMenu && aiTreeMenu.innerHTML !== '') renderTreeMenu();
+                }
+                return data;
+            } catch (_) {
+                return null;
+            }
+        };
+
+        const formatTokenCount = (n) => {
+            const v = Number(n) || 0;
+            if (v >= 1_000_000) return (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+            if (v >= 1_000) return (v / 1_000).toFixed(1).replace(/\.0$/, '') + 'K';
+            return String(v);
+        };
+
+        const applyUsageToUi = (summary) => {
+            if (!summary) return;
+            providerUsage = summary;
+            const meter = summary.meter || {};
+            const pct = Math.min(100, Number(meter.percentUsed) || 0);
+            const aiFatigueDisplay = document.getElementById('aiFatigueDisplay');
+            if (aiFatigueDisplay) {
+                const label = summary.plan?.label || summary.provider || 'API';
+                aiFatigueDisplay.innerText = `USAGE: ${pct}% · ${label}`;
+                aiFatigueDisplay.title = meter.note || 'Tracked usage for this API key';
+            }
+            // Soft-link eye fatigue to usage so the avatar also reflects remaining budget.
+            try {
+                if (typeof fatigueSlider !== 'undefined' && fatigueSlider) {
+                    fatigueSlider.value = pct;
+                    if (fatigueValueDisplay) fatigueValueDisplay.innerText = `${pct}% (Usage)`;
+                }
+            } catch (_) {}
+        };
+
+        const inspectApiKey = async (rawKey, { autoSwitch = true } = {}) => {
+            const key = String(rawKey || '').trim();
+            if (!key) return null;
+            const detected = detectProviderFromKey(key);
+            if (autoSwitch && detected && detected !== aiProvider) {
+                aiProvider = detected;
+                deusStorage.setItem('deus_ai_provider', aiProvider);
+                apiKeys[aiProvider] = key;
+                deusStorage.setItem('deus_api_key_' + aiProvider, key);
+                userApiKey = key;
+                treeExpandedStates[aiProvider] = true;
+                treeExpandedStates.api = true;
+            }
+            try {
+                const res = await fetch('/api/providers/inspect', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${key}`
+                    },
+                    body: JSON.stringify({ provider: aiProvider, apiKey: key })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const prov = detected || aiProvider;
+                    if (supportsQuotaTracking(prov, key)) {
+                        await fetchProviderUsage(key, prov);
+                    }
+                    const statusTextEl = document.getElementById('connectionStatusText');
+                    if (statusTextEl) {
+                        statusTextEl.textContent = res.status === 404 ? 'USAGE ONLY' : 'KEY REJECTED';
+                        statusTextEl.classList.remove('connected-text');
+                        if (res.status === 404 && supportsQuotaTracking(prov, key)) {
+                            statusTextEl.textContent = 'LOCAL USAGE';
+                            statusTextEl.classList.add('connected-text');
+                            connectionIndicator.classList.add('connected');
+                            connectionIndicator.classList.remove('disconnected');
+                            if (aiSourceStatus) aiSourceStatus.innerText = `Local quota tracking for ${prov} (restart backend for live model list)`;
+                            updateToggleText();
+                            renderTreeMenu();
+                            return { provider: prov, usage: providerUsage, models: { allowed: [] } };
+                        }
+                    }
+                    connectionIndicator.classList.remove('connected');
+                    connectionIndicator.classList.add('disconnected');
+                    if (aiSourceStatus) aiSourceStatus.innerText = data.error || data.message || 'Invalid API key';
+                    return null;
+                }
+
+                providerIdentity = data.identity || null;
+                if (data.models?.allowed?.length) {
+                    const ids = data.models.allowed.map(m => (typeof m === 'string' ? m : m.id)).filter(Boolean);
+                    allowedModelsByProvider[data.provider] = new Set(ids);
+                    const providerObj = AI_PROVIDERS.find(p => p.id === data.provider);
+                    if (providerObj) {
+                        // Keep aliases expanded so UI can match selected variants.
+                        const expanded = new Set(ids);
+                        data.models.allowed.forEach(m => {
+                            if (m && Array.isArray(m.aliases)) m.aliases.forEach(a => expanded.add(a));
+                        });
+                        providerObj.models = [...expanded];
+                        allowedModelsByProvider[data.provider] = expanded;
+                        if (!expanded.has(aiModel) && providerObj.models[0]) {
+                            aiModel = providerObj.models[0];
+                            deusStorage.setItem('deus_ai_model', aiModel);
+                        }
+                    }
+                }
+                if (data.usage) applyUsageToUi(data.usage);
+                updateToggleText();
+                updateConnectionStatus();
+                renderTreeMenu();
+                const who = providerIdentity?.userEmail || providerIdentity?.apiKeyName || data.provider;
+                if (aiSourceStatus) {
+                    aiSourceStatus.innerText = `Connected as ${who} · ${data.models?.allowed?.length || 0} allowed models`;
+                }
+                // Keep Pro IDE config in sync whenever a key validates.
+                fetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        defaultModel: aiModel,
+                        provider: data.provider || aiProvider,
+                        apiKeys: {
+                            openai: apiKeys.openai || '',
+                            anthropic: apiKeys.anthropic || '',
+                            gemini: apiKeys.gemini || '',
+                            groq: apiKeys.groq || '',
+                            cursor: apiKeys.cursor || '',
+                            deepseek: apiKeys.deepseek || '',
+                        zai: apiKeys.zai || ''
+                        }
+                    })
+                }).catch(() => {});
+                return data;
+            } catch (err) {
+                console.error('inspectApiKey failed', err);
+                const prov = detectProviderFromKey(key) || aiProvider;
+                if (supportsQuotaTracking(prov, key)) {
+                    await fetchProviderUsage(key, prov);
+                }
+                return null;
+            }
+        };
         
         let apiKeys = {
-            gemini: localStorage.getItem('deus_api_key_gemini') || "",
-            openai: localStorage.getItem('deus_api_key_openai') || "",
-            anthropic: localStorage.getItem('deus_api_key_anthropic') || "",
-            groq: localStorage.getItem('deus_api_key_groq') || ""
+            gemini: deusStorage.getItem('deus_api_key_gemini') || "",
+            openai: deusStorage.getItem('deus_api_key_openai') || "",
+            anthropic: deusStorage.getItem('deus_api_key_anthropic') || "",
+            groq: deusStorage.getItem('deus_api_key_groq') || "",
+            deepseek: deusStorage.getItem('deus_api_key_deepseek') || "",
+            cursor: deusStorage.getItem('deus_api_key_cursor') || "",
+            zai: deusStorage.getItem('deus_api_key_zai') || ""
         };
         let userApiKey = apiKeys[aiProvider] || "";
         
         // Populate inputs on load
         if (apiKeyInput) apiKeyInput.value = userApiKey;
-        if (localModelSelect) localModelSelect.value = localStorage.getItem('deus_local_model_index') || "";
+        if (localModelSelect) localModelSelect.value = deusStorage.getItem('deus_local_model_index') || "";
         
         const iconWrench = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>`;
         const iconGlobe = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>`;
@@ -606,9 +939,71 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const iconCode = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>`;
         const iconText = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="6" x2="3" y2="6"></line><line x1="15" y1="12" x2="3" y2="12"></line><line x1="17" y1="18" x2="3" y2="18"></line></svg>`;
         const iconVideo = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>`;
+        const iconBrain = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M12 18v4"></path></svg>`;
+        const iconChart = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 16v-5"></path><path d="M12 16V8"></path><path d="M17 16v-9"></path></svg>`;
 
-        const buildCapabilityTagHtml = (label, icon) =>
-            `<span title="${label}" style="display: flex; align-items: center; gap: 4px; font-size: 9px; background: rgba(0, 255, 70, 0.05); border: 1px solid rgba(0, 255, 70, 0.2); padding: 2px 6px; border-radius: 8px; color: #00ff46; font-weight: 500; box-shadow: 0 0 8px rgba(0,255,70,0.05); white-space: nowrap;">${icon}<span class="toolbar-text">${label}</span></span>`;
+        const buildCapabilityTagHtml = (label, icon, isSite = false) => {
+            const cls = isSite ? 'ai-capability-icon site-cap' : 'ai-capability-icon';
+            const sizedIcon = icon.replace(/width="10"/g, 'width="12"').replace(/height="10"/g, 'height="12"');
+            return `<span class="${cls}" title="${label}" aria-label="${label}">${sizedIcon}</span>`;
+        };
+
+        const inferModelCapabilities = (model, provider) => {
+            if (!model) return [];
+            const lower = String(model).toLowerCase();
+            const prov = String(provider || '').toLowerCase();
+            const caps = [];
+            const seen = new Set();
+            const add = (id, label, icon) => {
+                if (seen.has(id)) return;
+                seen.add(id);
+                caps.push({ id, label, icon });
+            };
+
+            add('text', 'Text Generation', iconText);
+
+            if (/code|coder|codestral|starcoder|devstral|granite|phind|wizard|qwen.*(?:coder|code)|deepseek|gpt-|claude|gemini|grok|composer|command|llama|mixtral|mistral|gemma|phi-|vicuna|hermes|dolphin|solar|yi-|ministral|falcon|nemotron|granite/i.test(lower) || prov === 'local') {
+                add('code', 'Code Development', iconCode);
+            }
+
+            if (/gpt-4|gpt-3\.5|gpt-5|\bo[134][-\s]?|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-1\.5|gemini-2|gemini-exp|gemini-pro|gemini-flash|grok|composer|command-r|mistral-large|mixtral|deepseek-chat|llama-3|llama-4|qwen2|qwen3|tool|function/i.test(lower)) {
+                add('tools', 'Function Calling', iconWrench);
+            }
+
+            if (/vision|gpt-4o|gpt-4-turbo|gpt-4\.1|claude-3|claude-4|claude-opus|claude-sonnet|gemini-1\.5|gemini-2|gemini-pro|gemini-flash|llava|bakllava|pixtral|qwen.*vl|minicpm-v|moondream|4v|multimodal|llama-3\.2|llama-4/i.test(lower)) {
+                add('vision', 'Vision', iconImage);
+            }
+
+            if (/reason|deepseek-r1|deepseek-reasoner|\bo1\b|\bo3\b|\bo4\b|qwq|think|r1-/i.test(lower)) {
+                add('reasoning', 'Advanced Reasoning', iconBrain);
+            }
+
+            if (/sora|runway|veo|video-gen|luma|kling/i.test(lower)) {
+                add('video', 'Video Generation', iconVideo);
+            }
+
+            return caps;
+        };
+
+        const getSiteCapabilities = () => {
+            const caps = [];
+            if (webSearchEnabled) caps.push({ id: 'site-web-search', label: 'DEUS Web Search', icon: iconGlobe });
+            if (enabledPlugins.includes('finance')) caps.push({ id: 'site-finance', label: 'Finance Intelligence', icon: iconChart });
+            return caps;
+        };
+
+        const renderCapabilityTags = () => {
+            const tagsContainer = document.getElementById('aiCapabilitiesTags');
+            if (!tagsContainer) return;
+            const modelCaps = aiModel ? inferModelCapabilities(aiModel, aiProvider) : [];
+            const siteCaps = getSiteCapabilities();
+            tagsContainer.innerHTML = [
+                ...modelCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, false)),
+                ...siteCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, true)),
+            ].join('');
+            tagsContainer.classList.toggle('has-site-caps', siteCaps.length > 0);
+            tagsContainer.classList.toggle('has-model-caps', modelCaps.length > 0);
+        };
 
         const createResponseModelTag = (model, provider) => {
             const el = document.createElement('span');
@@ -622,52 +1017,43 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             return el;
         };
 
-        const getModelCapabilitiesHtml = (m) => {
-            if (!m) return '';
-            const caps = [];
-            const seen = new Set();
-            const addCap = (label, icon) => {
-                if (seen.has(label)) return;
-                seen.add(label);
-                caps.push({ label, icon });
-            };
-            const lower = m.toLowerCase();
-
-            addCap('Web Search', iconGlobe);
-            addCap('Code Development', iconCode);
-            addCap('Text Generation', iconText);
-            if (lower.includes('gpt-4') || lower.includes('claude-3') || lower.includes('gemini-1.5') || lower.includes('tool') || lower.includes('gemini-2')) addCap('Function Calling', iconWrench);
-            if (lower.includes('gpt-4o') || lower.includes('gemini-1.5') || lower.includes('claude-3-5') || lower.includes('vision') || lower.includes('dall-e') || lower.includes('gemini-2')) addCap('Vision', iconImage);
-            if (lower.includes('sora') || lower.includes('runway') || lower.includes('video')) addCap('Video Gen', iconVideo);
-            if (lower.includes('coder') || lower.includes('deepseek') || lower.includes('claude-3-5') || lower.includes('gpt-4') || lower.includes('gemini-2')) addCap('Adv. Coding', iconCode);
-
-            return caps.map(cap => buildCapabilityTagHtml(cap.label, cap.icon)).join('');
+        const getModelCapabilitiesHtml = (m, provider) => {
+            const modelCaps = m ? inferModelCapabilities(m, provider || aiProvider) : [];
+            return modelCaps.map((cap) => buildCapabilityTagHtml(cap.label, cap.icon, false)).join('');
         };
 
         const updateToggleText = () => {
             const prefix = aiProvider === 'local' ? '🤖' : '☁️';
+            const displayModel = aiModel || (aiProvider === 'local' ? 'Local models…' : 'Select model');
             const toggleTextEl = document.getElementById('aiDropdownToggleText');
-            if (toggleTextEl) toggleTextEl.innerText = `${prefix} ${aiModel}`;
+            if (toggleTextEl) toggleTextEl.innerText = `${prefix} ${displayModel}`;
             
             const settingsModelTextEl = document.getElementById('settingsAiModelText');
-            if (settingsModelTextEl) settingsModelTextEl.innerText = aiModel;
+            if (settingsModelTextEl) settingsModelTextEl.innerText = displayModel;
 
-            const tagsContainer = document.getElementById('aiCapabilitiesTags');
-            if (tagsContainer) tagsContainer.innerHTML = getModelCapabilitiesHtml(aiModel);
+            renderCapabilityTags();
         };
         updateToggleText();
 
         window.addEventListener('storage', (e) => {
             if (e.key === 'deus_ai_provider' || e.key === 'deus_ai_model' || (e.key && e.key.startsWith('deus_api_key_'))) {
-                aiProvider = localStorage.getItem('deus_ai_provider') || "gemini";
-                aiModel = localStorage.getItem('deus_ai_model') || "gemini-2.5-flash";
-                apiKeys.gemini = localStorage.getItem('deus_api_key_gemini') || "";
-                apiKeys.openai = localStorage.getItem('deus_api_key_openai') || "";
-                apiKeys.anthropic = localStorage.getItem('deus_api_key_anthropic') || "";
-                apiKeys.groq = localStorage.getItem('deus_api_key_groq') || "";
+                aiProvider = deusStorage.getItem('deus_ai_provider') || 'local';
+                aiModel = deusStorage.getItem('deus_ai_model') || '';
+                apiKeys.gemini = deusStorage.getItem('deus_api_key_gemini') || "";
+                apiKeys.openai = deusStorage.getItem('deus_api_key_openai') || "";
+                apiKeys.anthropic = deusStorage.getItem('deus_api_key_anthropic') || "";
+                apiKeys.groq = deusStorage.getItem('deus_api_key_groq') || "";
+                apiKeys.cursor = deusStorage.getItem('deus_api_key_cursor') || "";
+                apiKeys.zai = deusStorage.getItem('deus_api_key_zai') || "";
                 userApiKey = apiKeys[aiProvider] || "";
                 updateToggleText();
                 if (typeof updateConnectionStatus === 'function') updateConnectionStatus();
+            } else if (e.key === 'deus_plugins') {
+                try {
+                    enabledPlugins = JSON.parse(deusStorage.getItem('deus_plugins') || '[]');
+                    if (pluginFinanceToggle) pluginFinanceToggle.checked = enabledPlugins.includes('finance');
+                } catch (_) { /* ignore */ }
+                if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
             } else if (e.key === 'deus_sticky_notes') {
                 if (typeof loadStickyNotesFromStorage === 'function') loadStickyNotesFromStorage();
                 if (typeof renderStickyNotes === 'function') renderStickyNotes();
@@ -685,6 +1071,36 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         let localModels = [];
 
+        const persistAiSelection = () => {
+            deusStorage.setItem('deus_ai_provider', aiProvider);
+            if (aiModel) deusStorage.setItem('deus_ai_model', aiModel);
+            fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider === 'local' ? 'ollama' : aiProvider })
+            }).catch(() => {});
+        };
+
+        const restoreLocalModelSelection = (found) => {
+            if (!found.length) return;
+            const savedModelId = deusStorage.getItem('deus_ai_model');
+            const savedIndexRaw = deusStorage.getItem('deus_local_model_index');
+            let index = savedModelId ? found.findIndex((m) => m.id === savedModelId) : -1;
+            if (index < 0 && savedIndexRaw !== null && savedIndexRaw !== '') {
+                const savedIndex = parseInt(savedIndexRaw, 10);
+                if (found[savedIndex]) index = savedIndex;
+            }
+            if (index < 0) index = 0;
+
+            aiProvider = 'local';
+            aiModel = found[index].id;
+            if (localModelSelect) localModelSelect.value = String(index);
+            deusStorage.setItem('deus_ai_provider', 'local');
+            deusStorage.setItem('deus_ai_model', aiModel);
+            deusStorage.setItem('deus_local_model_index', String(index));
+            updateToggleText();
+        };
+
         const getResolvedLocalModel = () => {
             if (!localModels.length && aiModel) {
                 return { id: aiModel, label: aiModel, type: 'ollama', baseUrl: 'http://localhost:11434' };
@@ -696,7 +1112,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const byId = localModels.findIndex(m => m.id === aiModel);
             if (byId >= 0) {
                 if (localModelSelect) localModelSelect.value = String(byId);
-                localStorage.setItem('deus_local_model_index', String(byId));
+                deusStorage.setItem('deus_local_model_index', String(byId));
                 return localModels[byId];
             }
             if (aiModel) {
@@ -709,18 +1125,31 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         let isLoadingChat = false;
         let stickyNotes = [];
         let activeNoteID = null;
+        let stickyLayout = deusStorage.getItem('deus_sticky_layout') || 'docked';
+        let draggedNoteId = null;
+        let deusStickyUiReady = false;
+        let stickyNoteStatsTimer = null;
+        // Notes/history are hidden on the main screen and only revealed when the
+        // user opens the history window via the History toggle button.
+        let deusHistoryOpen = deusStorage.getItem('deus_history_open') === '1';
         
-        let userSelectedMode = localStorage.getItem('deus_eye_mode') || "disconnected";
+        let userSelectedMode = deusStorage.getItem('deus_eye_mode') || "disconnected";
         if (userSelectedMode === "thinking") userSelectedMode = "normal";
         let userSelectedBtn = null;
         let currentCursorAgentId = null;
+        // Survives soft "clear": UI resets, but we keep what the session is about.
+        let workingMemory = deusStorage.getItem('deus_working_memory') || '';
 
+        // Fallback lists shown before the real models are fetched from the API key.
+        // These are auto-replaced by refreshProviderModels() once a valid key is present.
         const AI_PROVIDERS = [
             { id: 'gemini', name: 'Google Gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] },
             { id: 'openai', name: 'OpenAI', models: ['gpt-4o', 'gpt-4o-mini', 'o1-mini', 'o3-mini'] },
             { id: 'anthropic', name: 'Anthropic Claude', models: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'] },
             { id: 'groq', name: 'Groq', models: ['llama3-8b-8192', 'mixtral-8x7b-32768'] },
-            { id: 'cursor', name: 'Cursor Cloud Agents', models: ['claude-3-5-sonnet-20241022', 'gpt-4o'] },
+            { id: 'deepseek', name: 'DeepSeek', models: ['deepseek-chat', 'deepseek-reasoner'] },
+            { id: 'cursor', name: 'Cursor', models: ['composer-2.5', 'composer-2', 'default', 'grok-4.5'] },
+            { id: 'zai', name: 'Z.ai (GLM)', models: ['glm-4.6', 'glm-4.5', 'glm-4-flash'] },
             { id: 'local', name: 'Local Model', models: [] }
         ];
 
@@ -756,7 +1185,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 connectionIndicator.classList.remove('connected');
                 connectionIndicator.classList.add('disconnected');
                 if (statusTextEl) {
-                    statusTextEl.textContent = "OFFLINE - NO API KEY";
+                    statusTextEl.textContent = aiProvider === 'local' ? 'OFFLINE - NO LOCAL MODEL' : 'OFFLINE - NO API KEY';
                     statusTextEl.classList.remove('connected-text');
                 }
                 userSelectedMode = 'disconnected'; userSelectedBtn = document.getElementById('disconnectedBtn'); 
@@ -768,39 +1197,93 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             }
         };
 
-        const showAlert = (message) => { return;
+        const showAlert = (message) => {
             alertBox.innerText = message || "NO CONNECTION";
             alertBox.classList.add('show');
             if (window.DeusSounds) DeusSounds.error();
             setTimeout(() => alertBox.classList.remove('show'), 3000);
         };
 
+        // Providers that support server-side dynamic model discovery from the API key.
+        const DYNAMIC_MODEL_PROVIDERS = ['anthropic', 'openai', 'groq', 'gemini', 'cursor', 'zai'];
+
+        // Fetch the real model list for a provider using its stored API key.
+        // If the currently-selected model is no longer valid, switch to the first available one.
+        const refreshProviderModels = async (providerId, { autoFixSelection = false } = {}) => {
+            if (!DYNAMIC_MODEL_PROVIDERS.includes(providerId)) return false;
+            if (!apiKeys[providerId]) return false;
+            try {
+                // For Cursor, first validate the key against /v1/me so the UI isn't "ONLINE" with a bad key.
+                if (providerId === 'cursor') {
+                    const meRes = await fetch('/api/cursor/me', {
+                        headers: { Authorization: `Bearer ${apiKeys[providerId]}` }
+                    });
+                    const meData = await meRes.json().catch(() => ({}));
+                    if (!meRes.ok) {
+                        const statusTextEl = document.getElementById('connectionStatusText');
+                        if (statusTextEl) {
+                            statusTextEl.textContent = 'CURSOR KEY INVALID';
+                            statusTextEl.classList.remove('connected-text');
+                        }
+                        connectionIndicator.classList.remove('connected');
+                        connectionIndicator.classList.add('disconnected');
+                        showAlert(meData.message || meData.error || 'INVALID CURSOR API KEY');
+                        return false;
+                    }
+                }
+
+                const res = await fetch(`/api/providers/${providerId}/models`, {
+                    headers: { 'x-api-keys': JSON.stringify(apiKeys) }
+                });
+                if (!res.ok) return false;
+                const data = await res.json();
+                const providerObj = AI_PROVIDERS.find(p => p.id === providerId);
+                if (providerObj && data.models && data.models.length > 0) {
+                    providerObj.models = data.models;
+                    // If the active model for this provider isn't in the fresh list, pick a valid one.
+                    if (autoFixSelection && aiProvider === providerId && !data.models.includes(aiModel)) {
+                        aiModel = data.models[0];
+                        deusStorage.setItem('deus_ai_model', aiModel);
+                        updateToggleText();
+                        updateConnectionStatus();
+                    }
+                    treeExpandedStates[providerId] = true;
+                    renderTreeMenu();
+                    if (providerId === 'cursor') {
+                        const statusTextEl = document.getElementById('connectionStatusText');
+                        if (statusTextEl) {
+                            statusTextEl.textContent = `ONLINE · ${data.models.length} MODELS`;
+                            statusTextEl.classList.add('connected-text');
+                        }
+                        connectionIndicator.classList.add('connected');
+                        connectionIndicator.classList.remove('disconnected');
+                    }
+                    return true;
+                }
+            } catch (err) { /* ignore, keep fallback list */ }
+            return false;
+        };
+        window.refreshProviderModels = refreshProviderModels;
+
         let apiKeyDebounce = null;
         apiKeyInput.addEventListener('input', () => { 
-            userApiKey = apiKeyInput.value.trim(); 
+            userApiKey = apiKeyInput.value.trim();
+            const detected = detectProviderFromKey(userApiKey);
+            if (detected) {
+                aiProvider = detected;
+                deusStorage.setItem('deus_ai_provider', aiProvider);
+                treeExpandedStates[aiProvider] = true;
+                treeExpandedStates.api = true;
+            }
             apiKeys[aiProvider] = userApiKey;
-            localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
+            deusStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
             updateConnectionStatus(); 
+            updateToggleText();
             
             clearTimeout(apiKeyDebounce);
-            apiKeyDebounce = setTimeout(async () => {
-                if (userApiKey && ['anthropic', 'openai', 'groq', 'gemini'].includes(aiProvider)) {
-                    try {
-                        const res = await fetch(`/api/providers/${aiProvider}/models`, { 
-                            headers: { 'x-api-keys': JSON.stringify(apiKeys) }
-                        });
-                        if (res.ok) {
-                            const data = await res.json();
-                            const providerObj = AI_PROVIDERS.find(p => p.id === aiProvider);
-                            if (providerObj && data.models && data.models.length > 0) {
-                                providerObj.models = data.models;
-                                treeExpandedStates[aiProvider] = true;
-                                renderTreeMenu();
-                            }
-                        }
-                    } catch (err) {}
-                }
-            }, 1000);
+            apiKeyDebounce = setTimeout(() => {
+                if (userApiKey) inspectApiKey(userApiKey, { autoSwitch: true });
+            }, 700);
         });
 
         const aiDropdownToggle = document.getElementById('aiDropdownToggle');
@@ -828,7 +1311,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             gemini: aiProvider === 'gemini',
             openai: aiProvider === 'openai',
             anthropic: aiProvider === 'anthropic',
-            groq: aiProvider === 'groq'
+            groq: aiProvider === 'groq',
+            zai: aiProvider === 'zai'
         };
 
         const renderTreeMenu = () => {
@@ -859,7 +1343,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             apiCategoryChildren.className = 'tree-children-container';
             if (treeExpandedStates.api) apiCategoryChildren.classList.add('open');
             
-            // API Usage Progress Bar Widget (Toggleable)
+            // API Usage Progress Bar Widget (auto-detect + live meter)
             const apiUsageContainer = document.createElement('div');
             apiUsageContainer.style.padding = '10px 14px';
             apiUsageContainer.style.borderBottom = '1px solid rgba(255, 255, 255, 0.05)';
@@ -876,20 +1360,45 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             
             let usageWidgetHtml = '';
             if (showApiUsage) {
-                const usagePercent = Math.min(100, Math.round((mockApiUsage / API_QUOTA_LIMIT) * 100));
-                const usageRemaining = Math.max(0, API_QUOTA_LIMIT - mockApiUsage);
+                const u = providerUsage;
+                const meter = u?.meter || {};
+                const usage = u?.usage || {};
+                const plan = u?.plan || {};
+                const pct = Math.min(100, Number(meter.percentUsed) || 0);
+                const barColor = pct > 90 ? '#ef4444' : pct > 75 ? '#f59e0b' : '#3b82f6';
+                const who = u?.identity?.userEmail || u?.identity?.apiKeyName || providerIdentity?.userEmail || providerIdentity?.apiKeyName || (userApiKey ? `${aiProvider} key` : 'No key');
+                const plans = (u?.availablePlans || []).map(p =>
+                    `<option value="${p.id}" ${plan.id === p.id ? 'selected' : ''}>${p.label}</option>`
+                ).join('');
                 usageWidgetHtml = `
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(255, 255, 255, 0.1);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <div style="font-size: 10px; color: #94a3b8; margin-bottom: 8px; line-height: 1.4;">
+                            <div><span style="color:#64748b;">Owner</span> · <span style="color:#e2e8f0;">${who}</span></div>
+                            <div><span style="color:#64748b;">Provider</span> · <span style="color:#e2e8f0; text-transform:uppercase;">${u?.provider || aiProvider || '—'}</span></div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
                             <span style="font-size: 10px; color: #64748b; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px;">Usage</span>
-                            <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">${usagePercent}% Used</span>
+                            <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">${pct}% Used</span>
                         </div>
                         <div style="height: 4px; background: #1e293b; border-radius: 2px; overflow: hidden; margin-bottom: 6px;">
-                            <div style="width: ${usagePercent}%; height: 100%; background: ${usagePercent > 90 ? '#ef4444' : usagePercent > 75 ? '#f59e0b' : '#3b82f6'}; border-radius: 2px; transition: width 0.3s ease;"></div>
+                            <div style="width: ${pct}%; height: 100%; background: ${barColor}; border-radius: 2px; transition: width 0.3s ease;"></div>
                         </div>
-                        <div style="font-size: 9px; color: #64748b; font-family: monospace;">
-                            ${mockApiUsage} / ${API_QUOTA_LIMIT} Requests &bull; <span style="color: #4ade80;">${usageRemaining} Left</span>
+                        <div style="font-size: 9px; color: #64748b; font-family: monospace; line-height: 1.5;">
+                            ${formatTokenCount(usage.totalTokens || 0)} / ${formatTokenCount(plan.tokenLimit || 0)} tokens
+                            &bull; <span style="color:#4ade80;">${formatTokenCount(meter.tokensRemaining || 0)} left</span><br/>
+                            ${usage.requests || 0} / ${plan.requestLimit || 0} requests
+                            &bull; <span style="color:#4ade80;">${meter.requestsRemaining || 0} left</span>
                         </div>
+                        ${plans ? `
+                        <div style="margin-top: 8px; display:flex; align-items:center; gap:6px;">
+                            <span style="font-size:9px; color:#64748b; text-transform:uppercase;">Plan</span>
+                            <select id="apiPlanSelect" style="flex:1; background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:10px; padding:4px 6px;">
+                                ${plans}
+                            </select>
+                        </div>` : `
+                        <div style="margin-top: 8px; font-size: 9px; color: #64748b;">Paste an API key to load live quota + allowed models.</div>
+                        `}
+                        ${meter.note ? `<div style="margin-top:6px; font-size:8px; color:#475569; line-height:1.35;">${meter.note}</div>` : ''}
                     </div>
                 `;
             }
@@ -901,8 +1410,30 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 toggleBtn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     showApiUsage = !showApiUsage;
-                    localStorage.setItem('deus_show_api_usage', showApiUsage.toString());
+                    deusStorage.setItem('deus_show_api_usage', showApiUsage.toString());
                     renderTreeMenu();
+                });
+            }
+            const planSelect = apiUsageContainer.querySelector('#apiPlanSelect');
+            if (planSelect) {
+                planSelect.addEventListener('change', async (e) => {
+                    e.stopPropagation();
+                    if (!userApiKey) return;
+                    try {
+                        const res = await fetch('/api/providers/plan', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${userApiKey}`
+                            },
+                            body: JSON.stringify({ planId: planSelect.value, provider: aiProvider })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            applyUsageToUi(data);
+                            renderTreeMenu();
+                        }
+                    } catch (_) {}
                 });
             }
             
@@ -939,19 +1470,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     treeExpandedStates[provider.id] = !treeExpandedStates[provider.id];
                     renderTreeMenu();
                     
-                    if (!wasOpen && ['anthropic', 'openai', 'groq', 'gemini'].includes(provider.id) && apiKeys[provider.id]) {
-                        try {
-                           const res = await fetch(`/api/providers/${provider.id}/models`, { 
-                               headers: { 'x-api-keys': JSON.stringify(apiKeys) }
-                           });
-                           if (res.ok) {
-                               const data = await res.json();
-                               if (data.models && data.models.length > 0) {
-                                   provider.models = data.models;
-                                   renderTreeMenu();
-                               }
-                           }
-                        } catch (err) {}
+                    if (!wasOpen) {
+                        refreshProviderModels(provider.id);
                     }
                 });
 
@@ -959,26 +1479,44 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     const modelItem = document.createElement('div');
                     modelItem.className = 'tree-leaf-item';
                     const isSelected = (aiModel === model && aiProvider === provider.id);
+                    const allowedSet = allowedModelsByProvider[provider.id];
+                    const hasLiveList = allowedSet && allowedSet.size > 0;
+                    const isAllowed = !hasLiveList || allowedSet.has(model);
+                    if (!isAllowed) {
+                        modelItem.style.opacity = '0.35';
+                        modelItem.title = 'Not available for this API key';
+                    } else if (hasLiveList) {
+                        modelItem.title = 'Allowed for this API key';
+                    }
+                    const badge = hasLiveList
+                        ? (isAllowed
+                            ? `<span style="font-size:8px;color:#4ade80;margin-left:6px;">ALLOWED</span>`
+                            : `<span style="font-size:8px;color:#f87171;margin-left:6px;">LOCKED</span>`)
+                        : '';
                     if (isSelected) {
                         modelItem.classList.add('selected');
                         modelItem.innerHTML = `
-                            <span>${model}</span>
+                            <span style="display:flex;align-items:center;flex-wrap:wrap;">${model}${badge}</span>
                             <span class="selected-check-indicator"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
                         `;
                     } else {
-                        modelItem.innerText = model;
+                        modelItem.innerHTML = `<span style="display:flex;align-items:center;flex-wrap:wrap;">${model}${badge}</span>`;
                     }
 
                     modelItem.addEventListener('click', (e) => {
                         e.stopPropagation();
+                        if (hasLiveList && !isAllowed) {
+                            showAlert('MODEL NOT ALLOWED FOR THIS KEY');
+                            return;
+                        }
                         aiProvider = provider.id;
                         aiModel = model;
                         
                         userApiKey = apiKeys[aiProvider] || "";
                         if (apiKeyInput) apiKeyInput.value = userApiKey;
                         
-                        localStorage.setItem('deus_ai_provider', aiProvider);
-                        localStorage.setItem('deus_ai_model', aiModel);
+                        deusStorage.setItem('deus_ai_provider', aiProvider);
+                        deusStorage.setItem('deus_ai_model', aiModel);
                         
                         treeExpandedStates[aiProvider] = true;
                         treeExpandedStates.api = true;
@@ -987,6 +1525,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         renderTreeMenu();
                         updateConnectionStatus();
                         updateIncognitoApiWarning();
+                        if (userApiKey) inspectApiKey(userApiKey, { autoSwitch: false });
                     });
 
                     providerChildren.appendChild(modelItem);
@@ -1038,7 +1577,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 localModels.forEach((model, index) => {
                     const localItem = document.createElement('div');
                     localItem.className = 'tree-local-leaf-item';
-                    const isSelected = (aiProvider === 'local' && localModelSelect.value === String(index));
+                    const isSelected = (aiProvider === 'local' && aiModel === model.id);
                     if (isSelected) {
                         localItem.classList.add('selected');
                         localItem.innerHTML = `
@@ -1054,13 +1593,9 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                         aiProvider = 'local';
                         aiModel = model.id;
                         localModelSelect.value = String(index);
-                        
-                        localStorage.setItem('deus_ai_provider', aiProvider);
-                        localStorage.setItem('deus_ai_model', aiModel);
-                        localStorage.setItem('deus_local_model_index', String(index));
-                        
+                        deusStorage.setItem('deus_local_model_index', String(index));
+                        persistAiSelection();
                         treeExpandedStates.local = true;
-                        
                         updateToggleText();
                         renderTreeMenu();
                         updateConnectionStatus();
@@ -1079,24 +1614,41 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         applyProviderBtn.addEventListener('click', () => {
             userApiKey = document.getElementById('apiKeyInput').value.trim();
+            const detected = detectProviderFromKey(userApiKey);
+            if (detected) aiProvider = detected;
             apiKeys[aiProvider] = userApiKey;
-            localStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
-            localStorage.setItem('deus_ai_provider', aiProvider);
-            localStorage.setItem('deus_ai_model', aiModel);
+            deusStorage.setItem('deus_api_key_' + aiProvider, userApiKey);
+            deusStorage.setItem('deus_ai_provider', aiProvider);
+            deusStorage.setItem('deus_ai_model', aiModel);
             
-            // Sync with backend API for Pro IDE
+            // Sync with backend API for Pro IDE (including API keys so Cursor works there too)
             fetch(window.location.origin + '/api/config', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider })
+                body: JSON.stringify({
+                    defaultModel: aiModel,
+                    provider: aiProvider,
+                    apiKeys: {
+                        openai: apiKeys.openai || '',
+                        anthropic: apiKeys.anthropic || '',
+                        gemini: apiKeys.gemini || '',
+                        groq: apiKeys.groq || '',
+                        cursor: apiKeys.cursor || '',
+                        deepseek: apiKeys.deepseek || ''
+                    }
+                })
             }).catch(e => console.error(e));
 
             updateToggleText();
-            aiSourceStatus.innerText = 'Saved!';
-            setTimeout(() => aiSourceStatus.innerText = '', 2000);
+            aiSourceStatus.innerText = 'Checking key…';
+            inspectApiKey(userApiKey, { autoSwitch: true }).then((data) => {
+                if (data) aiSourceStatus.innerText = 'Saved & verified!';
+                else aiSourceStatus.innerText = 'Saved (verification failed)';
+                setTimeout(() => { if (aiSourceStatus.innerText.includes('Saved')) aiSourceStatus.innerText = ''; }, 2500);
+            });
+            updateConnectionStatus();
             aiDropdownMenu.classList.remove('open');
             aiDropdownToggle.classList.remove('open');
-            updateConnectionStatus();
             updateIncognitoApiWarning();
         });
         applyLocalBtn.addEventListener('click', () => {
@@ -1104,18 +1656,8 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             const modelIndex = localModelSelect.value;
             if (modelIndex !== "" && localModels[modelIndex]) {
                 aiModel = localModels[modelIndex].id;
-                
-                localStorage.setItem('deus_ai_provider', aiProvider);
-                localStorage.setItem('deus_ai_model', aiModel);
-                localStorage.setItem('deus_local_model_index', modelIndex);
-                
-                // Sync with backend API for Pro IDE
-                fetch(window.location.origin + '/api/config', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ defaultModel: aiModel, provider: aiProvider })
-                }).catch(e => console.error(e));
-
+                deusStorage.setItem('deus_local_model_index', modelIndex);
+                persistAiSelection();
                 updateToggleText();
                 aiSourceStatus.innerText = 'Saved!';
                 setTimeout(() => aiSourceStatus.innerText = '', 2000);
@@ -1149,28 +1691,43 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             aiSourceStatus.innerText = "Scanning for local models…";
             localModelSelect.innerHTML = '<option value="">Scanning…</option>';
             const found = [];
-            for (const endpoint of LOCAL_ENDPOINTS) {
-                try {
-                    if (endpoint.type === 'ollama') {
-                        const res = await fetchWithTimeout(`${endpoint.baseUrl}/api/tags`);
-                        if (res.ok) {
-                            const data = await res.json();
-                            (data.models || []).forEach(m => { found.push({ id: m.name, label: `${m.name} (Ollama)`, type: 'ollama', baseUrl: endpoint.baseUrl }); });
+
+            try {
+                const backendRes = await fetch('/api/ollama/models');
+                if (backendRes.ok) {
+                    const data = await backendRes.json();
+                    (Array.isArray(data) ? data : []).forEach((m) => {
+                        const id = m.name || m.model || m.id;
+                        if (id) found.push({ id, label: `${id} (Ollama)`, type: 'ollama', baseUrl: 'http://localhost:11434' });
+                    });
+                }
+            } catch (_) { /* fall through to direct endpoints */ }
+
+            if (found.length === 0) {
+                for (const endpoint of LOCAL_ENDPOINTS) {
+                    try {
+                        if (endpoint.type === 'ollama') {
+                            const res = await fetchWithTimeout(`${endpoint.baseUrl}/api/tags`);
+                            if (res.ok) {
+                                const data = await res.json();
+                                (data.models || []).forEach(m => { found.push({ id: m.name, label: `${m.name} (Ollama)`, type: 'ollama', baseUrl: endpoint.baseUrl }); });
+                            }
+                        } else {
+                            const res = await fetchWithTimeout(`${endpoint.baseUrl}/v1/models`);
+                            if (res.ok) {
+                                const data = await res.json();
+                                (data.data || []).forEach(m => { found.push({ id: m.id, label: `${m.id} (${endpoint.baseUrl.split(':').pop()})`, type: 'openai', baseUrl: endpoint.baseUrl }); });
+                            }
                         }
-                    } else {
-                        const res = await fetchWithTimeout(`${endpoint.baseUrl}/v1/models`);
-                        if (res.ok) {
-                            const data = await res.json();
-                            (data.data || []).forEach(m => { found.push({ id: m.id, label: `${m.id} (${endpoint.baseUrl.split(':').pop()})`, type: 'openai', baseUrl: endpoint.baseUrl }); });
-                        }
-                    }
-                } catch (err) {}
+                    } catch (err) {}
+                }
             }
+
             localModels = found;
             localModelSelect.innerHTML = '';
             if (found.length === 0) {
                 localModelSelect.innerHTML = '<option value="">No local models found</option>';
-                aiSourceStatus.innerText = "No local models detected. Make sure your local server (e.g. Ollama) is running, and CORS is enabled for this page.";
+                aiSourceStatus.innerText = "No local models detected. Make sure Ollama is running (ollama serve).";
             } else {
                 found.forEach((m, i) => {
                     const opt = document.createElement('option');
@@ -1178,18 +1735,22 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     opt.textContent = m.label;
                     localModelSelect.appendChild(opt);
                 });
-                
-                const savedIndex = localStorage.getItem('deus_local_model_index');
-                if (savedIndex !== null && found[parseInt(savedIndex)]) {
-                    localModelSelect.value = savedIndex;
-                } else if (aiModel) {
-                    const byModel = found.findIndex(m => m.id === aiModel);
-                    if (byModel >= 0) {
-                        localModelSelect.value = String(byModel);
-                        localStorage.setItem('deus_local_model_index', String(byModel));
+
+                if (aiProvider === 'local' || !deusStorage.getItem('deus_ai_provider')) {
+                    restoreLocalModelSelection(found);
+                } else {
+                    const savedIndex = deusStorage.getItem('deus_local_model_index');
+                    if (savedIndex !== null && found[parseInt(savedIndex, 10)]) {
+                        localModelSelect.value = savedIndex;
+                    } else if (aiModel) {
+                        const byModel = found.findIndex(m => m.id === aiModel);
+                        if (byModel >= 0) {
+                            localModelSelect.value = String(byModel);
+                            deusStorage.setItem('deus_local_model_index', String(byModel));
+                        }
                     }
                 }
-                
+
                 aiSourceStatus.innerText = `Found ${found.length} local model${found.length > 1 ? 's' : ''}.`;
             }
             renderTreeMenu();
@@ -1197,6 +1758,12 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             updateConnectionStatus();
         };
         rescanLocalBtn.addEventListener('click', scanLocalModels);
+
+        // Auto-scan local models on load; only validate cloud keys when user chose a cloud provider.
+        scanLocalModels();
+        if (aiProvider !== 'local' && apiKeys[aiProvider] && DYNAMIC_MODEL_PROVIDERS.includes(aiProvider)) {
+            inspectApiKey(apiKeys[aiProvider], { autoSwitch: false });
+        }
 
         const setMode = (mode, btn) => {
             if (isIncognito && isAiConnected) {
@@ -1211,7 +1778,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             currentPreviewMode = mode;
             updatePreviewButtons(btn || document.getElementById(mode + 'Btn'));
 
-            localStorage.setItem('deus_eye_mode', mode);
+            deusStorage.setItem('deus_eye_mode', mode);
             if (window.eyeModeChannel) window.eyeModeChannel.postMessage({ mode });
         };
         
@@ -1234,7 +1801,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     currentPreviewMode = mode;
                     updatePreviewButtons(mode === 'normal' ? normalBtn : mode === 'thinking' ? thinkingBtn : disconnectedBtn);
 
-                    localStorage.setItem('deus_eye_mode', mode);
+                    deusStorage.setItem('deus_eye_mode', mode);
                     userSelectedMode = mode;
                     updateButtons(mode === 'normal' ? normalBtn : mode === 'thinking' ? thinkingBtn : disconnectedBtn);
                 }
@@ -1419,19 +1986,69 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                     webSearchBtn.style.boxShadow = '';
                     webSearchBtn.title = "Toggle Web Search";
                 }
+                if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
             });
         }
         let activeChatController = null;
         let chatThinkingInterval = null;
 
-        const requestToolApproval = ({ title, description, command, anchor, inline }) => {
+        const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        const SCRIPT_LANGS = new Set(['bash', 'sh', 'ps1', 'cmd', 'powershell', 'node', 'js', 'javascript', 'typescript', 'ts', 'go', 'rs', 'python', 'py', 'shell', 'terminal', 'console', 'zsh']);
+
+        const looksLikeShellScript = (code) => {
+            const src = String(code || '').trim();
+            if (!src || src.includes('```')) return false;
+            if (/^#!\/usr\/bin\/env\s+(bash|sh|zsh)/i.test(src)) return true;
+            if (/^(sudo |cd |mkdir |rmdir |rm |cp |mv |echo |cat |grep |curl |wget |git |npm |npx |yarn |pnpm |pip |python |py |node |bash |sh |powershell |pwsh |export |source |\.\/|\$env:|Get-|Set-|New-|Remove-|Write-|Invoke-)/im.test(src)) return true;
+            if (/&&|\|\||;\s*\n/.test(src) && !/^(import |from |def |class |const |let |var |function )/m.test(src)) return true;
+            return false;
+        };
+
+        const detectScriptLanguage = (langTag, code) => {
+            const l = String(langTag || '').toLowerCase().trim();
+            if (SCRIPT_LANGS.has(l)) {
+                if (l === 'py') return 'python';
+                if (l === 'js' || l === 'ts') return 'javascript';
+                if (l === 'shell' || l === 'terminal' || l === 'console' || l === 'zsh') return null;
+                return l;
+            }
+            const src = String(code || '').trim();
+            if (!src) return null;
+            const first = src.split('\n')[0] || '';
+            if (/^#!\/.*python/i.test(first)) return 'python';
+            if (/^#!\/.*\/(ba)?sh/i.test(first)) return 'bash';
+            if (/^#!\/.*node/i.test(first)) return 'javascript';
+            if (/^(import |from |def |print\(|if __name__\s*==)/m.test(src)) return 'python';
+            if (/^(const |let |var |function |console\.|require\()/m.test(src)) return 'javascript';
+            if (/^(\$env:|Get-|Set-|New-|Remove-|Write-|Invoke-)/im.test(src)) return 'powershell';
+            if (looksLikeShellScript(src)) return null;
+            return null;
+        };
+
+        const isRunnableCodeBlock = (langTag, code) => {
+            const detected = detectScriptLanguage(langTag, code);
+            if (detected) return true;
+            if (looksLikeShellScript(code)) return true;
+            const l = String(langTag || '').toLowerCase().trim();
+            return SCRIPT_LANGS.has(l);
+        };
+
+        const requestToolApproval = ({ title, description, command, anchor, inline, approveAll }) => {
             return new Promise((resolve) => {
                 const bar = document.createElement('div');
                 bar.className = 'deus-tool-approval' + (inline ? ' deus-tool-approval-inline' : '');
+                const cmdPreview = command ? `<code class="deus-tool-approval-cmd">${escapeHtml(String(command).slice(0, 180))}${command.length > 180 ? '…' : ''}</code>` : '';
                 bar.innerHTML = `
+                    <div class="deus-tool-approval-body">
+                        ${title ? `<span class="deus-tool-approval-title">${escapeHtml(title)}</span>` : ''}
+                        ${description ? `<span class="deus-tool-approval-desc">${escapeHtml(description)}</span>` : ''}
+                        ${cmdPreview}
+                    </div>
                     <div class="deus-tool-approval-actions">
-                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">Reject</button>
-                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Approve</button>
+                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-reject">No</button>
+                        <button type="button" class="deus-tool-approval-btn deus-tool-approval-approve">Run</button>
+                        ${approveAll ? '<button type="button" class="deus-tool-approval-btn deus-tool-approval-approve-all">All</button>' : ''}
                     </div>
                 `;
                 const finish = (approved) => {
@@ -1440,6 +2057,10 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 };
                 bar.querySelector('.deus-tool-approval-approve').addEventListener('click', () => finish(true));
                 bar.querySelector('.deus-tool-approval-reject').addEventListener('click', () => finish(false));
+                if (approveAll) {
+                    const allBtn = bar.querySelector('.deus-tool-approval-approve-all');
+                    if (allBtn) allBtn.addEventListener('click', () => finish('all'));
+                }
                 if (anchor) {
                     const header = anchor.querySelector('.terminal-header');
                     if (header && header.nextSibling) anchor.insertBefore(bar, header.nextSibling);
@@ -1452,6 +2073,88 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             });
         };
         window.requestToolApproval = requestToolApproval;
+
+        const captureWorkingMemoryFromChat = () => {
+            if (!currentChatMessages.length) return workingMemory;
+            const snippet = currentChatMessages
+                .slice(-8)
+                .map((m) => {
+                    const role = m.role === 'ai' ? 'assistant' : 'user';
+                    const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+                    return text ? `${role}: ${text}` : null;
+                })
+                .filter(Boolean)
+                .join('\n');
+            if (!snippet) return workingMemory;
+            const merged = [workingMemory, '---', snippet].filter(Boolean).join('\n').slice(-6000);
+            workingMemory = merged;
+            deusStorage.setItem('deus_working_memory', workingMemory);
+            return workingMemory;
+        };
+
+        // Soft clear: wipe the visible conversation, keep Cursor agent + working memory.
+        const softClearChat = ({ silent = false } = {}) => {
+            captureWorkingMemoryFromChat();
+            if (isLoadingChat && activeChatController) {
+                try { activeChatController.abort(); } catch (_) {}
+            }
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            // Keep currentCursorAgentId + workingMemory on purpose.
+            attachedFiles = [];
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) { isSpeechCanceled = true; window.speechSynthesis.cancel(); }
+            deusStorage.removeItem('deus_active_chat');
+            if (typeof renderRecentConversations === 'function') renderRecentConversations();
+            if (!silent) showAlert('CLEARED · MEMORY KEPT');
+            // Small system cue in the empty chat so the user knows context survived.
+            if (workingMemory) {
+                const tip = document.createElement('div');
+                tip.className = 'chat-message ai';
+                tip.style.opacity = '0.65';
+                tip.style.fontSize = '12px';
+                tip.innerText = 'Chat cleared. I still remember what we\'re working on — ask the next question.';
+                chatHistoryContainer.appendChild(tip);
+                chatHistoryContainer.classList.remove('empty');
+            }
+        };
+
+        function startTemporaryIncognitoChat({ silent = true } = {}) {
+            if (isLoadingChat && activeChatController) {
+                try { activeChatController.abort(); } catch (_) { /* ignore */ }
+            }
+            isLoadingChat = false;
+            if (chatThinkingInterval) {
+                clearInterval(chatThinkingInterval);
+                chatThinkingInterval = null;
+            }
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            currentCursorAgentId = null;
+            activeNoteID = null;
+            attachedFiles = [];
+            if (typeof wordSpans !== 'undefined') wordSpans = [];
+            if (typeof currentSpeakingSpan !== 'undefined') currentSpeakingSpan = null;
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) {
+                isSpeechCanceled = true;
+                window.speechSynthesis.cancel();
+            }
+            deusStorage.removeItem('deus_active_chat');
+            if (typeof renderRecentConversations === 'function') renderRecentConversations();
+            if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+            if (!silent) showAlert('INCOGNITO · TEMP CHAT');
+        }
 
         const handleSendChat = () => {
             if (isLoadingChat && activeChatController) {
@@ -1469,6 +2172,13 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 } catch (e) {}
             }
             const text = chatInput.value.trim();
+            // Typing "clear" / "נקה" resets the visible chat without wiping working memory.
+            if (/^(clear|נקה|נקה הכל|clear chat)$/i.test(text) && attachedFiles.length === 0) {
+                chatInput.value = '';
+                adjustTextareaHeight(chatInput);
+                softClearChat();
+                return;
+            }
             if (text || attachedFiles.length > 0) {
                 if (window.editingMessageTime) {
                     const idx = currentChatMessages.findIndex(m => m.time === window.editingMessageTime && m.text === window.editingMessageText);
@@ -1493,9 +2203,28 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 attachedFiles = [];
                 updateAttachmentPreview();
                 chatInput.value = "";
-                chatInput.style.height = "";
+                adjustTextareaHeight(chatInput);
             }
         };
+
+        if (randomIdeaBtn && chatInput) {
+            const promptIdeas = [
+                "Build a Python script that organizes files in a directory by extension",
+                "Create a React Pomodoro timer application with customizable intervals",
+                "Write a shell script to automate backing up a PostgreSQL database",
+                "Develop a Chrome extension that summarizes long articles using AI",
+                "Build a real-time chat application using Node.js, Socket.io, and React",
+                "Create a CLI tool in Go to fetch and display the local weather forecast",
+                "Write a script that monitors a website for changes and sends an email alert",
+                "Develop a markdown to HTML converter tool in Python",
+                "Create a personal finance dashboard app with React and Chart.js",
+                "Build an AI-powered code reviewer using the OpenAI API"
+            ];
+            randomIdeaBtn.addEventListener('click', () => {
+                chatInput.value = promptIdeas[Math.floor(Math.random() * promptIdeas.length)];
+                adjustTextareaHeight(chatInput);
+            });
+        }
 
         sendBtn.addEventListener('click', handleSendChat);
 
@@ -1632,24 +2361,14 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             }, false);
         }
 
-        chatInput.addEventListener('input', () => {
-            chatInput.style.height = 'auto';
-            chatInput.style.height = `${Math.min(140, chatInput.scrollHeight)}px`;
-        });
-        chatInput.addEventListener('focus', () => {
-            // Chat can be used in windowed mode without automatically scrolling down
-        });
+        chatInput.addEventListener('input', () => adjustTextareaHeight(chatInput));
         chatInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 if (!e.shiftKey) {
                     e.preventDefault();
                     handleSendChat();
                 } else {
-                    // It's Shift+Enter! Force recalculation of height after character entry
-                    setTimeout(() => {
-                        chatInput.style.height = 'auto';
-                        chatInput.style.height = `${Math.min(140, chatInput.scrollHeight)}px`;
-                    }, 0);
+                    setTimeout(() => adjustTextareaHeight(chatInput), 0);
                 }
             }
         });
@@ -1713,8 +2432,32 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             activeChatResponse.addEventListener('click', handleWordClick);
         }
         const minimizeChatBtn = document.getElementById('minimizeChatBtn');
+        const chatScrollTopWrap = document.getElementById('chatScrollTopWrap');
+        const chatScrollTopBtn = document.getElementById('chatScrollTopBtn');
+
+        const updateChatScrollTopVisibility = () => {
+            if (!chatScrollTopWrap) return;
+            const expanded = document.body.classList.contains('chat-scrolled-down');
+            chatScrollTopWrap.classList.toggle('visible', expanded);
+            chatScrollTopWrap.setAttribute('aria-hidden', expanded ? 'false' : 'true');
+        };
+
+        if (chatScrollTopBtn) {
+            chatScrollTopBtn.addEventListener('click', () => {
+                if (document.body.classList.contains('chat-scrolled-down')) {
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
+                }
+            });
+        }
+        window.addEventListener('resize', updateChatScrollTopVisibility, { passive: true });
+
         if (minimizeChatBtn) {
             minimizeChatBtn.addEventListener('click', () => {
+                if (document.body.classList.contains('chat-scrolled-down')) {
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
+                    return;
+                }
+                resetChatScrollPrime();
                 document.body.classList.remove('chat-scrolled-down');
                 toggleIntroMode(true);
             });
@@ -1722,16 +2465,16 @@ const noiseCanvas = document.getElementById('noiseCanvas');
 
         incognitoBtn.addEventListener('click', (e) => {
             e.preventDefault();
+            const enteringIncognito = !isIncognito;
             isIncognito = !isIncognito;
             incognitoBtn.classList.toggle('active', isIncognito);
             document.body.classList.toggle('incognito-mode-active', isIncognito);
             updateIncognitoApiWarning();
             
-            if (isIncognito) {
-                } else {
-                if (currentChatMessages.length === 0) {
-                    renderRecentConversations();
-                }
+            if (enteringIncognito) {
+                startTemporaryIncognitoChat({ silent: true });
+            } else if (currentChatMessages.length === 0) {
+                renderRecentConversations();
             }
 
             setMode(userSelectedMode, userSelectedBtn);
@@ -1740,10 +2483,10 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         
         const saveActiveChat = () => {
             if (isIncognito || currentChatMessages.length === 0) {
-                localStorage.removeItem('deus_active_chat');
+                deusStorage.removeItem('deus_active_chat');
                 return;
             }
-            localStorage.setItem('deus_active_chat', JSON.stringify({
+            deusStorage.setItem('deus_active_chat', JSON.stringify({
                 messages: currentChatMessages,
                 cursorAgentId: currentCursorAgentId,
                 activeNoteID: typeof activeNoteID !== 'undefined' ? activeNoteID : null
@@ -1754,14 +2497,14 @@ const noiseCanvas = document.getElementById('noiseCanvas');
                 if (existingNote) {
                     existingNote.messages = JSON.parse(JSON.stringify(currentChatMessages));
                     existingNote.cursorAgentId = currentCursorAgentId;
-                    localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                 }
             }
         };
 
         const loadActiveChatFromStorage = () => {
             try {
-                const stored = localStorage.getItem('deus_active_chat');
+                const stored = deusStorage.getItem('deus_active_chat');
                 if (stored) {
                     const data = JSON.parse(stored);
                     if (data && data.messages && data.messages.length > 0) {
@@ -1811,9 +2554,14 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             isMinimized: true,
                             isConfiguring: false,
                             isArchived: false,
+                            createdAt: new Date().toISOString(),
+                            lastReadCount: currentChatMessages.length,
                             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                            x: Math.random() * 40 + 20,
-                            y: Math.random() * 40 + 20
+                            x: 40,
+                            y: (() => {
+                                const active = stickyNotes.filter(n => !n.isArchived);
+                                return active.length ? Math.max(...active.map(n => n.y)) + 150 : 40;
+                            })()
                         };
                         stickyNotes.push(newNote);
                         activeNoteID = newNote.id;
@@ -1824,6 +2572,10 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                         const existingNote = stickyNotes.find(n => n.id === activeNoteID);
                         if (existingNote) {
                             existingNote.messages = JSON.parse(JSON.stringify(currentChatMessages));
+                            existingNote.totalTokens = getNoteTotalTokens(existingNote);
+                            if (String(activeNoteID) === String(existingNote.id)) {
+                                existingNote.lastReadCount = currentChatMessages.length;
+                            }
                             if (currentChatMessages.length === 1 && existingNote.name === "New Chat") {
                                 existingNote.name = text.substring(0, 24);
                                 if (typeof renderStickyNotes === 'function') renderStickyNotes();
@@ -2085,6 +2837,55 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
         };
 
         let wordSpans = [];
+
+        function buildFibRows(config) {
+            return window.DeusTradingEngine ? window.DeusTradingEngine.buildFibRows(config) : [];
+        }
+
+        function buildDeusTradingChartHtml(config) {
+            if (window.DeusTradingEngine) return window.DeusTradingEngine.buildTradingChartHtml(config);
+            return '<!DOCTYPE html><html><body><div style="color:#ef5350;font-family:monospace;padding:20px;">[DEUS Engine] Trading engine not loaded</div></body></html>';
+        }
+
+        function createDeusChartEmbed(title) {
+            setupDeusChartLiveListener();
+            const wrap = document.createElement('div');
+            wrap.className = 'deus-chart-embed deus-trading-chart';
+            const iframe = document.createElement('iframe');
+            iframe.className = 'deus-chart-frame';
+            iframe.title = title || 'DEUS Trading Engine';
+            iframe.setAttribute('allowfullscreen', 'true');
+            wrap.appendChild(iframe);
+            return { wrap, iframe };
+        }
+
+        function markChartMessageContext(chartEl) {
+            if (!chartEl) return;
+            const msg = chartEl.closest('.chat-message.ai');
+            if (msg) msg.classList.add('has-deus-chart');
+            const wrapper = chartEl.closest('.ai-message-wrapper');
+            if (wrapper) wrapper.classList.add('has-deus-chart');
+            const textCol = msg && msg.parentElement;
+            if (textCol && !textCol.classList.contains('ai-avatar-container')) {
+                textCol.classList.add('has-deus-chart');
+            }
+        }
+
+        function setupDeusChartLiveListener() {
+            if (window.__deusChartLiveBound) return;
+            window.__deusChartLiveBound = true;
+            window.addEventListener('message', (ev) => {
+                if (!ev.data || ev.data.type !== 'deus-chart-live') return;
+                document.querySelectorAll('iframe.deus-chart-frame').forEach((iframe) => {
+                    try {
+                        if (iframe.contentWindow !== ev.source) return;
+                        const bubble = iframe.closest('.chat-message.ai, .msg-content-bubble');
+                        if (bubble) bubble.classList.toggle('deus-chart-live', !!ev.data.live);
+                    } catch (_) { /* ignore */ }
+                });
+            });
+        }
+
         const renderAnswerWithWordSpans = (text) => {
             chatResponse.innerHTML = ""; wordSpans = []; currentSpeakingSpan = null;
             let ttsOffset = 0;
@@ -2140,10 +2941,30 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                     if (l === 'html') collectedHtml += codeText + '\n';
                     if (l === 'css') collectedCss += codeText + '\n';
                     if (l === 'js' || l === 'javascript') collectedJs += codeText + '\n';
+
+                    if (l === 'trading') {
+                        const { wrap: chartWrap, iframe } = createDeusChartEmbed('DEUS Trading Engine');
+                        try {
+                            const config = JSON.parse(codeText);
+                            iframe.srcdoc = buildDeusTradingChartHtml(config);
+                        } catch (e) {
+                            iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:#f23645;font-family:monospace;padding:20px;">[DEUS Engine] Invalid trading JSON: ${e.message}</div></body></html>`;
+                        }
+                        chatResponse.appendChild(chartWrap);
+                        markChartMessageContext(chartWrap);
+                        const ttsSubstitute = ' Chart analysis provided. ';
+                        ttsTextBuilder += ttsSubstitute;
+                        ttsOffset += ttsSubstitute.length;
+                        return;
+                    }
                     
+                    const scriptLang = detectScriptLanguage(lang, codeText);
+                    const isScript = isRunnableCodeBlock(lang, codeText);
+                    const blockTitle = scriptLang || (looksLikeShellScript(codeText) ? 'shell' : null) || lang || (isScript ? 'script' : 'Terminal');
+
                     const header = document.createElement('div');
                     header.className = 'terminal-header';
-                    header.innerHTML = '<span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span><span class="term-title">' + (lang || 'Terminal') + '</span>';
+                    header.innerHTML = '<span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span><span class="term-title">' + blockTitle + '</span>';
 
                     
                     const copyCodeBtn = document.createElement('button');
@@ -2197,8 +3018,6 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                           }
                       });
                       header.appendChild(editCodeBtn);
-                      
-                      const isScript = ['bash', 'sh', 'ps1', 'cmd', 'powershell', 'node', 'js', 'javascript', 'typescript', 'ts', 'go', 'rs', 'python', 'py'].includes(lang.toLowerCase());
                       
                       const sitePreviewBtn = document.createElement('button');
                       sitePreviewBtn.className = 'code-header-btn site-preview-btn';
@@ -2283,8 +3102,7 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                       
                       const previewBtn = document.createElement('button');
                       previewBtn.className = 'code-header-btn run-code-btn';
-                      
-                      previewBtn.innerText = isScript ? 'Approve Run' : 'Preview';
+                      previewBtn.innerText = isScript ? 'Run' : 'Preview';
                     
                     previewBtn.addEventListener('click', async (e) => {
                         e.stopPropagation();
@@ -2292,28 +3110,29 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             if (previewBtn.dataset.runningTaskId) {
                                 const taskId = previewBtn.dataset.runningTaskId;
                                 fetch(window.location.origin + '/api/tasks/' + taskId, { method: 'DELETE' }).catch(err => console.error(err));
-                                
-                                previewBtn.innerHTML = 'Approve Run';
+                                previewBtn.innerHTML = 'Run';
                                 previewBtn.style.color = '#60a5fa';
                                 previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
                                 delete previewBtn.dataset.runningTaskId;
-                                delete previewBtn.dataset.approved;
                                 return;
                             }
 
-                            if (!previewBtn.dataset.approved) {
-                                const cmdPreview = codeText.trim().split('\n').slice(0, 6).join('\n');
+                            const freshCode = () => (codePre.innerText || codePre.textContent || codeText).trim();
+                            const runLang = () => detectScriptLanguage(lang, freshCode()) || scriptLang || null;
+
+                            if (!window.deusAutoApproveRun) {
+                                const cmdPreview = freshCode().split('\n').slice(0, 4).join('\n');
                                 const approved = await requestToolApproval({
-                                    title: 'Run Command',
-                                    description: 'Execute this command on your system?',
-                                    command: cmdPreview + (codeText.trim().split('\n').length > 6 ? '\n…' : ''),
+                                    title: 'Run',
+                                    description: 'Execute on this machine?',
+                                    command: cmdPreview + (freshCode().split('\n').length > 4 ? '\n…' : ''),
                                     anchor: terminalDiv,
                                     inline: true,
+                                    approveAll: true,
                                 });
                                 if (!approved) return;
-                                previewBtn.dataset.approved = '1';
+                                if (approved === 'all') window.deusAutoApproveRun = true;
                             }
-                            delete previewBtn.dataset.approved;
 
                             previewBtn.innerHTML = '<svg viewBox="0 0 50 50" style="width:12px;height:12px;margin-right:5px;animation: spinBtn 1s linear infinite;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>Stop';
                             previewBtn.style.display = 'inline-flex';
@@ -2322,10 +3141,13 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             previewBtn.style.borderColor = 'rgba(245, 158, 11, 0.4)';
                             
                             try {
+                                const runPayload = { command: freshCode(), chatId: activeNoteID || 'default' };
+                                const resolvedLang = runLang();
+                                if (resolvedLang) runPayload.language = resolvedLang;
                                 const res = await fetch(window.location.origin + '/api/tasks/run', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json', 'x-chat-id': activeNoteID || 'default' },
-                                    body: JSON.stringify({ command: codeText, language: lang })
+                                    body: JSON.stringify(runPayload)
                                 });
                                 if (res.ok) {
                                     const data = await res.json();
@@ -2348,6 +3170,7 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                             if (container) {
                                                 if (msg.type === 'task-output') {
                                                     const text = msg.payload.output || msg.payload.data || '';
+                                                    container.dataset.wsReceived = '1';
                                                     container.appendChild(document.createTextNode(text));
                                                     
                                                       if (!container.classList.contains('mod-log')) {
@@ -2556,18 +3379,68 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                                     }
                                     
                                     outputContainer.innerText = '';
+                                    outputContainer.style.display = 'block';
                                     window.taskOutputContainers = window.taskOutputContainers || {};
                                     window.taskOutputContainers[taskId] = outputContainer;
 
+                                    // Fallback: poll the buffered output in case any live WS events were missed
+                                    // (e.g. a fast script that finishes before the socket is ready).
+                                    (function pollTaskOutput(id, box, btn) {
+                                        let stopped = false;
+                                        const poll = async () => {
+                                            if (stopped) return;
+                                            try {
+                                                const r = await fetch(window.location.origin + '/api/tasks/' + id + '/output');
+                                                if (r.ok) {
+                                                    const d = await r.json();
+                                                    // Only fill from polling if the live socket hasn't been feeding this box,
+                                                    // to avoid duplicating output.
+                                                    if (!box.dataset.wsReceived && typeof d.output === 'string' && d.output.length > box.innerText.length) {
+                                                        box.innerText = d.output;
+                                                        box.scrollTop = box.scrollHeight;
+                                                    }
+                                                    if (d.status && d.status !== 'running') {
+                                                        stopped = true;
+                                                        if (btn && btn.dataset.runningTaskId === id) {
+                                                            btn.innerHTML = 'Run';
+                                                            btn.style.color = '#60a5fa';
+                                                            btn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
+                                                            delete btn.dataset.runningTaskId;
+                                                        }
+                                                        return;
+                                                    }
+                                                } else if (r.status === 404) {
+                                                    // task expired/cleaned up
+                                                    stopped = true;
+                                                    return;
+                                                }
+                                            } catch (_) { /* ignore, keep polling */ }
+                                            setTimeout(poll, 500);
+                                        };
+                                        setTimeout(poll, 400);
+                                    })(taskId, outputContainer, previewBtn);
+
                                 } else {
-                                    previewBtn.innerHTML = 'Failed';
-                                    previewBtn.style.color = '#f87171';
-                                    setTimeout(() => {
-                                        previewBtn.innerHTML = 'Run';
-                                        previewBtn.style.color = '#60a5fa';
-                                        previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
-                                        delete previewBtn.dataset.runningTaskId;
-                                    }, 2000);
+                                    let errData = {};
+                                    try { errData = await res.json(); } catch (_) {}
+                                    const errBox = (() => {
+                                        let box = codePre.nextElementSibling;
+                                        if (!box || !box.classList.contains('task-output-box')) {
+                                            box = document.createElement('div');
+                                            box.className = 'task-output-box';
+                                            box.style.cssText = 'background:rgba(0,0,0,0.4);border-top:1px solid rgba(255,255,255,0.1);color:#f87171;font-family:monospace;font-size:11px;padding:8px 12px;white-space:pre-wrap;word-break:break-word;';
+                                            codePre.parentNode.insertBefore(box, codePre.nextSibling);
+                                        }
+                                        return box;
+                                    })();
+                                    errBox.style.display = 'block';
+                                    errBox.style.color = '#f87171';
+                                    errBox.innerText = (errData.error || 'Failed to run script')
+                                        + (errData.hint ? '\n' + errData.hint : '');
+                                    previewBtn.innerHTML = 'Run';
+                                    previewBtn.style.color = '#60a5fa';
+                                    previewBtn.style.borderColor = 'rgba(59, 130, 246, 0.4)';
+                                    delete previewBtn.dataset.runningTaskId;
                                 }
                             } catch (err) {
                                 previewBtn.innerHTML = 'Failed';
@@ -2643,8 +3516,21 @@ exec(code)
   </script>
 </body>
 </html>`;
-                                } else {
+                                } else if (l === 'html') {
                                     iframe.srcdoc = `<!DOCTYPE html><html><body><pre style="white-space: pre-wrap; font-family: system-ui; padding: 20px;">${codeText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`;
+                                } else if (l === 'trading') {
+                                    try {
+                                        const config = JSON.parse(codeText);
+                                        iframe.srcdoc = buildDeusTradingChartHtml(config);
+                                        iframe.className = 'deus-chart-frame';
+                                        previewContainer.classList.add('deus-chart-embed', 'deus-trading-chart');
+                                        previewContainer.style.padding = '0';
+                                        previewContainer.style.borderTop = 'none';
+                                        previewContainer.style.background = '#131722';
+                                        markChartMessageContext(previewContainer);
+                                    } catch(e) {
+                                        iframe.srcdoc = `<!DOCTYPE html><html><body><div style="color:#ef5350; font-family:monospace; padding:20px;">[DEUS Engine] Failed to parse Trading data: ${e.message}</div></body></html>`;
+                                    }
                                 }
                                 
                                 codePre.style.display = 'none';
@@ -2668,7 +3554,7 @@ exec(code)
                     const codeCode = document.createElement('code');
                     codeCode.className = 'language-' + (lang || 'plaintext');
                     codeCode.textContent = codeText;
-                    if (window.hljs) {
+                    if (window.hljs && l !== 'trading') {
                         hljs.highlightElement(codeCode);
                     }
                     codePre.appendChild(codeCode);
@@ -2700,6 +3586,26 @@ exec(code)
                     const tempDiv = document.createElement('div');
                     tempDiv.className = 'markdown-body';
                     tempDiv.innerHTML = htmlStr;
+                    
+                    // Hide any broken or empty images generated by the AI
+                    const images = tempDiv.querySelectorAll('img');
+                    for (let i = 0; i < images.length; i++) {
+                        const img = images[i];
+                        const src = img.getAttribute('src');
+                        
+                        if (src && src.includes('tradingview.com/widgetembed')) {
+                            const { wrap, iframe } = createDeusChartEmbed('TradingView Chart');
+                            iframe.src = src;
+                            img.parentNode.replaceChild(wrap, img);
+                            markChartMessageContext(wrap);
+                            continue;
+                        }
+                        
+                        img.onerror = function() { this.style.display = 'none'; };
+                        if (!src || src === '') {
+                            img.style.display = 'none';
+                        }
+                    }
                     
                     const traverseAndWrap = (node) => {
                         if (node.nodeType === Node.TEXT_NODE) {
@@ -3007,10 +3913,12 @@ exec(code)
         };
 
         const askClaude = async (question, attachments = []) => {
-            if (aiProvider !== 'local') {
-                mockApiUsage += 1;
-                localStorage.setItem('deus_api_usage', mockApiUsage.toString());
-                if (aiTreeMenu.innerHTML !== '') renderTreeMenu();
+            if (aiProvider !== 'local' && providerUsage) {
+                // Soft bump request count in UI until the real server summary returns.
+                try {
+                    providerUsage.usage = providerUsage.usage || {};
+                    providerUsage.usage.requests = (providerUsage.usage.requests || 0);
+                } catch (_) {}
             }
             const responseModel = aiModel;
             const responseProvider = aiProvider;
@@ -3020,10 +3928,11 @@ exec(code)
             currentQuestion = question;
             currentFullText = "";
 
-            chatInput.value = ""; chatInput.style.height = "";
+            chatInput.value = ""; adjustTextareaHeight(chatInput);
             setMode("thinking", thinkingBtn);
             
             isLoadingChat = true;
+            if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
             activeChatController = new AbortController();
             sendBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"></rect></svg>';
 
@@ -3078,15 +3987,45 @@ exec(code)
 You are an AI assistant integrated into "Agent Code Editor", a dual-mode platform. YOU SHOULD KNOW YOUR CAPABILITIES:
 1. **Chat Mode (Landing Interface)**: A minimalist floating UI supporting creating multiple chats/sticky notes, archiving, dragging and dropping files/images as attachments, voice speech-to-text input, and automatic Text-to-Speech (TTS). Users can pause/stop TTS, and click any word in a response to read from that exact spot. Users can also edit past messages to branch conversations.
 2. **Pro IDE Mode**: The user can open this chat in a full browser-based IDE workspace. You can write code snippets or terminal commands in markdown code blocks (\`\`\`). The user can directly copy, edit, or run your generated code blocks. When they ask for code, provide full file content in markdown.
-3. **File Creation & Projects**: Whenever you generate scripts, write files, or initialize new projects, ALWAYS place them inside a dedicated folder named "Projects" in the current working directory (e.g. ./Projects/). If the "Projects" directory does not exist, include commands to create it first.
+3. **Runnable code blocks**: When you provide scripts or shell commands the user should run, ALWAYS use fenced code blocks with a language tag on the first line (e.g. \`\`\`python, \`\`\`bash, \`\`\`javascript, \`\`\`powershell). Put the complete runnable script in one block — not split across prose. For setup steps, prefer one combined shell block when possible.
+4. **File Creation & Projects**: Whenever you generate scripts, write files, or initialize new projects, ALWAYS place them inside a dedicated folder named "Projects" in the current working directory (e.g. ./Projects/). If the "Projects" directory does not exist, include commands to create it first.
 
 Always be aware of these capabilities if the user asks what you can do, what environment you are in, or how to use the system. You have full access to the conversational context and can guide the user on utilizing features like voice input, sticky notes, IDE execution, and **live web search** for current information.
 
 IMPORTANT: Before running web searches or executing terminal commands, the user will be shown an approval prompt. Do not assume tools have already run until the user approves them.`;
 
-            const AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
+            let AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
+            
+            if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
+                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
+You are an expert trading assistant. Do ONLY what the user asks — never add unsolicited technical analysis.
+1. For price quotes or simple "show me the chart" requests, output a minimal \`\`\`trading\`\`\` JSON block with ONLY \`symbol\` and \`exchange\`. Do NOT include \`swing_high\`, \`swing_low\`, \`lines\`, \`drawings\`, or Fibonacci unless the user explicitly asks for analysis, support/resistance, fibonacci, trendlines, or similar.
+2. When the user explicitly asks for chart analysis, add only the tools they requested in \`drawings\` and/or \`lines\`. Include \`swing_high\` / \`swing_low\` only when Fibonacci or swing-based tools are needed.
+3. PROFESSIONAL DRAWING TOOLS (use in \`drawings\` array with \`tool\`, \`points\` or \`use_swing:true\`):
+   Fibonacci: \`fibonacciSegment\`, \`fibonacciExtension\`, \`fibonacciCircle\`, \`fibonacciSpiral\`, \`fibonacciSpeedResistanceFan\`
+   Lines: \`horizontalStraightLine\`, \`horizontalRayLine\`, \`verticalStraightLine\`, \`segment\`, \`rayLine\`, \`straightLine\`, \`parallelStraightLine\`, \`priceLine\`, \`arrow\`
+   Advanced: \`gannBox\`, \`circle\`, \`rect\`
+   Colors: support #089981, resistance #f23645, neutral #2962ff
+4. Examples:
+Price only:
+\`\`\`trading
+{ "symbol": "BTCUSDT", "exchange": "BINANCE" }
+\`\`\`
+Full analysis (only when user asks):
+\`\`\`trading
+{ "symbol": "BTCUSDT", "exchange": "BINANCE", "swing_high": 73777, "swing_low": 59500, "drawings": [ { "tool": "fibonacciSegment", "use_swing": true }, { "tool": "horizontalStraightLine", "title": "Resistance", "color": "#f23645", "points": [{ "price": 70000 }] } ], "lines": [{ "title": "Support", "price": 62000, "color": "#089981" }] }
+\`\`\`
+5. The chart renders: candlesticks, optional analysis lines/table, left drawing toolbar, top LIVE button, zoom/fullscreen. Never output plain text tables instead of the trading block.
+6. Answer briefly for simple price questions; explain reasoning only when analysis was requested.]`;
+            }
 
             let fullPromptText = question;
+            // After a soft clear the visible history is empty, but we still know the project context.
+            if (workingMemory && !isIncognito && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
+                fullPromptText =
+                    `[Working memory from earlier in this session — keep using it]\n${workingMemory.slice(-4000)}\n[/Working memory]\n\n` +
+                    fullPromptText;
+            }
             if (attachments && attachments.length > 0) {
                 let fileContext = "\n\n=== ATTACHED FILES ===";
                 attachments.forEach(file => {
@@ -3131,7 +4070,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 }
             }
             if (preSearchPayload) {
-                fullPromptText += `\n\n${preSearchPayload.formattedForModel}\n\nPresent ONLY as a professional DATABASE record with cross-referenced extracted facts. No bare link lists. Do not invent. Same language as user.`;
+                fullPromptText += `\n\n${preSearchPayload.formattedForModel}\n\nAnswer using clean Markdown (headings, bullets, bold, links). Use ONLY the search facts above. Same language as the user. No ASCII art or DATABASE dumps.`;
             }
 
             const runAiProvider = async (extraTurns = []) => {
@@ -3139,7 +4078,10 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 if (aiProvider === 'local') {
                     const model = getResolvedLocalModel();
                     if (!model) { chatResponse.innerText = "Select a local model."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: Select Local Model"); return null; }
-                    
+                    aiModel = model.id;
+                    const idx = localModels.findIndex((m) => m.id === model.id);
+                    if (idx >= 0) deusStorage.setItem('deus_local_model_index', String(idx));
+                    persistAiSelection();
                     const mappedMessages = [ { role: "system", content: AI_SYSTEM } ];
                     if (extraTurns.length > 0) {
                         const searchUser = extraTurns.find(t => t.role === 'user');
@@ -3223,77 +4165,81 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.candidates?.[0]?.content?.parts?.[0]?.text || "No response.";
+                    const meta = data.usageMetadata || {};
+                    recordProviderUsage('gemini', userApiKey, {
+                        model: aiModel,
+                        inputTokens: meta.promptTokenCount || 0,
+                        outputTokens: meta.candidatesTokenCount || 0,
+                        totalTokens: meta.totalTokenCount || 0
+                    });
                 } else if (aiProvider === 'cursor') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Cursor API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
-                    
-                    let images = [];
-                    attachments.forEach(file => {
-                        if (file.isImage) {
-                            images.push({
-                                data: file.content.split(',')[1],
-                                mimeType: file.content.split(';')[0].split(':')[1]
-                            });
-                        }
+
+                    // Keep a live timer like Gemini/Pro — status label changes, clock keeps ticking.
+                    if (chatThinkingInterval) { clearInterval(chatThinkingInterval); chatThinkingInterval = null; }
+                    const cursorStartTime = Date.now();
+                    let cursorStatusLabel = 'connecting';
+                    const setCursorStatus = (label) => {
+                        if (label) cursorStatusLabel = label;
+                        const secs = Math.floor((Date.now() - cursorStartTime) / 1000);
+                        chatResponse.innerText = `Cursor · ${cursorStatusLabel} · ${secs}s`;
+                    };
+                    setCursorStatus('connecting');
+                    chatThinkingInterval = setInterval(() => setCursorStatus(), 200);
+
+                    let cleanApiKey = userApiKey.replace(/[^\x20-\x7E]/g, '').trim();
+                    // Use the Cursor SDK via our backend (local agent). Cloud Agents REST is for
+                    // repo/VM jobs and is too slow / wrong for plain chat.
+                    const response = await fetch('/api/cursor/chat', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${cleanApiKey}`
+                        },
+                        signal: activeChatController.signal,
+                        body: JSON.stringify({
+                            prompt: fullPromptText,
+                            model: aiModel,
+                            agentId: currentCursorAgentId || undefined,
+                            workingMemory: workingMemory || undefined
+                        })
                     });
-
-                    let cleanApiKey = userApiKey.replace(/[^\x20-\x7E]/g, '');
-                    let runId;
-                    if (!currentCursorAgentId) {
-                        const response = await fetch("/api/cursor/agents", {
-                            method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${cleanApiKey}` },
+                    setCursorStatus('waiting for reply');
+                    let data = await response.json().catch(() => ({}));
+                    // One automatic retry if the old agent evaporated after a server restart.
+                    if (!response.ok && /not found/i.test(String(data.error || data.message || ''))) {
+                        currentCursorAgentId = null;
+                        setCursorStatus('reconnecting agent');
+                        const retryRes = await fetch('/api/cursor/chat', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${cleanApiKey}`
+                            },
                             signal: activeChatController.signal,
                             body: JSON.stringify({
-                                prompt: { text: fullPromptText, images: images.length > 0 ? images : undefined },
-                                model: { id: aiModel }
+                                prompt: fullPromptText,
+                                model: aiModel,
+                                workingMemory: workingMemory || undefined
                             })
                         });
-                        const data = await response.json();
-                        if (!response.ok) {
-                            let errMsg = data.message || data.error || data;
+                        data = await retryRes.json().catch(() => ({}));
+                        if (!retryRes.ok) {
+                            let errMsg = data.message || data.error || data.detail || data;
+                            if (data.hint) errMsg = `${typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg}\n\n${data.hint}`;
                             throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
                         }
-                        currentCursorAgentId = data.agent.id;
-                        runId = data.run.id;
-                    } else {
-                        const response = await fetch(`/api/cursor/agents/${currentCursorAgentId}/runs`, {
-                            method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${cleanApiKey}` },
-                            signal: activeChatController.signal,
-                            body: JSON.stringify({
-                                prompt: { text: fullPromptText, images: images.length > 0 ? images : undefined }
-                            })
-                        });
-                        const data = await response.json();
-                        if (!response.ok) {
-                            let errMsg = data.message || data.error || data;
-                            throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
-                        }
-                        runId = data.run.id;
+                    } else if (!response.ok) {
+                        let errMsg = data.message || data.error || data.detail || data;
+                        if (data.hint) errMsg = `${typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg}\n\n${data.hint}`;
+                        throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
                     }
-
-                    // Poll for completion
-                    chatResponse.innerText = "Waiting for Cursor Cloud Agent...";
-                    let status = "CREATING";
-                    let finalResult = null;
-                    while (status !== "FINISHED" && status !== "ERROR" && status !== "CANCELLED" && status !== "EXPIRED") {
-                        if (activeChatController.signal.aborted) break;
-                        await new Promise(r => setTimeout(r, 2000));
-                        const pollRes = await fetch(`/api/cursor/agents/${currentCursorAgentId}/runs/${runId}`, {
-                            method: "GET", headers: { "Authorization": `Bearer ${cleanApiKey}` },
-                            signal: activeChatController.signal
-                        });
-                        const pollData = await pollRes.json();
-                        if (!pollRes.ok) {
-                            let errMsg = pollData.message || pollData.error || pollData;
-                            throw new Error(typeof errMsg === 'object' ? JSON.stringify(errMsg) : errMsg);
-                        }
-                        status = pollData.status;
-                        if (status === "FINISHED") {
-                            finalResult = pollData.result;
-                        } else if (status === "ERROR" || status === "CANCELLED" || status === "EXPIRED") {
-                            throw new Error(`Cursor run ended with status: ${status}`);
-                        }
+                    if (data.agentId) currentCursorAgentId = data.agentId;
+                    if (data.usage) {
+                        applyUsageToUi(data.usage);
+                        if (aiTreeMenu.innerHTML !== '') renderTreeMenu();
                     }
-                    answer = finalResult || "No response.";
+                    answer = data.text || data.result || 'No response from Cursor.';
                 } else if (aiProvider === 'openai') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide an OpenAI API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
@@ -3327,16 +4273,23 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.choices?.[0]?.message?.content || "No response.";
+                    const usage = data.usage || {};
+                    recordProviderUsage('openai', userApiKey, {
+                        model: aiModel,
+                        inputTokens: usage.prompt_tokens || 0,
+                        outputTokens: usage.completion_tokens || 0,
+                        totalTokens: usage.total_tokens || 0
+                    });
                 } else if (aiProvider === 'anthropic') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide an Anthropic API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
-                    let contentParts = [{ type: "text", text: fullPromptText }];
+                    let anthropicContentParts = [{ type: "text", text: fullPromptText }];
                     attachments.forEach(file => {
                         if (file.isImage) {
                             const commaIndex = file.content.indexOf(',');
                             if (commaIndex !== -1) {
                                 const base64Data = file.content.substring(commaIndex + 1);
-                                contentParts.push({
+                                anthropicContentParts.push({
                                     type: "image",
                                     source: {
                                         type: "base64",
@@ -3348,29 +4301,64 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                         }
                     });
 
-                    const mappedMessages = [];
+                    const anthropicMessages = [];
                     currentChatMessages.slice(0, -1).forEach(m => {
-                        mappedMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
+                        anthropicMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
                     });
-                    extraTurns.forEach(t => mappedMessages.push({ role: t.role, content: t.content }));
-                    mappedMessages.push({ role: "user", content: contentParts });
+                    extraTurns.forEach(t => anthropicMessages.push({ role: t.role, content: t.content }));
+                    anthropicMessages.push({ role: "user", content: anthropicContentParts });
 
-                    const response = await fetch("https://api.anthropic.com/v1/messages", {
+                    const anthropicResponse = await fetch("https://api.anthropic.com/v1/messages", {
                         method: "POST", headers: { "Content-Type": "application/json", "x-api-key": userApiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
                         signal: activeChatController.signal,
                         body: JSON.stringify({
                             model: aiModel,
                             max_tokens: 1000,
                             system: AI_SYSTEM,
-                            messages: mappedMessages
+                            messages: anthropicMessages
                         })
                     });
-                    const data = await response.json();
-                    if (data.error) throw new Error(data.error.message || "API error");
-                    answer = data.content?.find(b => b.type === 'text')?.text || "No response.";
+                    const anthropicData = await anthropicResponse.json();
+                    if (anthropicData.error) throw new Error(anthropicData.error.message || "API error");
+                    answer = anthropicData.content?.find(b => b.type === 'text')?.text || "No response.";
+                    const anthropicUsage = anthropicData.usage || {};
+                    recordProviderUsage('anthropic', userApiKey, {
+                        model: aiModel,
+                        inputTokens: anthropicUsage.input_tokens || 0,
+                        outputTokens: anthropicUsage.output_tokens || 0,
+                        totalTokens: (anthropicUsage.input_tokens || 0) + (anthropicUsage.output_tokens || 0)
+                    });
                 } else if (aiProvider === 'groq') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a Groq API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
                     
+                    const groqMessages = [ { role: "system", content: AI_SYSTEM } ];
+                    currentChatMessages.slice(0, -1).forEach(m => {
+                        groqMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
+                    });
+                    extraTurns.forEach(t => groqMessages.push({ role: t.role, content: t.content }));
+                    groqMessages.push({ role: "user", content: fullPromptText });
+
+                    const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                        method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${userApiKey}` },
+                        signal: activeChatController.signal,
+                        body: JSON.stringify({
+                            model: aiModel,
+                            messages: groqMessages
+                        })
+                    });
+                    const groqData = await groqResponse.json();
+                    if (groqData.error) throw new Error(groqData.error.message || "API error");
+                    answer = groqData.choices?.[0]?.message?.content || "No response.";
+                    const groqUsage = groqData.usage || {};
+                    recordProviderUsage('groq', userApiKey, {
+                        model: aiModel,
+                        inputTokens: groqUsage.prompt_tokens || 0,
+                        outputTokens: groqUsage.completion_tokens || 0,
+                        totalTokens: groqUsage.total_tokens || 0
+                    });
+                } else if (aiProvider === 'deepseek') {
+                    if (!userApiKey) { chatResponse.innerText = "Please provide a DeepSeek API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
+
                     const mappedMessages = [ { role: "system", content: AI_SYSTEM } ];
                     currentChatMessages.slice(0, -1).forEach(m => {
                         mappedMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
@@ -3378,7 +4366,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     extraTurns.forEach(t => mappedMessages.push({ role: t.role, content: t.content }));
                     mappedMessages.push({ role: "user", content: fullPromptText });
 
-                    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
                         method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${userApiKey}` },
                         signal: activeChatController.signal,
                         body: JSON.stringify({
@@ -3389,6 +4377,13 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     const data = await response.json();
                     if (data.error) throw new Error(data.error.message || "API error");
                     answer = data.choices?.[0]?.message?.content || "No response.";
+                    const usage = data.usage || {};
+                    recordProviderUsage('deepseek', userApiKey, {
+                        model: aiModel,
+                        inputTokens: usage.prompt_tokens || 0,
+                        outputTokens: usage.completion_tokens || 0,
+                        totalTokens: usage.total_tokens || 0
+                    });
                 }
                 return answer;
             };
@@ -3501,8 +4496,12 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                     attachments: [],
                     model: responseModel,
-                    provider: responseProvider
+                    provider: responseProvider,
+                    totalTokens: window._lastAiResponseUsage?.totalTokens || estimateMessageTokens(answer),
+                    inputTokens: window._lastAiResponseUsage?.inputTokens || 0,
+                    outputTokens: window._lastAiResponseUsage?.outputTokens || 0,
                 });
+                if (typeof renderStickyNotes === 'function' && deusHistoryOpen) renderStickyNotes();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
                 saveActiveChat();
                 container.scrollTop = container.scrollHeight;
@@ -3513,11 +4512,37 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 if (err.name === 'AbortError') {
                     chatResponse.innerText = "Response stopped.";
                 } else {
-                    console.error("API error:", err); chatResponse.innerText = "Error communicating with AI."; setMode(userSelectedMode, userSelectedBtn);
+                    console.error("API error:", err);
+                    const raw = (err && err.message) ? String(err.message) : 'Unknown error';
+                    const low = raw.toLowerCase();
+                    let friendly;
+                    if (low.includes('invalid user api key') || low.includes('unauthorized') || low.includes('401') || low.includes('invalid api key') || low.includes('authentication')) {
+                        friendly = (aiProvider === 'cursor')
+                            ? "Cursor rejected the key: \"Invalid User API Key\".\n\nA Cursor Pro subscription is NOT an API key. Create a real API key at cursor.com/dashboard → Integrations → API Keys (it starts with \"key_\"), then paste that here."
+                            : "The API key was rejected. Double-check it's correct, active, and for the right provider.";
+                    } else if (/agent .+ not found|not found/i.test(low) && aiProvider === 'cursor') {
+                        currentCursorAgentId = null;
+                        friendly = "The previous Cursor agent expired (usually after a server restart). Send your message again — a fresh agent will start automatically and keep your working memory.";
+                    } else if (low.includes('plan_required') || low.includes('not available for free')) {
+                        friendly = "Cursor Cloud Agent requires a Pro plan.\n\nFor free use: switch the provider to Local (Ollama) and pick a local model (e.g. gemma, llama).\n\nOr use an OpenAI / Gemini / Anthropic API key instead of Cursor.";
+                    } else if (low.includes('model') && (low.includes('not found') || low.includes('invalid') || low.includes('unavailable') || low.includes('unsupported') || low.includes('does not exist'))) {
+                        friendly = "The selected model isn't available for this API key. Open the model list and pick one of the auto-detected models.";
+                    } else if (low.includes('repo') || low.includes('repository') || low.includes('source')) {
+                        friendly = "Cursor Cloud Agents may require a repository for this account. For plain chat, use OpenAI / Gemini / Anthropic or a local model instead.";
+                    } else if (low.includes('quota') || low.includes('rate limit') || low.includes('429') || low.includes('insufficient')) {
+                        friendly = "Rate limit or quota reached. Wait a moment or check your plan usage.";
+                    } else if (low.includes('timed out') || low.includes('timeout')) {
+                        friendly = raw;
+                    } else {
+                        friendly = `Error communicating with AI:\n${raw}`;
+                    }
+                    chatResponse.innerText = friendly;
+                    setMode(userSelectedMode, userSelectedBtn);
                     showAlert("CONNECTION ERROR");
                 }
             } finally {
                 isLoadingChat = false;
+                if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
                 if (chatThinkingInterval) clearInterval(chatThinkingInterval);
                 sendBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>';
             }
@@ -3532,6 +4557,122 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         });
         
         let swipeStartY = 0;
+        let chatScrollPrimed = false;
+        let chatScrollPrimedAt = 0;
+        let chatScrollWheelAccum = 0;
+        let chatScrollWheelIdleTimer = null;
+        let chatScrollWheelTarget = null;
+        let touchSwipeDelta = 0;
+        let touchSwipeTarget = null;
+        const CHAT_SCROLL_STEP_GAP_MS = 480;
+        const CHAT_SCROLL_WHEEL_IDLE_MS = 140;
+        const CHAT_SCROLL_WHEEL_IDLE_SMALL_MS = 45;
+        const CHAT_SCROLL_WHEEL_THRESHOLD = 36;
+        const CHAT_SCROLL_WHEEL_THRESHOLD_SMALL = 12;
+        const CHAT_SWIPE_THRESHOLD = 50;
+        const CHAT_SWIPE_THRESHOLD_SMALL = 28;
+
+        function resetChatScrollPrime() {
+            chatScrollPrimed = false;
+            chatScrollPrimedAt = 0;
+            chatScrollWheelAccum = 0;
+            chatScrollWheelTarget = null;
+            if (chatScrollWheelIdleTimer) {
+                clearTimeout(chatScrollWheelIdleTimer);
+                chatScrollWheelIdleTimer = null;
+            }
+            document.body.classList.remove('chat-scroll-primed');
+        }
+
+        function isInsideChatScrollArea(target) {
+            return !!(target && (
+                target.classList?.contains('chat-history')
+                || target.classList?.contains('chat-response')
+                || target.closest?.('.chat-history')
+                || target.closest?.('.chat-response')
+            ));
+        }
+
+        function isInsideSmallChatUI(target) {
+            return !!(target && target.closest?.('.controls-wrapper'));
+        }
+
+        function canScrollInsideChat(target) {
+            if (!isInsideChatScrollArea(target)) return false;
+            const scrollEl = target.closest('.chat-history') || target.closest('.chat-response') || target;
+            if (!scrollEl) return false;
+            const isScrollable = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+            const isAtBottom = scrollEl.scrollHeight - scrollEl.scrollTop <= scrollEl.clientHeight + 1;
+            return isScrollable && !isAtBottom;
+        }
+
+        function shouldExpandSmallChatOnWheel(target) {
+            if (!isInsideSmallChatUI(target)) return false;
+            return !canScrollInsideChat(target);
+        }
+
+        function handleScrollExpandGesture(target) {
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+
+            if (isInsideSmallChatUI(target)) {
+                if (!shouldExpandSmallChatOnWheel(target)) return;
+            } else if (canScrollInsideChat(target)) {
+                return;
+            }
+
+            resetChatScrollPrime();
+            expandChatToFullscreen({ animate: true, fast: true });
+        }
+
+        function getScrollWheelThreshold(target) {
+            return isInsideSmallChatUI(target)
+                ? CHAT_SCROLL_WHEEL_THRESHOLD_SMALL
+                : CHAT_SCROLL_WHEEL_THRESHOLD;
+        }
+
+        function commitMainViewScrollStep() {
+            chatScrollWheelIdleTimer = null;
+            const threshold = getScrollWheelThreshold(chatScrollWheelTarget);
+            if (chatScrollWheelAccum < threshold) {
+                chatScrollWheelAccum = 0;
+                chatScrollWheelTarget = null;
+                return;
+            }
+            chatScrollWheelAccum = 0;
+
+            handleScrollExpandGesture(chatScrollWheelTarget);
+            chatScrollWheelTarget = null;
+        }
+
+        function queueMainViewScrollStep(deltaY, target) {
+            if (deltaY <= 0) return;
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+            if (canScrollInsideChat(target)) return;
+
+            chatScrollWheelAccum += deltaY;
+            chatScrollWheelTarget = target;
+            if (chatScrollWheelIdleTimer) clearTimeout(chatScrollWheelIdleTimer);
+            const idleMs = isInsideSmallChatUI(target)
+                ? CHAT_SCROLL_WHEEL_IDLE_SMALL_MS
+                : CHAT_SCROLL_WHEEL_IDLE_MS;
+            chatScrollWheelIdleTimer = setTimeout(commitMainViewScrollStep, idleMs);
+        }
+
+        function handleMainViewSwipeStep(deltaY, target) {
+            if (document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-scrolled-down') || isChatExpanding || isChatCollapsing) return;
+
+            const swipeThreshold = isInsideSmallChatUI(target)
+                ? CHAT_SWIPE_THRESHOLD_SMALL
+                : CHAT_SWIPE_THRESHOLD;
+
+            if (deltaY > swipeThreshold) {
+                handleScrollExpandGesture(target);
+            }
+        }
+
         window.addEventListener('touchstart', (e) => {
             if (e.touches.length > 0) {
                 swipeStartY = e.touches[0].clientY;
@@ -3545,29 +4686,40 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 
                 if (document.body.classList.contains('intro-mode-active')) return;
                 
-                const deltaY = swipeStartY - e.touches[0].clientY;
-                
-                if (!document.body.classList.contains('chat-scrolled-down')) {
-                    if (deltaY > 50) {
-                        document.body.classList.add('chat-scrolled-down');
+                touchSwipeDelta = swipeStartY - e.touches[0].clientY;
+                touchSwipeTarget = e.target;
+            }
+        }, { passive: true });
+
+        window.addEventListener('touchend', () => {
+            if (document.body.classList.contains('intro-mode-active')) return;
+
+            if (!document.body.classList.contains('chat-scrolled-down')) {
+                handleMainViewSwipeStep(touchSwipeDelta, touchSwipeTarget);
+            } else if (document.body.classList.contains('chat-scrolled-down') && !isChatExpanding && !isChatCollapsing) {
+                if (touchSwipeDelta < -50) {
+                    const target = touchSwipeTarget;
+                    const inChatHistory = target && (
+                        target.classList?.contains('chat-history')
+                        || target.classList?.contains('chat-response')
+                        || target.closest?.('.chat-history')
+                        || target.closest?.('.chat-response')
+                    );
+
+                    let isAtTop = false;
+                    if (inChatHistory) {
+                        const scrollTarget = target.closest('.chat-history') || target.closest('.chat-response') || target;
+                        isAtTop = scrollTarget.scrollTop === 0;
                     }
-                } else if (document.body.classList.contains('chat-scrolled-down')) {
-                    if (deltaY < -50) {
-                        const target = e.target;
-                        const inChatHistory = target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response');
-                        
-                        let isAtTop = false;
-                        if (inChatHistory) {
-                            const scrollTarget = target.closest('.chat-history') || target.closest('.chat-response') || target;
-                            isAtTop = scrollTarget.scrollTop === 0;
-                        }
-                        
-                        if (!inChatHistory || isAtTop) {
-                            document.body.classList.remove('chat-scrolled-down');
-                        }
+
+                    if (!inChatHistory || isAtTop) {
+                        collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
                     }
                 }
             }
+
+            touchSwipeDelta = 0;
+            touchSwipeTarget = null;
         }, { passive: true });
         
         window.addEventListener('wheel', (e) => {
@@ -3579,15 +4731,18 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             }
             
             if (!document.body.classList.contains('chat-scrolled-down') && e.deltaY > 0) {
-                // Don't expand if scrolling inside a scrollable element that has room to scroll
-                const target = e.target;
-                const isScrollable = target.scrollHeight > target.clientHeight;
-                const isAtBottom = target.scrollHeight - target.scrollTop === target.clientHeight;
-                
-                if (!(isScrollable && !isAtBottom && (target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response')))) {
-                    document.body.classList.add('chat-scrolled-down');
+                if (isInsideSmallChatUI(e.target)) {
+                    if (canScrollInsideChat(e.target)) return;
+                    e.preventDefault();
+                    handleScrollExpandGesture(e.target);
+                    return;
                 }
-            } else if (document.body.classList.contains('chat-scrolled-down') && e.deltaY < 0) {
+                if (canScrollInsideChat(e.target)) return;
+                e.preventDefault();
+                handleScrollExpandGesture(e.target);
+            } else if (!document.body.classList.contains('chat-scrolled-down') && e.deltaY < 0 && chatScrollPrimed) {
+                resetChatScrollPrime();
+            } else if (document.body.classList.contains('chat-scrolled-down') && !isChatExpanding && !isChatCollapsing && e.deltaY < 0) {
                 const target = e.target;
                 const inChatHistory = target.classList.contains('chat-history') || target.classList.contains('chat-response') || target.closest('.chat-history') || target.closest('.chat-response');
                 
@@ -3598,10 +4753,10 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 }
                 
                 if (!inChatHistory || isAtTop) {
-                    document.body.classList.remove('chat-scrolled-down');
+                    collapseChatFromFullscreen({ fast: lastExpandAnimationFast });
                 }
             }
-        }, { passive: true });
+        }, { passive: false });
 
         const get_surface_radius = (angle) => {
             let normalized = (angle % (2 * Math.PI)) / (2 * Math.PI);
@@ -3612,6 +4767,9 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         const asciiVariants = window.asciiVariants || ["[ DEUS ]"];
         
         let isIntroMode = true;
+        let isTransitioningToChat = false;
+        let isTransitioningFromChat = false;
+        let isThrownEye = false;
         const asciiContainer = document.getElementById('asciiContainer');
         const eyeCanvasEl = document.getElementById('eyeCanvas');
         const mainContainer = document.querySelector('.container');
@@ -3645,7 +4803,401 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
         
         let wanderInterval;
         let asciiInterval;
-        
+        let isChatExpanding = false;
+        let isChatCollapsing = false;
+        let lastExpandAnimationFast = true;
+        let savedChatExpandSnapshot = null;
+        const CHAT_EXPAND_MS = 460;
+        const CHAT_EXPAND_FAST_MS = 460;
+        const CHAT_SMALL_BG_REVEAL_MS = 900;
+        const CHAT_EXPAND_EASE = 'cubic-bezier(0.33, 1, 0.68, 1)';
+        const CHAT_EXPAND_FAST_EASE = 'cubic-bezier(0.33, 1, 0.68, 1)';
+
+        function primeChatExpandAnimationHints(container, asciiBg) {
+            [container, asciiBg].filter(Boolean).forEach((el) => {
+                el.style.setProperty('will-change', 'transform, border-radius', 'important');
+                el.style.setProperty('backface-visibility', 'hidden', 'important');
+            });
+        }
+
+        function clearChatExpandAnimationHints(container, asciiBg) {
+            [container, asciiBg].filter(Boolean).forEach((el) => {
+                el.style.removeProperty('will-change');
+                el.style.removeProperty('backface-visibility');
+            });
+        }
+
+        function scheduleChatExpandFrame(callback) {
+            requestAnimationFrame(callback);
+        }
+
+        function setSyncedChatExpandTransition(container, asciiBg, transition) {
+            const value = transition || 'none';
+            container.style.setProperty('transition', value, 'important');
+            if (asciiBg) asciiBg.style.setProperty('transition', value, 'important');
+        }
+
+        function setSyncedChatExpandLayers(container, asciiBg, metrics, expanded, borderRadius) {
+            const radius = expanded ? '0px' : borderRadius;
+            setChatExpandLayer(container, metrics, expanded, {
+                zIndex: 10,
+                overflow: 'hidden',
+                borderRadius: radius,
+            });
+            setChatExpandLayer(asciiBg, metrics, expanded, {
+                zIndex: 1,
+                backgroundColor: '#050507',
+                opacity: 1,
+                borderRadius: radius,
+                overflow: 'hidden',
+            });
+        }
+
+        function getChatExpandMetrics(originRect) {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const cx = originRect.left + originRect.width / 2;
+            const cy = originRect.top + originRect.height / 2;
+            const scaleX = Math.max(0.01, originRect.width / vw);
+            const scaleY = Math.max(0.01, originRect.height / vh);
+            const scale = Math.max(scaleX, scaleY);
+            return { cx, cy, scaleX: scale, scaleY: scale };
+        }
+
+        function setChatExpandLayer(el, metrics, expanded, options = {}) {
+            if (!el) return;
+            const { cx, cy, scaleX, scaleY } = metrics;
+            el.style.setProperty('position', 'fixed', 'important');
+            el.style.setProperty('top', '0', 'important');
+            el.style.setProperty('left', '0', 'important');
+            el.style.setProperty('width', '100%', 'important');
+            el.style.setProperty('height', '100dvh', 'important');
+            el.style.setProperty('transform-origin', `${cx}px ${cy}px`, 'important');
+            el.style.setProperty(
+                'transform',
+                expanded ? 'translate3d(0, 0, 0) scale(1, 1)' : `translate3d(0, 0, 0) scale(${scaleX}, ${scaleY})`,
+                'important'
+            );
+            if (options.zIndex != null) el.style.setProperty('z-index', String(options.zIndex), 'important');
+            if (options.backgroundColor) el.style.setProperty('background-color', options.backgroundColor, 'important');
+            if (options.opacity != null) el.style.setProperty('opacity', String(options.opacity), 'important');
+            if (options.borderRadius != null) el.style.setProperty('border-radius', options.borderRadius, 'important');
+            if (options.overflow) el.style.setProperty('overflow', 'hidden', 'important');
+        }
+
+        function clearChatExpandLayerStyles(el) {
+            if (!el) return;
+            [
+                'position', 'top', 'left', 'width', 'height', 'transform-origin', 'transform',
+                'z-index', 'background-color', 'opacity', 'border-radius', 'overflow', 'transition'
+            ].forEach((prop) => el.style.removeProperty(prop));
+        }
+
+        function clearSmallChatLayoutInline(container) {
+            if (!container) return;
+            [
+                'position', 'top', 'left', 'right', 'bottom', 'width', 'max-width', 'max-height',
+                'transform', 'transform-origin', 'margin', 'padding', 'gap', 'z-index', 'transition',
+            ].forEach((prop) => container.style.removeProperty(prop));
+        }
+
+        function resetSmallViewEyePosition() {
+            const eye = document.getElementById('eyeCanvas');
+            if (!eye) return;
+            [
+                'left', 'top', 'right', 'bottom', 'width', 'height', 'transform', 'transition', 'margin-left', 'margin-right',
+            ].forEach((prop) => eye.style.removeProperty(prop));
+            eye.classList.add('eye-wandering');
+            eye.classList.remove('chat-floating');
+            if (eye.parentElement !== document.body) {
+                document.body.appendChild(eye);
+            }
+            targetEyeX = window.innerWidth / 2;
+            targetEyeY = window.innerHeight * SMALL_VIEW_EYE_TOP_RATIO;
+            currentEyeX = targetEyeX;
+            currentEyeY = targetEyeY;
+        }
+
+        function enforceSmallViewCentering(container) {
+            const chatContainer = container || document.querySelector('.container');
+            if (!chatContainer) return;
+            if (document.body.classList.contains('chat-scrolled-down') || document.body.classList.contains('intro-mode-active')) return;
+            if (document.body.classList.contains('chat-small-view-locked')) return;
+            resetSmallViewEyePosition();
+            [
+                'position', 'top', 'left', 'right', 'bottom', 'width', 'max-width', 'max-height',
+                'transform', 'transform-origin', 'margin', 'margin-left', 'margin-right', 'padding', 'gap', 'z-index', 'transition',
+            ].forEach((prop) => chatContainer.style.removeProperty(prop));
+        }
+
+        function applyCenteredSmallChatLayout(container) {
+            if (!container) return;
+            document.body.classList.add('chat-small-view-locked');
+            clearSmallChatLayoutInline(container);
+            applySmallChatLayoutInline(container);
+        }
+
+        function releaseSmallChatLayoutLock(container) {
+            if (container) clearSmallChatLayoutInline(container);
+            document.body.classList.remove('chat-small-view-locked', 'chat-small-bg-reveal');
+        }
+
+        function applySmallChatLayoutInline(container) {
+            if (!container) return;
+
+            [
+                'right', 'bottom', 'background-color', 'opacity', 'border-radius', 'overflow', 'height',
+            ].forEach((prop) => container.style.removeProperty(prop));
+
+            const incognito = document.body.classList.contains('incognito-mode-active');
+            const primed = document.body.classList.contains('chat-scroll-primed');
+
+            container.style.setProperty('position', 'fixed', 'important');
+            container.style.setProperty('left', '0', 'important');
+            container.style.setProperty('right', '0', 'important');
+            container.style.setProperty('margin-left', 'auto', 'important');
+            container.style.setProperty('margin-right', 'auto', 'important');
+            container.style.setProperty('width', 'min(540px, calc(100vw - 32px))', 'important');
+            container.style.setProperty('max-width', '540px', 'important');
+            container.style.setProperty('transform-origin', 'top center', 'important');
+            container.style.setProperty('z-index', '2', 'important');
+            container.style.setProperty('transition', 'none', 'important');
+            container.style.setProperty('padding', '0', 'important');
+            container.style.setProperty('gap', '25px', 'important');
+
+            if (incognito) {
+                container.style.setProperty('top', primed ? SMALL_VIEW_LAYOUT.chatTopIncognitoPrimed : SMALL_VIEW_LAYOUT.chatTopIncognito, 'important');
+                container.style.setProperty(
+                    'transform',
+                    primed ? 'scale(0.84)' : 'scale(0.78)',
+                    'important'
+                );
+                container.style.setProperty('max-height', 'calc(100vh - 33%)', 'important');
+            } else {
+                container.style.setProperty('top', primed ? SMALL_VIEW_LAYOUT.chatTopPrimed : SMALL_VIEW_LAYOUT.chatTop, 'important');
+                container.style.setProperty(
+                    'transform',
+                    primed ? 'scale(0.93)' : 'scale(0.85)',
+                    'important'
+                );
+                container.style.setProperty('max-height', 'calc(100vh - 30%)', 'important');
+            }
+        }
+
+        function measureSmallChatTargetMetrics() {
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            if (!container || !chatShell) return null;
+
+            const wasExpanded = document.body.classList.contains('chat-scrolled-down');
+            document.body.classList.add('chat-layout-measure');
+            if (wasExpanded) document.body.classList.remove('chat-scrolled-down');
+            void container.offsetHeight;
+
+            const rect = chatShell.getBoundingClientRect();
+            const metrics = getChatExpandMetrics(rect);
+            const radius = window.getComputedStyle(chatShell).borderRadius || '30px';
+
+            if (wasExpanded) document.body.classList.add('chat-scrolled-down');
+            document.body.classList.remove('chat-layout-measure');
+            void container.offsetHeight;
+
+            return { metrics, radius };
+        }
+
+        function expandChatToFullscreen(options = {}) {
+            const { animate = true, fast = false } = options;
+            if (isChatExpanding || isChatCollapsing) return;
+            if (document.body.classList.contains('chat-scrolled-down') && !document.body.classList.contains('chat-expand-flip') && !document.body.classList.contains('chat-collapse-flip')) return;
+
+            if (document.body.classList.contains('intro-mode-active')) {
+                if (typeof startChatTransition === 'function') startChatTransition();
+                setTimeout(() => expandChatToFullscreen({ animate }), 650);
+                return;
+            }
+
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            const asciiBg = document.getElementById('asciiBackgroundPattern');
+            if (!animate || !container || !chatShell) {
+                if (typeof window.deusPrepareFullscreenAsciiBackground === 'function') {
+                    window.deusPrepareFullscreenAsciiBackground();
+                }
+                document.body.classList.add('chat-scrolled-down');
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                return;
+            }
+
+            isChatExpanding = true;
+            resetChatScrollPrime();
+            document.body.classList.remove('chat-small-view-locked', 'chat-small-bg-reveal');
+            clearChatExpandLayerStyles(container);
+            clearSmallChatLayoutInline(container);
+            clearChatExpandAnimationHints(container, asciiBg);
+            const expandMs = CHAT_EXPAND_FAST_MS;
+            const expandEase = CHAT_EXPAND_FAST_EASE;
+            const expandTransition = `transform ${expandMs}ms ${expandEase}, border-radius ${expandMs}ms ${expandEase}`;
+            lastExpandAnimationFast = true;
+
+            const startRect = chatShell.getBoundingClientRect();
+            const startStyles = window.getComputedStyle(chatShell);
+            const startRadius = startStyles.borderRadius || '30px';
+            const metrics = getChatExpandMetrics(startRect);
+            savedChatExpandSnapshot = {
+                metrics: { ...metrics },
+                radius: startRadius,
+                fast: true,
+            };
+
+            primeChatExpandAnimationHints(container, asciiBg);
+            setSyncedChatExpandLayers(container, asciiBg, metrics, false, startRadius);
+            setSyncedChatExpandTransition(container, asciiBg, 'none');
+
+            document.body.classList.add('chat-expand-flip', 'chat-scrolled-down');
+            void container.offsetHeight;
+
+            let expandFinished = false;
+            const finishExpand = () => {
+                if (expandFinished) return;
+                expandFinished = true;
+                isChatExpanding = false;
+                document.body.classList.remove('chat-expand-flip', 'chat-expand-fast');
+                clearChatExpandLayerStyles(container);
+                clearChatExpandLayerStyles(asciiBg);
+                clearChatExpandAnimationHints(container, asciiBg);
+                clearSmallChatLayoutInline(container);
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+            };
+
+            const startExpandTransition = () => {
+                setSyncedChatExpandTransition(container, asciiBg, expandTransition);
+                setSyncedChatExpandLayers(container, asciiBg, metrics, true, startRadius);
+            };
+
+            requestAnimationFrame(() => {
+                if (typeof window.deusPrepareFullscreenAsciiBackground === 'function') {
+                    window.deusPrepareFullscreenAsciiBackground();
+                }
+                scheduleChatExpandFrame(startExpandTransition);
+            });
+
+            container.addEventListener('transitionend', function onExpandEnd(e) {
+                if (e.target !== container || e.propertyName !== 'transform') return;
+                container.removeEventListener('transitionend', onExpandEnd);
+                finishExpand();
+            });
+
+            setTimeout(finishExpand, expandMs + 80);
+        }
+
+        function collapseChatFromFullscreen(options = {}) {
+            const { animate = true, fast = true } = options;
+            if (isChatExpanding || isChatCollapsing) return;
+            if (!document.body.classList.contains('chat-scrolled-down')) return;
+            if (document.body.classList.contains('chat-expand-flip') || document.body.classList.contains('chat-collapse-flip')) return;
+
+            const container = document.querySelector('.container');
+            const chatShell = container?.querySelector('.controls-wrapper');
+            const asciiBg = document.getElementById('asciiBackgroundPattern');
+            if (!animate || !container || !chatShell) {
+                document.body.classList.remove('chat-scrolled-down');
+                resetChatScrollPrime();
+                if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                return;
+            }
+
+            let metrics;
+            let targetRadius;
+            if (savedChatExpandSnapshot) {
+                metrics = { ...savedChatExpandSnapshot.metrics };
+                targetRadius = savedChatExpandSnapshot.radius;
+            } else {
+                const measuredTarget = measureSmallChatTargetMetrics();
+                if (!measuredTarget) {
+                    document.body.classList.remove('chat-scrolled-down');
+                    resetChatScrollPrime();
+                    return;
+                }
+                metrics = measuredTarget.metrics;
+                targetRadius = measuredTarget.radius;
+            }
+
+            const expandMs = CHAT_EXPAND_FAST_MS;
+            const expandEase = CHAT_EXPAND_FAST_EASE;
+            const expandTransition = `transform ${expandMs}ms ${expandEase}, border-radius ${expandMs}ms ${expandEase}`;
+
+            isChatCollapsing = true;
+            lastExpandAnimationFast = true;
+            primeChatExpandAnimationHints(container, asciiBg);
+            setSyncedChatExpandLayers(container, asciiBg, metrics, true, '0px');
+            setSyncedChatExpandTransition(container, asciiBg, 'none');
+
+            document.body.classList.add('chat-collapse-flip');
+            void container.offsetHeight;
+
+            let collapseFinished = false;
+            let bgRevealStarted = false;
+            const startBgReveal = () => {
+                if (bgRevealStarted || collapseFinished) return;
+                bgRevealStarted = true;
+                document.body.classList.add('chat-small-bg-reveal');
+            };
+
+            setTimeout(startBgReveal, Math.max(120, expandMs - 240));
+
+            const finishCollapse = () => {
+                if (collapseFinished) return;
+                collapseFinished = true;
+                isChatCollapsing = false;
+
+                startBgReveal();
+                setSyncedChatExpandTransition(container, asciiBg, 'none');
+                document.body.classList.remove('chat-scrolled-down', 'chat-collapse-flip', 'chat-expand-fast', 'chat-collapse-settling');
+                clearChatExpandLayerStyles(container);
+                clearChatExpandLayerStyles(asciiBg);
+                clearChatExpandAnimationHints(container, asciiBg);
+
+                requestAnimationFrame(() => {
+                    applyCenteredSmallChatLayout(container);
+                    resetSmallViewEyePosition();
+                    void container.offsetHeight;
+
+                    if (typeof window.deusResumeSmallViewBackgrounds === 'function') {
+                        window.deusResumeSmallViewBackgrounds();
+                    } else if (typeof window.deusResumeCompactAsciiBackground === 'function') {
+                        window.deusResumeCompactAsciiBackground();
+                    }
+                    resetChatScrollPrime();
+                    if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
+                });
+
+                setTimeout(() => {
+                    document.body.classList.remove('chat-small-bg-reveal');
+                    releaseSmallChatLayoutLock(container);
+                    enforceSmallViewCentering(container);
+                }, CHAT_SMALL_BG_REVEAL_MS);
+            };
+
+            const startCollapseTransition = () => {
+                setSyncedChatExpandTransition(container, asciiBg, expandTransition);
+                setSyncedChatExpandLayers(container, asciiBg, metrics, false, targetRadius);
+            };
+
+            scheduleChatExpandFrame(startCollapseTransition);
+
+            container.addEventListener('transitionend', function onCollapseEnd(e) {
+                if (e.target !== container || e.propertyName !== 'transform') return;
+                container.removeEventListener('transitionend', onCollapseEnd);
+                finishCollapse();
+            });
+
+            setTimeout(finishCollapse, expandMs + 80);
+        }
+
+        window.deusExpandChatToFullscreen = expandChatToFullscreen;
+        window.deusCollapseChatFromFullscreen = collapseChatFromFullscreen;
+
+
         const startChatTransition = () => {
             if (isIntroMode && !isTransitioningToChat) {
                 isTransitioningToChat = true;
@@ -3665,6 +5217,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 setTimeout(() => {
                     mainContainer.classList.remove('hide-controls-temp');
                     isTransitioningToChat = false;
+                    enforceSmallViewCentering(mainContainer);
                 }, 600); // Wait 600ms matching the eye transition duration
             }
         };
@@ -3724,6 +5277,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 eyeCanvasEl.classList.remove('chat-floating');
                 document.body.classList.remove('chat-scrolled-down');
                 document.body.classList.add('intro-mode-active');
+                resetChatScrollPrime();
                 setMode(userSelectedMode, userSelectedBtn);
                 
                 // Return eyeCanvasEl back to body
@@ -3735,6 +5289,7 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
                 asciiContainer.classList.add('hidden');
                 mainContainer.classList.remove('intro-mode');
                 document.body.classList.remove('intro-mode-active');
+                resetSmallViewEyePosition();
                 blink_state = "closing"; setMode(userSelectedMode, userSelectedBtn);
                 
                 if (document.body.classList.contains('chat-scrolled-down')) {
@@ -3791,178 +5346,124 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             }
         };
 
+        const DELETED_CHATS_KEY = 'deus_deleted_chats';
+        const DISMISSED_EXAMPLES_KEY = 'deus_dismissed_examples';
+
+        const getDeletedChats = () => {
+            try { return JSON.parse(deusStorage.getItem(DELETED_CHATS_KEY) || '[]'); }
+            catch (_) { return []; }
+        };
+
+        const getDismissedExamples = () => {
+            try { return JSON.parse(deusStorage.getItem(DISMISSED_EXAMPLES_KEY) || '[]'); }
+            catch (_) { return []; }
+        };
+
+        const isChatDeleted = (chatId, title) => {
+            const id = chatId != null ? String(chatId) : '';
+            const name = String(title || '').trim();
+            return getDeletedChats().some((entry) => {
+                if (id && entry.id === id) return true;
+                if (name && entry.title === name) return true;
+                return false;
+            });
+        };
+
+        const markChatDeleted = (note) => {
+            if (!note) return;
+            const id = String(note.id || '');
+            const title = String(note.name || note.text || '').trim();
+            const list = getDeletedChats();
+            if (!list.some((entry) => (id && entry.id === id) || (title && entry.title === title))) {
+                list.push({ id, title, at: Date.now() });
+                deusStorage.setItem(DELETED_CHATS_KEY, JSON.stringify(list.slice(-200)));
+            }
+            if (note.isExample || id === 'example-bitcoin-price') {
+                const dismissed = getDismissedExamples();
+                if (!dismissed.includes('example-bitcoin-price')) {
+                    dismissed.push('example-bitcoin-price');
+                    deusStorage.setItem(DISMISSED_EXAMPLES_KEY, JSON.stringify(dismissed));
+                }
+            }
+        };
+
+        const dedupeStickyNotes = () => {
+            const titleWinner = new Map();
+            for (const note of stickyNotes) {
+                const title = String(note.name || note.text || '').trim();
+                if (!title) continue;
+                const prev = titleWinner.get(title);
+                if (!prev || (note.messages?.length || 0) > (prev.messages?.length || 0)) {
+                    titleWinner.set(title, note);
+                }
+            }
+
+            const byId = new Set();
+            stickyNotes = stickyNotes.filter((note) => {
+                const id = String(note.id || '');
+                if (id) {
+                    if (byId.has(id)) return false;
+                    byId.add(id);
+                }
+                const title = String(note.name || note.text || '').trim();
+                if (title && titleWinner.get(title) !== note) return false;
+                return true;
+            });
+        };
+
+        const resetActiveChatWithoutNewNote = () => {
+            chatHistoryContainer.innerHTML = '';
+            chatHistoryContainer.classList.add('empty');
+            deusStorage.removeItem('deus_active_chat');
+            chatResponse.innerHTML = '';
+            chatResponse.classList.add('empty');
+            currentFullText = '';
+            currentQuestion = '';
+            currentChatMessages = [];
+            currentCursorAgentId = null;
+            activeNoteID = null;
+            attachedFiles = [];
+            if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+            if (window.speechSynthesis?.speaking) { isSpeechCanceled = true; window.speechSynthesis.cancel(); }
+            renderRecentConversations();
+        };
+
+        const removeStickyNote = async (note) => {
+            if (!note) return false;
+            markChatDeleted(note);
+
+            const wasActive = typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id);
+            stickyNotes = stickyNotes.filter((n) => String(n.id) !== String(note.id));
+            if (wasActive) resetActiveChatWithoutNewNote();
+
+            if (typeof deleteChatData === 'function') await deleteChatData(note);
+
+            saveStickyNotesToStorage();
+            renderStickyNotes();
+            updateArchiveCount();
+            renderArchiveList();
+            renderRecentConversations();
+            return true;
+        };
+
         const saveStickyNotesToStorage = () => {
-            localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+            dedupeStickyNotes();
+            deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
             renderRecentConversations();
             if (window.syncChatsToProIde) window.syncChatsToProIde();
         };
 
         function renderRecentConversations() {
             const container = document.getElementById('recentConversationsOutside');
-            if (!container) return;
+            if (container) {
+                container.innerHTML = '';
+                container.style.display = 'none';
+            }
 
-            // Only clear the chat history container if there is no active chat session
             if (currentChatMessages.length === 0) {
                 chatHistoryContainer.innerHTML = '';
                 chatHistoryContainer.classList.add('empty');
             }
-
-            if (isIncognito) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            // Hide/empty if the chat view is expanded (chat-scrolled-down active)
-            const isExpanded = document.body.classList.contains('chat-scrolled-down');
-            if (isExpanded) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            // Filter out archived notes
-            const activeNotes = stickyNotes.filter(note => !note.isArchived);
-
-            if (activeNotes.length === 0) {
-                container.innerHTML = '';
-                container.style.display = 'none';
-                return;
-            }
-
-            container.style.display = 'flex';
-            container.innerHTML = '';
-
-            const header = document.createElement('div');
-            header.className = 'recent-outside-header';
-            header.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V12L14 14"/><path d="M20.83 14.17a9 9 0 1 1-3.61-7.16L21 9"/><path d="M21 4v5h-5"/></svg>
-                <span>RECENT CONVERSATIONS</span>
-            `;
-            container.appendChild(header);
-
-            const listContainer = document.createElement('div');
-            listContainer.className = 'recent-outside-list';
-
-            // Sort notes: pinned first, then by ID descending (most recent first)
-            const sortedNotes = [...activeNotes].sort((a, b) => {
-                const pinA = a.isPinned ? 1 : 0;
-                const pinB = b.isPinned ? 1 : 0;
-                if (pinA !== pinB) {
-                    return pinB - pinA;
-                }
-                return b.id.localeCompare(a.id);
-            });
-
-            sortedNotes.forEach(note => {
-                const item = document.createElement('div');
-                item.className = 'recent-outside-item';
-                if (note.isPinned) {
-                    item.classList.add('pinned');
-                }
-                if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                    item.classList.add('active-chat-highlight');
-                }
-                item.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openChatFromNote(note);
-                });
-
-                const info = document.createElement('div');
-                info.className = 'recent-outside-info';
-
-                const name = document.createElement('div');
-                name.className = 'recent-outside-name';
-                name.innerText = note.name || 'Task Note';
-
-                const preview = document.createElement('div');
-                preview.className = 'recent-outside-preview';
-                const firstMsg = note.messages && note.messages.length > 0 ? note.messages[0].text : 'Empty conversation...';
-                preview.innerText = firstMsg;
-
-                info.appendChild(name);
-                info.appendChild(preview);
-
-                const meta = document.createElement('div');
-                meta.className = 'recent-outside-meta';
-
-                const time = document.createElement('div');
-                time.className = 'recent-outside-time';
-                
-                let displayTime = note.timestamp;
-                if (!displayTime) {
-                    const date = new Date(parseInt(note.id, 10));
-                    displayTime = isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-                time.innerText = displayTime || 'Recent';
-
-                const metaActions = document.createElement('div');
-                metaActions.className = 'recent-outside-meta-actions';
-                metaActions.style.display = 'flex';
-                metaActions.style.alignItems = 'center';
-                metaActions.style.gap = '4px';
-
-                const pinBtn = document.createElement('button');
-                pinBtn.className = 'recent-outside-pin-btn';
-                if (note.isPinned) {
-                    pinBtn.classList.add('active');
-                }
-                pinBtn.title = note.isPinned ? "Unpin Conversation" : "Pin Conversation";
-                pinBtn.innerHTML = `
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="12" y1="17" y2="22"></line>
-                        <path d="M5 17h14v-1.76a2 2 0 0 0-.44-1.24l-2.18-2.6A2 2 0 0 1 15.94 10V3a1 1 0 0 0-1-1h-5.88a1 1 0 0 0-1 1v7a2 2 0 0 1-.44 1.4l-2.18 2.6a2 2 0 0 0-.44 1.24Z"></path>
-                    </svg>
-                `;
-
-                pinBtn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    note.isPinned = !note.isPinned;
-                    saveStickyNotesToStorage();
-                    renderRecentConversations();
-                    showAlert(note.isPinned ? "CONVERSATION PINNED" : "CONVERSATION UNPINNED");
-                });
-
-                const deleteBtn = document.createElement('button');
-                deleteBtn.className = 'recent-outside-delete-btn';
-                deleteBtn.innerHTML = `
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                `;
-                deleteBtn.title = "Delete Conversation";
-                
-                deleteBtn.addEventListener('click', async (e) => {
-                    e.stopPropagation(); // Prevent loading/opening the chat on click
-                    if (confirm('Are you sure you want to permanently delete this conversation?')) {
-                        // If it's the active chat, clear it FIRST so syncChats doesn't push it
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderRecentConversations();
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
-                        showAlert("CONVERSATION DELETED");
-                    }
-                });
-
-                metaActions.appendChild(pinBtn);
-                metaActions.appendChild(deleteBtn);
-
-                meta.appendChild(time);
-                meta.appendChild(metaActions);
-
-                item.appendChild(info);
-                item.appendChild(meta);
-                listContainer.appendChild(item);
-            });
-
-            container.appendChild(listContainer);
         }
 
         
@@ -4063,10 +5564,58 @@ function runCode() {
             previewIframe.srcdoc = srcdoc;
         };
 
-const loadStickyNotesFromStorage = () => {
+        const EXAMPLE_CHAT_ID = 'example-bitcoin-price';
+
+        const seedExampleChatIfNeeded = async () => {
+            if (getDismissedExamples().includes(EXAMPLE_CHAT_ID)) return;
+            if (isChatDeleted(EXAMPLE_CHAT_ID, 'מה שער הביטקוין?')) return;
+            if (stickyNotes.some(n => n.id === EXAMPLE_CHAT_ID)) return;
             try {
-                const stored = localStorage.getItem('deus_sticky_notes');
+                const res = await fetch('examples/bitcoin-price-chat.json', { cache: 'no-store' });
+                if (!res.ok) return;
+                const example = await res.json();
+                if (!Array.isArray(example.messages) || example.messages.length === 0) return;
+
+                const noteMeta = example.stickyNote || {};
+                stickyNotes.unshift({
+                    id: EXAMPLE_CHAT_ID,
+                    name: example.title || 'מה שער הביטקוין?',
+                    text: example.title || 'מה שער הביטקוין?',
+                    messages: example.messages,
+                    color: noteMeta.color || 'blue',
+                    isCollapsed: noteMeta.isCollapsed === true,
+                    isMinimized: noteMeta.isMinimized !== false,
+                    isConfiguring: false,
+                    isArchived: false,
+                    isExample: true,
+                    x: noteMeta.x ?? 48,
+                    y: noteMeta.y ?? 140,
+                    timestamp: example.messages[0]?.time || '01:45 AM',
+                });
+
+                if (Array.isArray(example.recommendedPlugins) && example.recommendedPlugins.includes('finance')) {
+                    const savedPlugins = deusStorage.getItem('deus_plugins');
+                    if (!savedPlugins) {
+                        enabledPlugins = ['finance'];
+                        deusStorage.setItem('deus_plugins', JSON.stringify(enabledPlugins));
+                        if (pluginFinanceToggle) pluginFinanceToggle.checked = true;
+                        if (typeof renderCapabilityTags === 'function') renderCapabilityTags();
+                    }
+                }
+
+                deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+            } catch (err) {
+                console.warn('Failed to seed example chat:', err);
+            }
+        };
+
+        const loadStickyNotesFromStorage = async () => {
+            try {
+                const stored = deusStorage.getItem('deus_sticky_notes');
                 stickyNotes = stored ? JSON.parse(stored) : [];
+                stickyNotes = stickyNotes.filter((note) => !isChatDeleted(note.id, note.name || note.text));
+                dedupeStickyNotes();
+                await seedExampleChatIfNeeded();
                 updateArchiveCount();
                 if (window.syncChatsToProIde) window.syncChatsToProIde();
             } catch (err) {
@@ -4173,21 +5722,377 @@ const loadStickyNotesFromStorage = () => {
             });
         };
 
-        const renderStickyNotes = () => {
+        const setStickyLayout = (mode) => {
+            stickyLayout = mode;
+            deusStorage.setItem('deus_sticky_layout', mode);
+            renderStickyNotes();
+        };
+
+        // Compute where a dragged note should be inserted based on the pointer Y position.
+        const getNoteDragAfter = (container, y) => {
+            const items = [...container.querySelectorAll('.sticky-note:not(.dragging)')];
+            return items.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset, element: child };
+                }
+                return closest;
+            }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+        };
+
+        // Persist the current DOM order of docked notes back into the stickyNotes array.
+        const persistNoteOrderFromDom = (container) => {
+            const orderedIds = [...container.querySelectorAll('.sticky-note')].map(el => el.id.replace('note-', ''));
+            stickyNotes.sort((a, b) => {
+                const ia = orderedIds.indexOf(String(a.id));
+                const ib = orderedIds.indexOf(String(b.id));
+                if (ia === -1 || ib === -1) return 0;
+                return ia - ib;
+            });
+            saveStickyNotesToStorage();
+        };
+
+        window.deusNoteStatsCache = window.deusNoteStatsCache || { chatsById: {}, tasksByChat: {}, at: 0 };
+        const stickyNoteStatsExpanded = new Set();
+
+        const estimateMessageTokens = (text) => Math.max(1, Math.ceil(String(text || '').length / 4));
+
+        const getNoteTotalTokens = (note) => {
+            if (Number(note?.totalTokens) > 0) return Number(note.totalTokens);
+            return (note?.messages || []).reduce((sum, msg) => {
+                if (Number(msg.totalTokens) > 0) return sum + Number(msg.totalTokens);
+                return sum + estimateMessageTokens(msg.text);
+            }, 0);
+        };
+
+        const getNoteCreatedAtLabel = (note) => {
+            const chatMeta = window.deusNoteStatsCache?.chatsById?.[String(note.id)];
+            const raw = note.createdAt || chatMeta?.createdAt;
+            if (raw) {
+                const d = new Date(raw);
+                if (!Number.isNaN(d.getTime())) {
+                    return d.toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                }
+            }
+            const idDate = new Date(parseInt(note.id, 10));
+            if (!Number.isNaN(idDate.getTime())) {
+                return idDate.toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            }
+            return note.timestamp || '';
+        };
+
+        const getNoteUnreadCount = (note) => {
+            const msgs = note?.messages || [];
+            const lastRead = Number.isFinite(note?.lastReadCount) ? note.lastReadCount : 0;
+            if (lastRead >= msgs.length) return 0;
+            return msgs.slice(lastRead).filter((m) => m.role === 'ai').length;
+        };
+
+        const getNoteRunningTaskCount = (note) => {
+            const id = String(note?.id || '');
+            const cached = window.deusNoteStatsCache?.tasksByChat?.[id];
+            if (Array.isArray(cached)) return cached.length;
+            if (!window.deusProcessMap) return 0;
+            return Array.from(window.deusProcessMap.values()).filter((p) =>
+                p.status === 'running' && String(p.chatId || '') === id
+            ).length;
+        };
+
+        const getNoteFileCount = (note) => {
+            const chatMeta = window.deusNoteStatsCache?.chatsById?.[String(note.id)];
+            if (chatMeta && Number.isFinite(chatMeta.fileCount)) return chatMeta.fileCount;
+            return null;
+        };
+
+        const isNoteAiActive = (note) => {
+            const id = String(note?.id || '');
+            if (isLoadingChat && String(activeNoteID) === id) return true;
+            return getNoteRunningTaskCount(note) > 0;
+        };
+
+        const markNoteAsRead = (note) => {
+            if (!note) return;
+            note.lastReadCount = (note.messages || []).length;
+            note.lastReadAt = Date.now();
+        };
+
+        const refreshStickyNoteStats = async () => {
+            try {
+                const [chatsRes, tasksRes] = await Promise.all([
+                    fetch(`${window.location.origin}/api/chats`, { cache: 'no-store' }),
+                    fetch(`${window.location.origin}/api/tasks`, { cache: 'no-store' })
+                ]);
+                const chatsData = chatsRes.ok ? await chatsRes.json() : { chats: [] };
+                const tasks = tasksRes.ok ? await tasksRes.json() : [];
+                const chatsById = {};
+                (chatsData.chats || []).forEach((chat) => { chatsById[String(chat.id)] = chat; });
+                const tasksByChat = {};
+                (Array.isArray(tasks) ? tasks : []).forEach((task) => {
+                    if (task.status !== 'running') return;
+                    const cid = String(task.chatId || '');
+                    if (!cid) return;
+                    if (!tasksByChat[cid]) tasksByChat[cid] = [];
+                    tasksByChat[cid].push(task);
+                });
+                window.deusNoteStatsCache = { chatsById, tasksByChat, at: Date.now() };
+                if (deusHistoryOpen && typeof renderStickyNotes === 'function') renderStickyNotes();
+            } catch (_) { /* ignore */ }
+        };
+
+        const scheduleStickyNoteStatsRefresh = () => {
+            if (stickyNoteStatsTimer) clearInterval(stickyNoteStatsTimer);
+            if (!deusHistoryOpen) return;
+            refreshStickyNoteStats();
+            stickyNoteStatsTimer = setInterval(refreshStickyNoteStats, 4000);
+        };
+
+        const openFolderForNote = async (note, e) => {
+            e?.stopPropagation?.();
+            const chatId = String(note?.id || '');
+            if (!chatId) return;
+            try {
+                const wsRes = await fetch(`${window.location.origin}/api/workspace?chatId=${encodeURIComponent(chatId)}`, {
+                    headers: { 'x-chat-id': chatId }
+                });
+                const wsData = await wsRes.json();
+                if (!wsRes.ok || !wsData.workspaceRoot) throw new Error(wsData.error || 'No workspace');
+                const openRes = await fetch(`${window.location.origin}/api/open-folder`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: wsData.workspaceRoot })
+                });
+                if (!openRes.ok) throw new Error('Open failed');
+                showAlert('FOLDER OPENED');
+            } catch (err) {
+                console.warn('openFolderForNote', err);
+                showAlert('COULD NOT OPEN FOLDER');
+            }
+        };
+
+        function createStickyNoteInfoBtn(note) {
+            const noteId = String(note.id || '');
+            const isExpanded = stickyNoteStatsExpanded.has(noteId);
+            const infoBtn = document.createElement('button');
+            infoBtn.type = 'button';
+            infoBtn.className = 'sticky-note-btn sticky-note-info-btn' + (isExpanded ? ' open' : '');
+            infoBtn.title = isExpanded ? 'Hide chat details' : 'Show chat details';
+            infoBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+            infoBtn.setAttribute('aria-label', isExpanded ? 'Hide chat details' : 'Show chat details');
+            infoBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
+            infoBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (stickyNoteStatsExpanded.has(noteId)) stickyNoteStatsExpanded.delete(noteId);
+                else stickyNoteStatsExpanded.add(noteId);
+                renderStickyNotes();
+            });
+            return infoBtn;
+        }
+
+        function buildStickyNoteStats(note) {
+            const running = getNoteRunningTaskCount(note);
+            const tokens = getNoteTotalTokens(note);
+            const files = getNoteFileCount(note);
+            const msgCount = (note.messages || []).length;
+            const unread = getNoteUnreadCount(note);
+            const noteId = String(note.id || '');
+            const isExpanded = stickyNoteStatsExpanded.has(noteId);
+
+            const stats = document.createElement('div');
+            stats.className = 'sticky-note-stats';
+
+            const line = document.createElement('div');
+            line.className = 'sticky-note-stat-line';
+
+            const chips = document.createElement('div');
+            chips.className = 'sticky-note-stat-chips';
+
+            const addChip = (icon, value, title, extraClass = '') => {
+                const el = document.createElement('span');
+                el.className = 'sticky-note-stat' + (extraClass ? ` ${extraClass}` : '');
+                el.title = title;
+                const iconEl = document.createElement('span');
+                iconEl.className = 'sticky-note-stat-icon';
+                iconEl.textContent = icon;
+                const valEl = document.createElement('span');
+                valEl.className = 'sticky-note-stat-val';
+                valEl.textContent = value;
+                el.appendChild(iconEl);
+                el.appendChild(valEl);
+                chips.appendChild(el);
+            };
+
+            addChip('⚡', String(running), `${running} running task${running === 1 ? '' : 's'}`, running > 0 ? 'is-live' : '');
+            addChip('🪙', formatTokenCount(tokens), `${formatTokenCount(tokens)} tokens total`);
+            addChip('📁', files != null ? String(files) : '—', files != null ? `${files} project file${files === 1 ? '' : 's'}` : 'File count unavailable');
+
+            line.appendChild(chips);
+            stats.appendChild(line);
+
+            if (isExpanded) {
+                const advanced = document.createElement('div');
+                advanced.className = 'sticky-note-stats-advanced open';
+
+                const addAdvancedRow = (label, value, extraClass = '') => {
+                    const row = document.createElement('div');
+                    row.className = 'sticky-note-advanced-row' + (extraClass ? ` ${extraClass}` : '');
+                    const labelEl = document.createElement('span');
+                    labelEl.className = 'sticky-note-advanced-label';
+                    labelEl.textContent = label;
+                    const valueEl = document.createElement('span');
+                    valueEl.className = 'sticky-note-advanced-value';
+                    valueEl.textContent = value;
+                    valueEl.title = value;
+                    row.appendChild(labelEl);
+                    row.appendChild(valueEl);
+                    advanced.appendChild(row);
+                };
+
+                addAdvancedRow('Created', getNoteCreatedAtLabel(note) || '—');
+                addAdvancedRow('Messages', `${msgCount} in conversation`);
+                addAdvancedRow('Tokens', `${formatTokenCount(tokens)} total`);
+                addAdvancedRow('Files', files != null ? `${files} in workspace` : 'Unavailable');
+                addAdvancedRow('Tasks', running > 0 ? `${running} running now` : 'None running');
+                if (unread > 0) {
+                    addAdvancedRow('Unread', `${unread} AI response${unread === 1 ? '' : 's'}`, 'is-unread');
+                }
+
+                const preview = getNotePreviewText(note);
+                if (preview && preview !== 'Empty conversation...') {
+                    addAdvancedRow('First message', preview.length > 140 ? `${preview.slice(0, 140)}…` : preview, 'is-preview');
+                }
+
+                const taskList = window.deusNoteStatsCache?.tasksByChat?.[noteId];
+                if (Array.isArray(taskList) && taskList.length) {
+                    taskList.forEach((task) => {
+                        addAdvancedRow('Running', task.title || task.type || task.id || 'Agent task', 'is-task');
+                    });
+                }
+
+                stats.appendChild(advanced);
+            }
+
+            return stats;
+        }
+
+        function getNotePreviewText(note) {
+            const raw = note.messages && note.messages.length > 0
+                ? note.messages[0].text
+                : 'Empty conversation...';
+            return String(raw).replace(/\s+/g, ' ').trim();
+        }
+
+        function renderStickyNotes() {
             const container = document.getElementById('stickyNotesContainer');
             if (!container) return;
             container.innerHTML = '';
-            
-            stickyNotes.forEach(note => {
-                if (note.isArchived) return; // Don't render archived notes here
+
+            const docked = stickyLayout === 'docked';
+            container.classList.toggle('docked', docked);
+
+            // The container has inline layout styles; clear them when docked so the
+            // .docked CSS rules apply, and restore the full-screen overlay when free.
+            if (docked) {
+                container.style.left = '';
+                container.style.top = '';
+                container.style.width = '';
+                container.style.height = '';
+                container.style.pointerEvents = '';
+            } else {
+                container.style.left = '0';
+                container.style.top = '0';
+                container.style.width = '100%';
+                container.style.height = '100%';
+                container.style.pointerEvents = 'none';
+            }
+
+            // Floating "dock" button shown only in free mode so the user can re-dock.
+            let floatBtn = document.getElementById('stickyLayoutFloatBtn');
+            if (!floatBtn) {
+                floatBtn = document.createElement('button');
+                floatBtn.id = 'stickyLayoutFloatBtn';
+                floatBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
+                floatBtn.title = 'Dock chat history to the side';
+                floatBtn.addEventListener('click', () => setStickyLayout('docked'));
+                document.body.appendChild(floatBtn);
+            }
+            const hasActiveNotes = stickyNotes.some(n => !n.isArchived);
+            const isMainView = !document.body.classList.contains('chat-scrolled-down');
+            floatBtn.style.display = (!docked && hasActiveNotes && isMainView && deusHistoryOpen) ? 'inline-flex' : 'none';
+
+            if (docked) {
+                const panelHeader = document.createElement('div');
+                panelHeader.className = 'sticky-panel-header';
+                const panelTitle = document.createElement('span');
+                panelTitle.className = 'sticky-panel-title';
+                panelTitle.innerText = 'History';
                 
+                panelHeader.appendChild(panelTitle);
+                container.appendChild(panelHeader);
+
+                // Reorder-by-drag handlers on the panel itself.
+                container.ondragover = (e) => {
+                    if (!draggedNoteId) return;
+                    e.preventDefault();
+                    const dragging = container.querySelector('.sticky-note.dragging');
+                    if (!dragging) return;
+                    const after = getNoteDragAfter(container, e.clientY);
+                    if (after == null) {
+                        container.appendChild(dragging);
+                    } else {
+                        container.insertBefore(dragging, after);
+                    }
+                };
+                container.ondrop = (e) => {
+                    if (!draggedNoteId) return;
+                    e.preventDefault();
+                    persistNoteOrderFromDom(container);
+                };
+            } else {
+                container.ondragover = null;
+                container.ondrop = null;
+            }
+
+            const visibleNotes = stickyNotes.filter(note => !note.isArchived);
+            const notesToRender = docked
+                ? [...visibleNotes].sort((a, b) => {
+                    const pinA = a.isPinned ? 1 : 0;
+                    const pinB = b.isPinned ? 1 : 0;
+                    if (pinA !== pinB) return pinB - pinA;
+                    return b.id.localeCompare(a.id);
+                })
+                : visibleNotes;
+
+            notesToRender.forEach(note => {
                 const noteEl = document.createElement('div');
                 noteEl.className = 'sticky-note';
-                if (note.isMinimized) noteEl.classList.add('minimized');
+                if (note.isMinimized && !docked) noteEl.classList.add('minimized');
+                if (note.isPinned) noteEl.classList.add('pinned');
+                if (docked && typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
+                    noteEl.classList.add('active-chat-highlight');
+                }
                 
                 noteEl.id = `note-${note.id}`;
-                noteEl.style.left = `${note.x || (Math.random() * 50 + 15)}%`;
-                noteEl.style.top = `${note.y || (Math.random() * 50 + 15)}%`;
+                if (docked) {
+                    noteEl.setAttribute('draggable', 'true');
+                    noteEl.addEventListener('dragstart', (e) => {
+                        // Don't start a reorder drag from interactive controls.
+                        if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn, .sticky-note-info-btn')) {
+                            e.preventDefault();
+                            return;
+                        }
+                        draggedNoteId = String(note.id);
+                        noteEl.classList.add('dragging');
+                        try { e.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+                    });
+                    noteEl.addEventListener('dragend', () => {
+                        noteEl.classList.remove('dragging');
+                        draggedNoteId = null;
+                    });
+                } else {
+                    noteEl.style.left = `${note.x || (Math.random() * 50 + 15)}%`;
+                    noteEl.style.top = `${note.y || (Math.random() * 50 + 15)}%`;
+                }
                 
                 const themeName = (note.color && NOTE_THEMES[note.color]) ? note.color : 'yellow';
                 const theme = NOTE_THEMES[themeName];
@@ -4197,27 +6102,33 @@ const loadStickyNotesFromStorage = () => {
                 
                 const header = document.createElement('div');
                 header.className = 'sticky-note-header';
-                
+
+                const titleRow = document.createElement('div');
+                titleRow.className = 'sticky-note-title-row';
+
                 const title = document.createElement('span');
                 title.className = 'sticky-note-title';
                 title.innerText = note.name || 'Task Note';
-                title.title = note.name;
-                
-                header.appendChild(title);
+                title.title = note.name || 'Task Note';
+                titleRow.appendChild(title);
 
-                // Add Timestamp to the header if available
-                if (note.timestamp) {
-                    const timeLabel = document.createElement('span');
-                    timeLabel.className = 'sticky-note-time';
-                    timeLabel.innerText = note.timestamp;
-                    timeLabel.style.fontSize = '8.5px';
-                    timeLabel.style.opacity = '0.4';
-                    timeLabel.style.marginLeft = 'auto';
-                    timeLabel.style.marginRight = '4px';
-                    timeLabel.style.whiteSpace = 'nowrap';
-                    header.appendChild(timeLabel);
+                if (isNoteAiActive(note)) {
+                    const aiBubble = document.createElement('span');
+                    aiBubble.className = 'sticky-note-ai-bubble';
+                    aiBubble.title = 'AI is working on this chat';
+                    aiBubble.innerHTML = '<span class="sticky-note-ai-bubble-dot"></span><span class="sticky-note-ai-bubble-dot"></span><span class="sticky-note-ai-bubble-dot"></span>';
+                    titleRow.appendChild(aiBubble);
                 }
-                
+
+                const unreadCount = getNoteUnreadCount(note);
+                if (unreadCount > 0 && !isNoteAiActive(note)) {
+                    const unreadBadge = document.createElement('span');
+                    unreadBadge.className = 'sticky-note-unread-badge';
+                    unreadBadge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+                    unreadBadge.title = `${unreadCount} unread update${unreadCount === 1 ? '' : 's'}`;
+                    titleRow.appendChild(unreadBadge);
+                }
+
                 const actions = document.createElement('div');
                 actions.className = 'sticky-note-actions';
                 
@@ -4260,27 +6171,42 @@ const loadStickyNotesFromStorage = () => {
                 deleteBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (confirm('Are you sure you want to delete this task note?')) {
-                        // If it's the active chat, clear it FIRST
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
-                        renderRecentConversations();
+                        await removeStickyNote(note);
+                        showAlert('NOTE DELETED');
                     }
                 });
+
+                const folderBtn = document.createElement('button');
+                folderBtn.type = 'button';
+                folderBtn.className = 'sticky-note-btn sticky-note-folder-btn';
+                folderBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>';
+                folderBtn.title = 'Open chat folder in file explorer';
+                folderBtn.addEventListener('click', (e) => openFolderForNote(note, e));
                 
                 actions.appendChild(configBtn);
-                actions.appendChild(minimizeBtn);
+                if (docked) {
+                    actions.appendChild(folderBtn);
+                    actions.appendChild(createStickyNoteInfoBtn(note));
+                }
+                if (!docked) {
+                    actions.appendChild(minimizeBtn);
+                }
                 actions.appendChild(deleteBtn);
-                header.appendChild(actions);
+
+                if (docked) {
+                    const headerTop = document.createElement('div');
+                    headerTop.className = 'sticky-note-header-top';
+                    headerTop.appendChild(titleRow);
+                    headerTop.appendChild(actions);
+                    header.appendChild(headerTop);
+                } else {
+                    header.appendChild(titleRow);
+                    const createdLabel = document.createElement('div');
+                    createdLabel.className = 'sticky-note-created';
+                    createdLabel.textContent = getNoteCreatedAtLabel(note);
+                    header.appendChild(createdLabel);
+                    header.appendChild(actions);
+                }
                 noteEl.appendChild(header);
                 
                 if (note.isConfiguring) {
@@ -4372,19 +6298,21 @@ const loadStickyNotesFromStorage = () => {
                     configPanel.appendChild(colorsContainer);
                     configPanel.appendChild(doneBtn);
                     noteEl.appendChild(configPanel);
-                } else if (!note.isMinimized) {
+                } else if (!note.isMinimized || docked) {
                     const body = document.createElement('div');
                     body.className = 'sticky-note-body';
-                    const previewText = note.messages && note.messages.length > 0 
-                        ? note.messages[0].text 
-                        : 'Empty conversation...';
-                    body.innerText = previewText;
+                    if (docked) {
+                        body.appendChild(buildStickyNoteStats(note));
+                    } else {
+                        body.innerText = getNotePreviewText(note);
+                    }
                     body.title = 'Click to open this chat';
                     body.addEventListener('click', () => {
                         openChatFromNote(note);
                     });
                     noteEl.appendChild(body);
-                    
+
+                    if (!docked) {
                     const footer = document.createElement('div');
                     footer.className = 'sticky-note-footer';
                     
@@ -4401,6 +6329,13 @@ const loadStickyNotesFromStorage = () => {
                     footer.appendChild(emptySpace);
                     footer.appendChild(openBtn);
                     noteEl.appendChild(footer);
+                    }
+                    if (docked) {
+                        noteEl.addEventListener('click', (e) => {
+                            if (e.target.closest('button, input, textarea, .color-dot, .sticky-note-btn, .sticky-note-info-btn')) return;
+                            openChatFromNote(note);
+                        });
+                    }
                 } else {
                     noteEl.addEventListener('click', (e) => {
                         if (noteEl.dataset.dragged === 'true') return;
@@ -4409,11 +6344,13 @@ const loadStickyNotesFromStorage = () => {
                 }
                 
                 container.appendChild(noteEl);
-                makeDraggable(noteEl, (pctX, pctY) => {
-                    note.x = pctX;
-                    note.y = pctY;
-                    saveStickyNotesToStorage();
-                });
+                if (!docked) {
+                    makeDraggable(noteEl, (pctX, pctY) => {
+                        note.x = pctX;
+                        note.y = pctY;
+                        saveStickyNotesToStorage();
+                    });
+                }
             });
         };
 
@@ -4438,29 +6375,93 @@ const loadStickyNotesFromStorage = () => {
             });
             isLoadingChat = false;
             activeNoteID = note.id;
+            markNoteAsRead(note);
+            saveStickyNotesToStorage();
             
+            if (deusHistoryOpen) {
+                deusHistoryOpen = false;
+                deusStorage.setItem('deus_history_open', '0');
+                if (typeof updateStickyNotesVisibility === 'function') {
+                    updateStickyNotesVisibility();
+                }
+            }
+
             if (typeof renderRecentConversations === 'function') {
                 renderRecentConversations();
             }
-            
-            toggleIntroMode(false);
-            // Chat can be used in windowed mode without automatically scrolling down
+            if (typeof renderStickyNotes === 'function') {
+                renderStickyNotes();
+            }
+
+            if (isIntroMode && typeof startChatTransition === 'function') {
+                startChatTransition();
+            } else {
+                toggleIntroMode(false);
+            }
+
+            requestAnimationFrame(() => {
+                if (chatHistoryContainer) {
+                    chatHistoryContainer.scrollTop = chatHistoryContainer.scrollHeight;
+                }
+            });
         };
+
+        function ensureHistoryToggle() {
+            const btn = document.getElementById('historyToggleBtn');
+            if (!btn) return null;
+            if (!btn.dataset.bound) {
+                btn.dataset.bound = '1';
+                btn.addEventListener('click', () => {
+                    const opening = !deusHistoryOpen;
+                    if (opening && pluginsPanel?.classList.contains('open')) {
+                        togglePluginsPanel(false);
+                    }
+                    deusHistoryOpen = opening;
+                    deusStorage.setItem('deus_history_open', deusHistoryOpen ? '1' : '0');
+                    updateStickyNotesVisibility();
+                    scheduleStickyNoteStatsRefresh();
+                });
+            }
+            return btn;
+        }
 
         function updateStickyNotesVisibility() {
             const container = document.getElementById('stickyNotesContainer');
             const archiveBox = document.getElementById('archiveBox');
             const archivePanel = document.getElementById('archivePanel');
+            const floatBtn = document.getElementById('stickyLayoutFloatBtn');
+            const toggleBtn = ensureHistoryToggle();
+            const isMainView = !document.body.classList.contains('chat-scrolled-down');
+            
+            // Notes and archive appear when history is open
+            const showHistory = deusHistoryOpen;
+            
+            // The toggle is always available so history can be opened/closed anytime, EVEN on the main screen.
+            if (toggleBtn) {
+                toggleBtn.style.display = 'flex';
+                toggleBtn.classList.toggle('active', deusHistoryOpen);
+            }
+            void isMainView;
             if (container) {
-                container.style.display = isIntroMode ? 'block' : 'none';
+                container.style.display = showHistory ? '' : 'none';
+            }
+            if (floatBtn) {
+                if (!showHistory) floatBtn.style.display = 'none';
             }
             if (archiveBox) {
-                archiveBox.style.display = isIntroMode ? 'flex' : 'none';
+                archiveBox.style.display = showHistory ? 'flex' : 'none';
             }
-            if (archivePanel) {
-                if (!isIntroMode) {
-                    archivePanel.style.display = 'none';
+            if (archivePanel && !showHistory) {
+                archivePanel.style.display = 'none';
+            }
+            if (showHistory && deusStickyUiReady) {
+                renderStickyNotes();
+                if (typeof scheduleStickyNoteStatsRefresh === 'function') {
+                    scheduleStickyNoteStatsRefresh();
                 }
+            } else if (!showHistory && stickyNoteStatsTimer) {
+                clearInterval(stickyNoteStatsTimer);
+                stickyNoteStatsTimer = null;
             }
         }
 
@@ -4521,8 +6522,11 @@ const loadStickyNotesFromStorage = () => {
                     isConfiguring: false,
                     isArchived: false,
                     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                    x: Math.random() * 40 + 20,
-                    y: Math.random() * 40 + 20
+                    x: 40,
+                    y: (() => {
+                        const active = stickyNotes.filter(n => !n.isArchived);
+                        return active.length ? Math.max(...active.map(n => n.y)) + 150 : 40;
+                    })()
                 };
                 stickyNotes.push(newNote);
                 activeNoteID = newNote.id;
@@ -4536,14 +6540,18 @@ const loadStickyNotesFromStorage = () => {
 
         const deleteChatData = async (note) => {
             if (!note) return;
-            const chatTitle = note.name || 'Landing Chat';
+            markChatDeleted(note);
+            const chatTitle = String(note.name || note.text || 'Landing Chat').trim();
+            const noteId = String(note.id || '');
             
             try {
                 const res = await fetch(`${window.location.origin}/api/chats`);
                 const data = await res.json();
-                const targets = (data.chats || []).filter(c => c.title === chatTitle);
+                const targets = (data.chats || []).filter((c) =>
+                    String(c.id) === noteId || String(c.title || '').trim() === chatTitle
+                );
                 for (const target of targets) {
-                    await fetch(`${window.location.origin}/api/chats/${target.id}`, { method: 'DELETE' });
+                    await fetch(`${window.location.origin}/api/chats/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
                 }
             } catch(err) { console.error(err); }
             
@@ -4580,7 +6588,7 @@ const loadStickyNotesFromStorage = () => {
 
         const clearActiveChat = () => {
             chatHistoryContainer.innerHTML = '';
-            localStorage.removeItem('deus_active_chat');
+            deusStorage.removeItem('deus_active_chat');
             chatResponse.innerHTML = '';
             chatResponse.classList.add('empty');
             currentFullText = '';
@@ -4617,6 +6625,11 @@ const loadStickyNotesFromStorage = () => {
             if (typeof renderStickyNotes === 'function') renderStickyNotes();
         };
 
+        const clearChatBtn = document.getElementById('clearChatBtn');
+        if (clearChatBtn) {
+            clearChatBtn.addEventListener('click', () => softClearChat());
+        }
+
         if (saveAndNewChatBtn) {
             saveAndNewChatBtn.addEventListener('click', () => {
                 // 1. Save active chat if there are messages and NOT in incognito mode
@@ -4640,7 +6653,7 @@ const loadStickyNotesFromStorage = () => {
                 currentChatMessages = [];
                 currentCursorAgentId = null;
                 activeNoteID = null;
-                localStorage.removeItem('deus_active_chat');
+                deusStorage.removeItem('deus_active_chat');
                 attachedFiles = [];
                 if (typeof updateAttachmentPreview === 'function') {
                     updateAttachmentPreview();
@@ -4701,6 +6714,8 @@ const loadStickyNotesFromStorage = () => {
                 if (mutation.attributeName === 'class') {
                     updateAiAlertVisibility();
                     renderRecentConversations();
+                    if (typeof updateStickyNotesVisibility === 'function') updateStickyNotesVisibility();
+                    if (typeof updateChatScrollTopVisibility === 'function') updateChatScrollTopVisibility();
                     
                     // Handle eye movement based on full-screen chat mode
                     const isExpanded = document.body.classList.contains('chat-scrolled-down');
@@ -4713,14 +6728,8 @@ const loadStickyNotesFromStorage = () => {
                         // Let the CSS transition handle sliding it up.
                         // It stays in document.body.
                     } else if (!isIntro) {
-                        eyeEl.classList.add('eye-wandering');
-                        eyeEl.classList.remove('chat-floating');
-                        if (eyeEl.parentElement !== document.body) {
-                            document.body.appendChild(eyeEl);
-                        }
+                        enforceSmallViewCentering();
                         clearInterval(wanderInterval);
-                        wanderInterval = setInterval(moveEye, 3000);
-                        moveEye();
                     }
                 }
             });
@@ -4797,19 +6806,8 @@ const loadStickyNotesFromStorage = () => {
                 deleteBtn.addEventListener('click', async (e) => {
                     e.stopPropagation();
                     if (confirm('Are you sure you want to permanently delete this archived note?')) {
-                        // If it's the active chat, clear it FIRST
-                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(note.id)) {
-                            if (typeof clearActiveChat === 'function') clearActiveChat();
-                        }
-                        
-                        if (typeof deleteChatData === 'function') await deleteChatData(note);
-                        
-                        stickyNotes = stickyNotes.filter(n => String(n.id) !== String(note.id));
-                        saveStickyNotesToStorage();
-                        
-                        renderStickyNotes();
-                        updateArchiveCount();
-                        renderArchiveList();
+                        await removeStickyNote(note);
+                        showAlert('NOTE DELETED');
                     }
                 });
                 
@@ -4878,19 +6876,21 @@ const loadStickyNotesFromStorage = () => {
             }
         });
 
-        loadStickyNotesFromStorage();
-        renderStickyNotes();
-        renderRecentConversations();
-        updateStickyNotesVisibility();
+        loadStickyNotesFromStorage().then(() => {
+            deusStickyUiReady = true;
+            ensureHistoryToggle();
+            renderStickyNotes();
+            renderRecentConversations();
+            updateStickyNotesVisibility();
+            scheduleStickyNoteStatsRefresh();
+        });
         
-        let isTransitioningToChat = false;
         let currentEyeWidth = 140;
         let currentEyeHeight = 140;
         let targetEyeWidth = 140;
         let targetEyeHeight = 140;
         
         let isDraggingEye = false;
-        let isThrownEye = false;
         let eyeVelX = 0;
         let eyeVelY = 0;
         let dragStartX = 0;
@@ -4899,7 +6899,6 @@ const loadStickyNotesFromStorage = () => {
         let lastMouseY = 0;
         let lastDragTime = 0;
 
-        let isTransitioningFromChat = false;
         eyeCanvasEl.addEventListener('pointerdown', (e) => { e.preventDefault(); eyeCanvasEl.setPointerCapture(e.pointerId);
             if (isTransitioningToChat || isTransitioningFromChat) return;
             if (!isIntroMode) {
@@ -5020,6 +7019,8 @@ const loadStickyNotesFromStorage = () => {
                 
                 eyeCanvasEl.style.left = `${currentEyeX}px`;
                 eyeCanvasEl.style.top = `${currentEyeY}px`;
+            } else {
+                enforceSmallViewCentering(mainContainer);
             }
         });
 
@@ -5728,14 +7729,19 @@ const loadStickyNotesFromStorage = () => {
                 const existingChats = await getProChats();
                 let changed = false;
                 
-                // PULL FROM BACKEND
+                // PULL FROM BACKEND (skip chats the user deleted locally)
                 existingChats.forEach(bc => {
-                    let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find(sn => sn.id === bc.id || sn.name === bc.title);
+                    if (isChatDeleted(bc.id, bc.title)) return;
+
+                    let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find((sn) =>
+                        String(sn.id) === String(bc.id) || String(sn.name || sn.text || '').trim() === String(bc.title || '').trim()
+                    );
                     if (!existing) {
                         existing = {
                             id: bc.id || 'chat_' + Date.now() + Math.random(),
                             name: bc.title || 'Pro IDE Chat',
                             text: bc.title || 'Pro IDE Chat',
+                            createdAt: bc.createdAt || new Date().toISOString(),
                             isArchived: false,
                             isConfiguring: false,
                             x: 100 + Math.random() * (window.innerWidth/2 || 200),
@@ -5747,8 +7753,15 @@ const loadStickyNotesFromStorage = () => {
                             stickyNotes.push(existing);
                             changed = true;
                         }
+                    } else if (String(existing.id) !== String(bc.id) && bc.id) {
+                        existing.id = bc.id;
+                        changed = true;
                     }
-                    if (bc.messages && bc.messages.length > existing.messages.length) {
+                    if (bc.createdAt && !existing.createdAt) {
+                        existing.createdAt = bc.createdAt;
+                        changed = true;
+                    }
+                    if (bc.messages && bc.messages.length > (existing.messages?.length || 0)) {
                         existing.messages = bc.messages.map(m => ({
                             role: m.role === 'assistant' ? 'ai' : 'user',
                             text: m.content || '',
@@ -5760,14 +7773,17 @@ const loadStickyNotesFromStorage = () => {
                 });
                 
                 if (changed && typeof stickyNotes !== 'undefined') {
-                    localStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+                    dedupeStickyNotes();
+                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                     if (typeof renderRecentConversations === 'function' && document.getElementById('recentConversationsOutside')) {
                         renderRecentConversations();
                     }
                 }
 
                 // PUSH TO BACKEND
-                const notes = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).filter(n => !n.isArchived);
+                const notes = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).filter((n) =>
+                    !n.isArchived && !isChatDeleted(n.id, n.name || n.text)
+                );
                 for (const note of notes) {
                     const msgs = convertMessages(note.messages);
                     await upsertChat(note.name || 'Landing Chat', msgs, existingChats);
@@ -5844,107 +7860,264 @@ const loadStickyNotesFromStorage = () => {
                 }
             });
             
+            // Cursor-style running process manager (agent + script + background)
             window.activeTasks = new Set();
-            window.updateTasksIndicator = function() {
-                let ind = document.getElementById('active-tasks-indicator');
-                if (!ind) {
-                    ind = document.createElement('div');
-                    ind.id = 'active-tasks-indicator';
-                    ind.style.position = 'fixed';
-                    ind.style.bottom = '20px';
-                    ind.style.right = '20px';
-                    ind.style.background = 'rgba(15, 23, 42, 0.85)';
-                    ind.style.backdropFilter = 'blur(8px)';
-                    ind.style.border = '1px solid rgba(255, 255, 255, 0.08)';
-                    ind.style.borderRadius = '6px';
-                    ind.style.padding = '4px 8px';
-                    ind.style.color = '#94a3b8';
-                    ind.style.fontFamily = 'monospace';
-                    ind.style.fontSize = '10px';
-                    ind.style.textTransform = 'uppercase';
-                    ind.style.letterSpacing = '0.5px';
-                    ind.style.boxShadow = '0 4px 6px -1px rgba(0, 0, 0, 0.3)';
-                    ind.style.zIndex = '9999';
-                    ind.style.display = 'none';
-                    ind.style.alignItems = 'center';
-                    ind.style.gap = '16px';
-                    document.body.appendChild(ind);
-                }
-                
-                if (window.activeTasks && window.activeTasks.size > 0) {
-                    const count = window.activeTasks.size;
-                    const taskList = Array.from(window.activeTasks);
-                    const lastTaskId = taskList[taskList.length - 1];
-                    
-                    ind.innerHTML = `
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <svg viewBox="0 0 50 50" style="width:12px;height:12px;animation: spinBtn 1s linear infinite;color:#60a5fa;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>
-                            <span>Running: <strong style="color:#e2e8f0;font-weight:normal;">${count}</strong></span>
-                        </div>
-                        <div style="display:flex; gap:4px;">
-                            <button id="floating-task-view-btn" style="background:transparent;border:1px solid rgba(255,255,255,0.15);color:#cbd5e1;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">View</button>
-                            <button id="floating-task-stop-btn" style="background:transparent;border:1px solid rgba(248, 113, 113, 0.3);color:#f87171;cursor:pointer;font-size:8px;border-radius:3px;padding:2px 4px;text-transform:uppercase;transition:all 0.2s;">Stop</button>
-                        </div>
-                    `;
-                    
-                    const viewBtn = ind.querySelector('#floating-task-view-btn');
-                    const stopBtn = ind.querySelector('#floating-task-stop-btn');
-                    
-                    viewBtn.onmouseover = () => viewBtn.style.background = 'rgba(255,255,255,0.1)';
-                    viewBtn.onmouseout = () => viewBtn.style.background = 'transparent';
-                    
-                    stopBtn.onmouseover = () => stopBtn.style.background = 'rgba(248, 113, 113, 0.1)';
-                    stopBtn.onmouseout = () => stopBtn.style.background = 'transparent';
-                    
-                    viewBtn.addEventListener('click', () => {
-                        const btn = window.taskButtons && window.taskButtons[lastTaskId];
-                        if(btn) {
-                            btn.scrollIntoView({behavior:'smooth', block:'center'});
-                            btn.style.boxShadow = '0 0 10px 2px rgba(59,130,246,0.6)';
-                            setTimeout(() => btn.style.boxShadow = '', 2000);
-                        } else {
-                            console.error('Task button not found for', lastTaskId);
+            window.deusProcessMap = window.deusProcessMap || new Map();
+            window.deusProcessPanelExpanded = true;
+
+            function deusEsc(s) {
+                return String(s == null ? '' : s)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function deusElapsed(startTime) {
+                if (!startTime) return '';
+                const ms = Date.now() - new Date(startTime).getTime();
+                if (Number.isNaN(ms) || ms < 0) return '';
+                const s = Math.floor(ms / 1000);
+                if (s < 60) return s + 's';
+                return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+            }
+
+            function deusSourceLabel(p) {
+                if (p.kind === 'agent' || p.source === 'agent') return 'Agent';
+                if (p.source === 'script') return 'Script';
+                return 'Background';
+            }
+
+            window.applyTaskEventToProcessMap = function(msg) {
+                if (!msg || !msg.payload) return;
+                if (msg.type === 'task-started') {
+                    const p = msg.payload;
+                    window.deusProcessMap.set(p.id, Object.assign({ status: 'running' }, p));
+                    if (window.activeTasks) window.activeTasks.add(p.id);
+                    window.deusProcessPanelExpanded = true;
+                    window.renderProcessManager();
+                } else if (msg.type === 'task-stopped' || msg.type === 'tool-stopped') {
+                    const id = msg.payload.id || (msg.payload.toolCallId ? ('agent-' + msg.payload.toolCallId) : null);
+                    if (!id) return;
+                    const prev = window.deusProcessMap.get(id) || { id: id, command: '(process)' };
+                    prev.status = msg.payload.status || 'stopped';
+                    window.deusProcessMap.set(id, prev);
+                    if (window.activeTasks) window.activeTasks.delete(id);
+                    window.renderProcessManager();
+                    setTimeout(() => {
+                        const cur = window.deusProcessMap.get(id);
+                        if (cur && cur.status !== 'running') {
+                            window.deusProcessMap.delete(id);
+                            window.renderProcessManager();
                         }
-                    });
-                    
-                    stopBtn.addEventListener('click', () => {
-                        stopBtn.innerText = '...';
-                        fetch(window.location.origin + '/api/tasks/' + lastTaskId, { method: 'DELETE' }).catch(err => console.error(err));
-                    });
-                    
-                    ind.style.display = 'flex';
-                } else {
-                    ind.style.display = 'none';
+                    }, 4000);
                 }
             };
+
+            window.syncProcessManagerFromApi = async function() {
+                try {
+                    const res = await fetch(window.location.origin + '/api/tasks');
+                    if (!res.ok) return;
+                    const list = await res.json();
+                    if (!Array.isArray(list)) return;
+                    const next = new Map();
+                    list.forEach(p => {
+                        if (p && p.id) next.set(p.id, p);
+                    });
+                    // Keep recently stopped entries briefly for UI feedback
+                    window.deusProcessMap.forEach((p, id) => {
+                        if (p.status !== 'running' && !next.has(id)) next.set(id, p);
+                    });
+                    window.deusProcessMap = next;
+                    window.activeTasks = new Set(
+                        Array.from(next.values()).filter(p => p.status === 'running').map(p => p.id)
+                    );
+                    window.renderProcessManager();
+                } catch (_) {}
+            };
+
+            window.renderProcessManager = function() {
+                let panel = document.getElementById('active-tasks-indicator');
+                if (!panel) {
+                    panel = document.createElement('div');
+                    panel.id = 'active-tasks-indicator';
+                    panel.style.cssText = [
+                        'position:fixed', 'bottom:20px', 'right:20px', 'width:min(380px,calc(100vw - 24px))',
+                        'background:rgba(12,14,18,0.92)', 'backdrop-filter:blur(12px)',
+                        'border:1px solid rgba(255,255,255,0.1)', 'border-radius:10px',
+                        'color:#a1a1aa', 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
+                        'font-size:11px', 'box-shadow:0 12px 40px rgba(0,0,0,0.45)',
+                        'z-index:9999', 'display:none', 'overflow:hidden'
+                    ].join(';');
+                    document.body.appendChild(panel);
+                    if (!document.getElementById('deus-pm-style')) {
+                        const st = document.createElement('style');
+                        st.id = 'deus-pm-style';
+                        st.textContent = '@keyframes deusPmSpin{to{transform:rotate(360deg)}}';
+                        document.head.appendChild(st);
+                    }
+                }
+
+                const all = Array.from(window.deusProcessMap.values());
+                const running = all.filter(p => p.status === 'running');
+                if (all.length === 0) {
+                    panel.style.display = 'none';
+                    panel.innerHTML = '';
+                    return;
+                }
+
+                panel.style.display = 'block';
+                const expanded = window.deusProcessPanelExpanded !== false;
+                const rows = all.map(p => {
+                    const isRun = p.status === 'running';
+                    const src = deusSourceLabel(p);
+                    const srcColor = (p.kind === 'agent' || p.source === 'agent') ? '#c4b5fd' : '#67e8f9';
+                    return `
+                        <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-top:1px solid rgba(255,255,255,0.05);opacity:${isRun ? '1' : '0.55'};">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${isRun ? '#93c5fd' : '#71717a'}" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                            <div style="flex:1;min-width:0;">
+                                <div style="display:flex;gap:6px;align-items:center;margin-bottom:2px;">
+                                    <span style="font-size:9px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${srcColor};">${src}</span>
+                                    ${p.pid ? `<span style="font-size:9px;color:#52525b;">pid ${p.pid}</span>` : ''}
+                                    <span style="margin-left:auto;font-size:9px;color:#71717a;">${isRun ? deusElapsed(p.startTime) : deusEsc(p.status)}</span>
+                                </div>
+                                <div style="color:#e4e4e7;word-break:break-all;line-height:1.35;">${deusEsc(p.command || '(command)')}</div>
+                            </div>
+                            ${isRun ? `<button type="button" data-kill-id="${deusEsc(p.id)}" class="deus-pm-stop" style="flex-shrink:0;display:inline-flex;align-items:center;gap:4px;padding:4px 8px;background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);color:#f87171;border-radius:5px;font-size:10px;font-weight:650;cursor:pointer;font-family:inherit;">■ Stop</button>` : ''}
+                        </div>`;
+                }).join('');
+
+                panel.innerHTML = `
+                    <button type="button" id="deus-pm-toggle" style="width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;background:transparent;border:none;color:#a1a1aa;cursor:pointer;font:inherit;text-align:left;">
+                        <span style="font-size:12px;opacity:0.8;">${expanded ? '▾' : '▸'}</span>
+                        <svg width="12" height="12" viewBox="0 0 50 50" style="animation:${running.length ? 'deusPmSpin 1s linear infinite' : 'none'};color:#60a5fa;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>
+                        <span style="flex:1;font-size:11px;font-weight:650;letter-spacing:0.04em;text-transform:uppercase;">${running.length} background ${running.length === 1 ? 'process' : 'processes'}</span>
+                        ${running.length ? `<span id="deus-pm-stop-all" style="padding:2px 7px;border-radius:4px;border:1px solid rgba(248,113,113,0.35);color:#f87171;font-size:10px;">Stop all</span>` : ''}
+                    </button>
+                    ${expanded ? `<div style="max-height:280px;overflow:auto;">${rows}</div>` : ''}
+                `;
+
+                const toggle = panel.querySelector('#deus-pm-toggle');
+                if (toggle) {
+                    toggle.addEventListener('click', (e) => {
+                        if (e.target && e.target.id === 'deus-pm-stop-all') return;
+                        window.deusProcessPanelExpanded = !expanded;
+                        window.renderProcessManager();
+                    });
+                }
+                const stopAll = panel.querySelector('#deus-pm-stop-all');
+                if (stopAll) {
+                    stopAll.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        stopAll.textContent = '...';
+                        try {
+                            await fetch(window.location.origin + '/api/tasks/kill-all', { method: 'POST' });
+                        } catch (_) {}
+                        window.syncProcessManagerFromApi();
+                    });
+                }
+                panel.querySelectorAll('.deus-pm-stop').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const id = btn.getAttribute('data-kill-id');
+                        btn.textContent = '...';
+                        try {
+                            await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id) + '/kill', { method: 'POST' });
+                        } catch (_) {
+                            try { await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id), { method: 'DELETE' }); } catch (__) {}
+                        }
+                        window.syncProcessManagerFromApi();
+                    });
+                });
+
+                if (typeof deusHistoryOpen !== 'undefined' && deusHistoryOpen && typeof renderStickyNotes === 'function') {
+                    renderStickyNotes();
+                }
+            };
+
+            // Backward-compatible entry used by Run buttons
+            window.updateTasksIndicator = function() {
+                window.syncProcessManagerFromApi();
+            };
+
+            window.ensureProcessManagerSocket = function() {
+                if (window._deusPmSocketBound && window.taskEventsSocket &&
+                    (window.taskEventsSocket.readyState === 0 || window.taskEventsSocket.readyState === 1)) {
+                    return;
+                }
+                const attach = (ws) => {
+                    if (!ws || ws._deusPmAttached) return;
+                    ws._deusPmAttached = true;
+                    ws.addEventListener('message', (event) => {
+                        try {
+                            const msg = JSON.parse(event.data);
+                            window.applyTaskEventToProcessMap(msg);
+                        } catch (_) {}
+                    });
+                };
+                if (window.taskEventsSocket &&
+                    (window.taskEventsSocket.readyState === 0 || window.taskEventsSocket.readyState === 1)) {
+                    attach(window.taskEventsSocket);
+                    window._deusPmSocketBound = true;
+                    return;
+                }
+                try {
+                    window.taskEventsSocket = new WebSocket(`ws://${window.location.host}/api/task-events`);
+                    attach(window.taskEventsSocket);
+                    window._deusPmSocketBound = true;
+                    window.taskEventsSocket.addEventListener('close', () => {
+                        window._deusPmSocketBound = false;
+                        setTimeout(() => window.ensureProcessManagerSocket(), 1500);
+                    });
+                } catch (_) {}
+            };
+
+            window.ensureProcessManagerSocket();
+            window.syncProcessManagerFromApi();
+            setInterval(() => {
+                window.ensureProcessManagerSocket();
+                window.syncProcessManagerFromApi();
+                // refresh elapsed timers
+                if (window.deusProcessMap && window.deusProcessMap.size) window.renderProcessManager();
+            }, 3000);
         })();
 
-setTimeout(async () => {
-    const chatPatternBg = document.getElementById('chatPatternBg');
-    if (chatPatternBg) {
-        let patterns = [];
-        try {
-            const res = await fetch('Chat_Fonts.txt');
-            if (res.ok) {
-                const text = await res.text();
-                patterns = text.split(/\n\s*\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
-            }
-        } catch(e) { console.error('Failed to load Chat_Fonts.txt', e); }
+        (function initPagesNavMenu() {
+            const toggle = document.getElementById('pagesNavToggle');
+            const menu = document.getElementById('pagesNavMenu');
+            const backdrop = document.getElementById('pagesNavBackdrop');
+            if (!toggle || !menu || !backdrop) return;
 
-        if (patterns.length === 0) {
-            patterns = ['(pattern loading failed)'];
-        }
-        
-        for (let i = 0; i < 35; i++) {
-            const item = document.createElement('div');
-            item.className = 'ascii-pattern-item';
-            item.textContent = patterns[Math.floor(Math.random() * patterns.length)];
-            item.style.left = (Math.random() * 110 - 5) + '%';
-            item.style.top = (Math.random() * 110 - 5) + '%';
-            item.style.fontSize = (3 + Math.random() * 5) + 'px';
-            item.style.transform = `translate(-50%, -50%) rotate(${(Math.random() - 0.5) * 30}deg)`;
-            item.style.opacity = (Math.random() * 0.3 + 0.4).toFixed(2);
-            chatPatternBg.appendChild(item);
-        }
+            const setOpen = (open) => {
+                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                menu.classList.toggle('open', open);
+                menu.setAttribute('aria-hidden', open ? 'false' : 'true');
+                backdrop.classList.toggle('visible', open);
+            };
+
+            toggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setOpen(toggle.getAttribute('aria-expanded') !== 'true');
+            });
+
+            backdrop.addEventListener('click', () => setOpen(false));
+
+            menu.querySelectorAll('.pages-nav-item[data-target]').forEach((item) => {
+                item.addEventListener('click', () => {
+                    const targetBtn = document.getElementById(item.getAttribute('data-target') || '');
+                    setOpen(false);
+                    if (targetBtn) targetBtn.click();
+                });
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') setOpen(false);
+            });
+
+            window.addEventListener('resize', () => {
+                if (window.innerWidth > 768) setOpen(false);
+            });
+        })();
+
+setTimeout(() => {
+    if (typeof window.deusSyncAsciiBackgrounds === 'function') {
+        window.deusSyncAsciiBackgrounds();
     }
 }, 100);
