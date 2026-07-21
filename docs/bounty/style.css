@@ -3431,7 +3431,7 @@ body.ai-sidebar-open .home-view {
 
 .recon-toolbox-back .nmap-config-panel {
     flex: 1;
-    overflow-y: auto;
+    overflow: hidden;
     background: transparent;
     border: none;
     box-shadow: none;

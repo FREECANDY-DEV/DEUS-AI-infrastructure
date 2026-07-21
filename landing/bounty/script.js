@@ -768,7 +768,7 @@ window.isEditingIndexLayout = false;
                                     </button>
                                 </div>
                             </div>
-                            <div id="${panelId}" class="nmap-config-panel" style="padding: 16px; margin: 0; display: block;"></div>
+                            <div id="${panelId}" class="nmap-config-panel" style="padding: 0; margin: 0; display: flex; flex-direction: column; height: 100%; border: none;"></div>
                         </div>
                     </div>
                 </div>
@@ -1039,7 +1039,13 @@ window.isEditingIndexLayout = false;
                 activeReconTool = null;
                 document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
                     w.classList.remove('flipped');
-                    w.classList.remove('fullscreen');
+                    if (w.classList.contains('fullscreen')) {
+                        w.classList.remove('fullscreen');
+                        document.body.style.overflow = '';
+                        const p = w.id.replace('toolbox-wrapper-', '');
+                        const ph = document.getElementById(`toolbox-placeholder-${p}`);
+                        if (ph && ph.parentNode) ph.parentNode.insertBefore(w, ph);
+                    }
                 });
                 return;
             }
@@ -1047,7 +1053,12 @@ window.isEditingIndexLayout = false;
             if (activeReconTool === toolId) {
                 activeReconTool = null;
                 wrapper.classList.remove('flipped');
-                wrapper.classList.remove('fullscreen');
+                if (wrapper.classList.contains('fullscreen')) {
+                    wrapper.classList.remove('fullscreen');
+                    document.body.style.overflow = '';
+                    const ph = document.getElementById(`toolbox-placeholder-${phase}`);
+                    if (ph && ph.parentNode) ph.parentNode.insertBefore(wrapper, ph);
+                }
                 return;
             }
             
@@ -1055,7 +1066,13 @@ window.isEditingIndexLayout = false;
             document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
                 if (w !== wrapper) {
                     w.classList.remove('flipped');
-                    w.classList.remove('fullscreen');
+                    if (w.classList.contains('fullscreen')) {
+                        w.classList.remove('fullscreen');
+                        document.body.style.overflow = '';
+                        const p = w.id.replace('toolbox-wrapper-', '');
+                        const ph = document.getElementById(`toolbox-placeholder-${p}`);
+                        if (ph && ph.parentNode) ph.parentNode.insertBefore(w, ph);
+                    }
                 }
             });
 
@@ -1079,8 +1096,24 @@ window.isEditingIndexLayout = false;
 
         function toggleReconFullscreen(phase) {
             const wrapper = document.getElementById(`toolbox-wrapper-${phase}`);
-            if (wrapper) {
-                wrapper.classList.toggle('fullscreen');
+            if (!wrapper) return;
+            const isFullscreen = wrapper.classList.toggle('fullscreen');
+            
+            let placeholder = document.getElementById(`toolbox-placeholder-${phase}`);
+            if (isFullscreen) {
+                document.body.style.overflow = 'hidden';
+                if (!placeholder) {
+                    placeholder = document.createElement('div');
+                    placeholder.id = `toolbox-placeholder-${phase}`;
+                    placeholder.style.display = 'none';
+                    wrapper.parentNode.insertBefore(placeholder, wrapper);
+                }
+                document.body.appendChild(wrapper);
+            } else {
+                document.body.style.overflow = '';
+                if (placeholder && placeholder.parentNode) {
+                    placeholder.parentNode.insertBefore(wrapper, placeholder);
+                }
             }
         }
 
