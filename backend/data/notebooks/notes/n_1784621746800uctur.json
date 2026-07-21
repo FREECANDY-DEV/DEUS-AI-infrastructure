@@ -1,0 +1,9 @@
+{
+  "id": "n_1784621746800uctur",
+  "bookId": "b_ws_target_basic_pentesting",
+  "groupId": "g_recon_target_basic_pentesting",
+  "title": "OpenVPN Results",
+  "content": "Executed via wsl: if ! command -v openvpn &> /dev/null; then echo -e \"\\e[33m[!] OpenVPN not found. Installing...\\e[0m\"; sudo apt-get update && sudo apt-get install -y openvpn; clear; fi; sudo openvpn --config \"/mnt/c/Users/emilt/OneDrive/Desktop/DEUS-AI-infrastructure/backend/data/ovpn/FREECANDY_1784571937275.ovpn\"\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
+  "createdAt": 1784621746800,
+  "updatedAt": 1784621746800
+}

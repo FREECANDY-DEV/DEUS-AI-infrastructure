@@ -781,6 +781,40 @@ router.post('/vpn/disconnect', (req, res) => {
 // --- NEW ENHANCEMENT: Sync Execution API for AI CTF Engine ---
 // This allows the frontend script to execute a command and capture the output JSON
 // instead of only pushing it to the interactive WebSocket PTY.
+
+
+router.post('/vpn/winpath', (req, res) => {
+    const { ovpnFile, wsId } = req.body;
+    if (!ovpnFile) return res.status(400).json({ error: 'ovpnFile is required' });
+    
+    let safePath = path.resolve(ovpnDir, path.basename(ovpnFile));
+    if (wsId) {
+        const wsSafePath = path.join(projectsDir, wsId, 'vpn configuration files', path.basename(ovpnFile));
+        if (fs.existsSync(wsSafePath)) {
+            safePath = wsSafePath;
+        }
+    }
+    res.json({ winPath: safePath, winDir: path.dirname(safePath) });
+});
+
+router.post('/vpn/set-status', (req, res) => {
+    const { connected, ip, log } = req.body;
+    if (connected !== undefined) {
+        vpnTunnelUp = connected;
+        // Mock a process object so the rest of the backend thinks it's active
+        if (connected && !activeVpnProcess) {
+            activeVpnProcess = { mock: true, kill: () => { activeVpnProcess = null; } };
+        }
+    }
+    if (ip !== undefined) {
+        activeVpnIp = ip;
+    }
+    if (log !== undefined) {
+        pushVpnLog(log);
+    }
+    res.json({ success: true });
+});
+
 router.post('/exec', (req, res) => {
     const { command, shellType, cwd } = req.body;
     if (!command) return res.status(400).json({ error: "Missing command" });
