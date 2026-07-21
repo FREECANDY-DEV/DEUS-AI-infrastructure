@@ -1799,15 +1799,19 @@ window.isEditingIndexLayout = false;
             }
             
             vpnTerm.clear();
-            vpnTerm.writeln('\x1b[1;33m[System] Initializing embedded VPN connection...\x1b[0m');
             
             if (vpnSocket) {
                 vpnSocket.close();
                 vpnSocket = null;
             }
+            if (vpnLogsInterval) {
+                clearInterval(vpnLogsInterval);
+                vpnLogsInterval = null;
+            }
 
-            let cmd = '';
-            if (activeExecutionContext === 'wsl' || activeExecutionContext === 'bash') {
+            if (preferredVpnEnv === 'wsl') {
+                vpnTerm.writeln('\x1b[1;33m[System] Initializing embedded WSL VPN connection...\x1b[0m');
+                let cmd = '';
                 try {
                     const res = await fetch('/api/bounty/vpn/wslpath', {
                         method: 'POST',
@@ -1821,60 +1825,91 @@ window.isEditingIndexLayout = false;
                 } catch (e) {
                     console.error(e);
                 }
+
+                if (!cmd) {
+                    vpnTerm.writeln('\x1b[1;31m[Error] Failed to resolve VPN config path.\x1b[0m');
+                    return;
+                }
+
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}/api/terminal/attach?terminalId=vpn-embedded&shell=bash`;
+                
+                vpnSocket = new WebSocket(wsUrl);
+                
+                vpnSocket.onopen = () => {
+                    vpnTerm.writeln('\x1b[1;32m[System] Terminal attached. Sending OpenVPN command...\x1b[0m');
+                    vpnSocket.send(cmd);
+                    fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
+                    setTimeout(fetchVpnStatus, 1000);
+                };
+
+                vpnSocket.onmessage = (event) => {
+                    if (typeof event.data === 'string') {
+                        vpnTerm.write(event.data);
+                        if (event.data.includes('Initialization Sequence Completed')) {
+                            fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
+                            setTimeout(fetchVpnStatus, 500);
+                        }
+                        const match = event.data.match(/IPv4\/IPv6: ([\d\.]+)\//) || event.data.match(/IPv4 MTU set to \d+ on interface .* IPv4\/IPv6: ([\d\.]+)\//);
+                        if (match) {
+                            fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip: match[1] }) });
+                            setTimeout(fetchVpnStatus, 500);
+                        }
+                    }
+                };
             } else {
+                // Windows Mode (GUI Backend API)
+                vpnTerm.writeln('\x1b[1;33m[System] Initializing Windows GUI VPN connection...\x1b[0m');
                 try {
-                    const res = await fetch('/api/bounty/vpn/winpath', {
+                    const res = await fetch('/api/bounty/vpn/connect', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ ovpnFile: file, wsId: currentWorkspace?.id })
                     });
                     const data = await res.json();
-                    if (data.winPath) {
-                        cmd = `cd /d "${data.winDir}" && openvpn --config "${data.winPath}"\n`;
+                    if (!data.success) {
+                        vpnTerm.writeln('\x1b[1;31m[Error] ' + (data.error || 'VPN connect failed') + '\x1b[0m');
+                        if (data.hint) vpnTerm.writeln('\x1b[1;33m[Hint] ' + data.hint + '\x1b[0m');
+                    } else {
+                        // Start polling for logs since backend handles connection
+                        let lastLogLines = 0;
+                        vpnLogsInterval = setInterval(async () => {
+                            try {
+                                const statRes = await fetch('/api/bounty/vpn/status');
+                                const statData = await statRes.json();
+                                if (statData.logs && statData.logs.length > lastLogLines) {
+                                    for(let i = lastLogLines; i < statData.logs.length; i++) {
+                                        vpnTerm.writeln(statData.logs[i]);
+                                    }
+                                    lastLogLines = statData.logs.length;
+                                }
+                                // Stop polling if disconnected (unless it's just starting)
+                                if (!statData.connecting && !statData.connected && lastLogLines > 5) {
+                                    clearInterval(vpnLogsInterval);
+                                    vpnLogsInterval = null;
+                                }
+                            } catch(e) {}
+                        }, 1500);
                     }
-                } catch (e) {
-                    console.error(e);
+                    fetchVpnStatus();
+                } catch(e) {
+                    vpnTerm.writeln('\x1b[1;31m[Error] ' + e.message + '\x1b[0m');
                 }
             }
-
-            if (!cmd) {
-                vpnTerm.writeln('\x1b[1;31m[Error] Failed to resolve VPN config path.\x1b[0m');
-                return;
-            }
-
-            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const wsUrl = `${protocol}//${window.location.host}/api/terminal/attach?terminalId=vpn-embedded&shell=${activeExecutionContext}`;
-            
-            vpnSocket = new WebSocket(wsUrl);
-            
-            vpnSocket.onopen = () => {
-                vpnTerm.writeln('\x1b[1;32m[System] Terminal attached. Sending OpenVPN command...\x1b[0m');
-                vpnSocket.send(cmd);
-                fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
-                setTimeout(fetchVpnStatus, 1000);
-            };
-
-            vpnSocket.onmessage = (event) => {
-                if (typeof event.data === 'string') {
-                    vpnTerm.write(event.data);
-                    if (event.data.includes('Initialization Sequence Completed')) {
-                        fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
-                        setTimeout(fetchVpnStatus, 500);
-                    }
-                    const match = event.data.match(/IPv4\/IPv6: ([\d\.]+)\//) || event.data.match(/IPv4 MTU set to \d+ on interface .* IPv4\/IPv6: ([\d\.]+)\//);
-                    if (match) {
-                        fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip: match[1] }) });
-                        setTimeout(fetchVpnStatus, 500);
-                    }
-                }
-            };
         }
+
         async function disconnectVpn() {
+            if (vpnLogsInterval) {
+                clearInterval(vpnLogsInterval);
+                vpnLogsInterval = null;
+            }
             if (vpnSocket && vpnSocket.readyState === WebSocket.OPEN) {
                 vpnSocket.send('\x03'); // Ctrl+C to terminate openvpn
                 setTimeout(() => {
-                    vpnSocket.close();
-                    vpnSocket = null;
+                    if (vpnSocket) {
+                        vpnSocket.close();
+                        vpnSocket = null;
+                    }
                 }, 500);
             }
             try {
@@ -2055,6 +2090,27 @@ window.isEditingIndexLayout = false;
         let vpnTerm = null;
         let vpnSocket = null;
         let isVpnCollapsed = false;
+        let preferredVpnEnv = 'wsl'; // default
+        let vpnLogsInterval = null;
+
+        function setVpnEnv(env) {
+            preferredVpnEnv = env;
+            const winBtn = document.getElementById('vpnEnvWin');
+            const wslBtn = document.getElementById('vpnEnvWsl');
+            if (winBtn && wslBtn) {
+                if (env === 'windows') {
+                    winBtn.style.background = 'rgba(16,185,129,0.2)';
+                    winBtn.style.color = '#10b981';
+                    wslBtn.style.background = 'transparent';
+                    wslBtn.style.color = 'var(--text-muted)';
+                } else {
+                    wslBtn.style.background = 'rgba(16,185,129,0.2)';
+                    wslBtn.style.color = '#10b981';
+                    winBtn.style.background = 'transparent';
+                    winBtn.style.color = 'var(--text-muted)';
+                }
+            }
+        }
         function toggleVpnLogsCollapse() {
             const body = document.getElementById('vpnCollapseBody');
             const chevron = document.getElementById('vpnChevron');
