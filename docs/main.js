@@ -4019,7 +4019,18 @@ Full analysis (only when user asks):
 6. Answer briefly for simple price questions; explain reasoning only when analysis was requested.]`;
             }
 
-            let fullPromptText = question + "\n\n[CRITICAL: You MUST respond strictly in the EXACT same language as this prompt above.]";
+            const detectLanguage = (text) => {
+                if (/[\u0590-\u05FF]/.test(text)) return 'Hebrew (use masculine pronouns)';
+                if (/[\u4E00-\u9FFF]/.test(text)) return 'Chinese';
+                if (/[\u3040-\u309F\u30A0-\u30FF]/.test(text)) return 'Japanese';
+                if (/[\uAC00-\uD7AF]/.test(text)) return 'Korean';
+                if (/[\u0400-\u04FF]/.test(text)) return 'Russian';
+                if (/[\u0600-\u06FF]/.test(text)) return 'Arabic';
+                if (/[\u0E00-\u0E7F]/.test(text)) return 'Thai';
+                return 'English';
+            };
+            const detectedLang = detectLanguage(question);
+            let fullPromptText = question + `\n\n[CRITICAL INSTRUCTION: You MUST answer strictly in ${detectedLang}. Do NOT respond in Korean or any other language.]`;
             // After a soft clear the visible history is empty, but we still know the project context.
             if (workingMemory && !isIncognito && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
                 fullPromptText =
