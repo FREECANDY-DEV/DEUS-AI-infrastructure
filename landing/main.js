@@ -6059,6 +6059,12 @@ function runCode() {
         function renderStickyNotes() {
             const container = document.getElementById('stickyNotesContainer');
             if (!container) return;
+
+            if ((!stickyNotes || stickyNotes.length === 0) && typeof syncChatsToProIde === 'function' && !window.__deusSyncingNotes) {
+                window.__deusSyncingNotes = true;
+                syncChatsToProIde().finally(() => { window.__deusSyncingNotes = false; });
+            }
+
             container.innerHTML = '';
 
             const docked = stickyLayout === 'docked';
@@ -8066,7 +8072,7 @@ function runCode() {
 
                 const all = Array.from(window.deusProcessMap.values());
                 const running = all.filter(p => p.status === 'running');
-                if (all.length === 0) {
+                if (running.length === 0) {
                     panel.style.display = 'none';
                     panel.innerHTML = '';
                     return;
