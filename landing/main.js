@@ -8069,7 +8069,6 @@ function runCode() {
                         document.head.appendChild(st);
                     }
                 }
-
                 const all = Array.from(window.deusProcessMap.values());
                 const running = all.filter(p => p.status === 'running');
                 if (running.length === 0) {
@@ -8084,6 +8083,7 @@ function runCode() {
                     const isRun = p.status === 'running';
                     const src = deusSourceLabel(p);
                     const srcColor = (p.kind === 'agent' || p.source === 'agent') ? '#c4b5fd' : '#67e8f9';
+                    const folderPath = p.cwd || p.workspaceRoot || p.path || '';
                     return `
                         <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-top:1px solid rgba(255,255,255,0.05);opacity:${isRun ? '1' : '0.55'};">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${isRun ? '#93c5fd' : '#71717a'}" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -8094,8 +8094,12 @@ function runCode() {
                                     <span style="margin-left:auto;font-size:9px;color:#71717a;">${isRun ? deusElapsed(p.startTime) : deusEsc(p.status)}</span>
                                 </div>
                                 <div style="color:#e4e4e7;word-break:break-all;line-height:1.35;">${deusEsc(p.command || '(command)')}</div>
+                                ${folderPath ? `<div style="font-size:9.5px;color:#71717a;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📁 ${deusEsc(folderPath)}</div>` : ''}
                             </div>
-                            ${isRun ? `<button type="button" data-kill-id="${deusEsc(p.id)}" class="deus-pm-stop" style="flex-shrink:0;display:inline-flex;align-items:center;gap:4px;padding:4px 8px;background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);color:#f87171;border-radius:5px;font-size:10px;font-weight:650;cursor:pointer;font-family:inherit;">■ Stop</button>` : ''}
+                            <div style="display:flex;gap:4px;flex-shrink:0;align-items:center;">
+                                ${folderPath ? `<button type="button" data-folder-path="${deusEsc(folderPath)}" class="deus-pm-open-folder" style="display:inline-flex;align-items:center;gap:3px;padding:3px 7px;background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.35);color:#60a5fa;border-radius:5px;font-size:9.5px;font-weight:650;cursor:pointer;font-family:inherit;" title="Open folder location where this process is running">📁 Open</button>` : ''}
+                                ${isRun ? `<button type="button" data-kill-id="${deusEsc(p.id)}" data-pid="${p.pid || ''}" data-cmd="${deusEsc(p.command || '')}" class="deus-pm-stop" style="display:inline-flex;align-items:center;gap:3px;padding:3px 7px;background:rgba(248,113,113,0.12);border:1px solid rgba(248,113,113,0.35);color:#f87171;border-radius:5px;font-size:9.5px;font-weight:650;cursor:pointer;font-family:inherit;" title="Stop process">■ Stop</button>` : ''}
+                            </div>
                         </div>`;
                 }).join('');
 
@@ -8104,7 +8108,7 @@ function runCode() {
                         <span style="font-size:12px;opacity:0.8;">${expanded ? '▾' : '▸'}</span>
                         <svg width="12" height="12" viewBox="0 0 50 50" style="animation:${running.length ? 'deusPmSpin 1s linear infinite' : 'none'};color:#60a5fa;"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="80" stroke-dashoffset="60"></circle></svg>
                         <span style="flex:1;font-size:11px;font-weight:650;letter-spacing:0.04em;text-transform:uppercase;">${running.length} background ${running.length === 1 ? 'process' : 'processes'}</span>
-                        ${running.length ? `<span id="deus-pm-stop-all" style="padding:2px 7px;border-radius:4px;border:1px solid rgba(248,113,113,0.35);color:#f87171;font-size:10px;">Stop all</span>` : ''}
+                        ${running.length ? `<span id="deus-pm-stop-all" style="padding:2px 7px;border-radius:4px;border:1px solid rgba(248,113,113,0.35);color:#f87171;font-size:10px;cursor:pointer;">Stop all</span>` : ''}
                     </button>
                     ${expanded ? `<div style="max-height:280px;overflow:auto;">${rows}</div>` : ''}
                 `;
@@ -8125,15 +8129,42 @@ function runCode() {
                         try {
                             await fetch(window.location.origin + '/api/tasks/kill-all', { method: 'POST' });
                         } catch (_) {}
-                        window.syncProcessManagerFromApi();
+                        window.deusProcessMap.forEach((v) => { v.status = 'stopped'; });
+                        window.renderProcessManager();
                     });
                 }
-                panel.querySelectorAll('.deus-pm-stop').forEach(btn => {
-                    btn.addEventListener('click', async () => {
-                        const id = btn.getAttribute('data-kill-id');
-                        btn.textContent = '...';
+                panel.querySelectorAll('.deus-pm-open-folder').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        const folderPath = btn.getAttribute('data-folder-path');
+                        if (!folderPath) return;
                         try {
-                            await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id) + '/kill', { method: 'POST' });
+                            await fetch(window.location.origin + '/api/open-folder', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ path: folderPath })
+                            });
+                        } catch (_) {}
+                    });
+                });
+                panel.querySelectorAll('.deus-pm-stop').forEach(btn => {
+                    btn.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        const id = btn.getAttribute('data-kill-id');
+                        const pid = btn.getAttribute('data-pid');
+                        const command = btn.getAttribute('data-cmd');
+                        btn.textContent = '...';
+                        
+                        const hit = window.deusProcessMap.get(id);
+                        if (hit) hit.status = 'stopped';
+                        window.renderProcessManager();
+
+                        try {
+                            await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id) + '/kill', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ pid, command })
+                            });
                         } catch (_) {
                             try { await fetch(window.location.origin + '/api/tasks/' + encodeURIComponent(id), { method: 'DELETE' }); } catch (__) {}
                         }
