@@ -4019,7 +4019,7 @@ Full analysis (only when user asks):
 6. Answer briefly for simple price questions; explain reasoning only when analysis was requested.]`;
             }
 
-            let fullPromptText = question;
+            let fullPromptText = question + "\n\n[CRITICAL: You MUST respond strictly in the EXACT same language as this prompt above.]";
             // After a soft clear the visible history is empty, but we still know the project context.
             if (workingMemory && !isIncognito && currentChatMessages.filter(m => m.role === 'user').length <= 1) {
                 fullPromptText =
