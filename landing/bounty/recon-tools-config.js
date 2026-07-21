@@ -29,15 +29,53 @@
         sublist3r: { label: 'Sublist3r', iconUrl: 'https://api.iconify.design/mdi/map-search.svg?color=%232dd4bf', tabLabel: 'Sublist3r', accent: 'teal', targetType: 'domain', needsVpn: false, phase: 'recon', category: 'DNS', shell: 'linux' },
         hosts: { label: '/etc/hosts', iconUrl: 'https://api.iconify.design/mdi/file-document.svg?color=%2394a3b8', tabLabel: 'hosts', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'recon', category: 'DNS', shell: 'any' },
 
-        ffuf: { label: 'ffuf', iconUrl: 'https://api.iconify.design/mdi/folder-search.svg?color=%23e879f9', tabLabel: 'ffuf dirb', accent: 'pink', targetType: 'domain', needsVpn: true, phase: 'recon', category: 'Web', shell: 'linux' },
-        curl: { label: 'curl', iconUrl: 'https://api.iconify.design/simple-icons/curl.svg?color=%23facc15', tabLabel: 'curl', accent: 'yellow', targetType: 'any', needsVpn: true, phase: 'recon', category: 'Web', shell: 'any' },
-        burp: { label: 'Burp Suite', iconUrl: 'https://api.iconify.design/simple-icons/burpsuite.svg?color=%23fb923c', tabLabel: 'Burp', accent: 'orange', targetType: 'domain', needsVpn: true, phase: 'recon', category: 'Web', shell: 'any' },
+        ffuf: { label: 'ffuf', iconUrl: 'https://api.iconify.design/mdi/folder-search.svg?color=%23e879f9', tabLabel: 'ffuf', accent: 'pink', targetType: 'domain', needsVpn: true, phase: 'recon', category: 'Web', shell: 'linux' },
+        curl: { label: 'curl', iconUrl: 'https://api.iconify.design/simple-icons/curl.svg?color=%23facc15', tabLabel: 'curl', accent: 'amber', targetType: 'url', needsVpn: true, phase: 'recon', category: 'Web', shell: 'any' },
+        burp: { label: 'Burp Suite', iconUrl: 'https://api.iconify.design/simple-icons/burpsuite.svg?color=%23fb923c', tabLabel: 'Burp Passive', accent: 'amber', targetType: 'url', needsVpn: false, phase: 'recon', category: 'Web', shell: 'any' },
 
-        shodan: { label: 'Shodan', iconUrl: 'https://api.iconify.design/simple-icons/shodan.svg?color=%23f87171', tabLabel: 'Shodan', accent: 'red', targetType: 'ip', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'linux' },
+        shodan: { label: 'Shodan', iconUrl: 'https://api.iconify.design/simple-icons/shodan.svg?color=%23f87171', tabLabel: 'Shodan', accent: 'red', targetType: 'ip', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'any' },
         maltego: { label: 'Maltego', iconUrl: 'https://api.iconify.design/mdi/graph.svg?color=%23fb923c', tabLabel: 'Maltego', accent: 'orange', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'any' },
-        theharvester: { label: 'theHarvester', iconUrl: 'https://api.iconify.design/mdi/tractor.svg?color=%234ade80', tabLabel: 'theHarvester', accent: 'green', targetType: 'domain', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'linux' },
-        whois: { label: 'WHOIS', iconUrl: 'https://api.iconify.design/mdi/card-account-details.svg?color=%2394a3b8', tabLabel: 'WHOIS', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'linux' },
-        censys: { label: 'Censys', iconUrl: 'https://api.iconify.design/mdi/shield-search.svg?color=%23c084fc', tabLabel: 'Censys', accent: 'purple', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'linux' }
+        theharvester: { label: 'theHarvester', iconUrl: 'https://api.iconify.design/mdi/tractor.svg?color=%234ade80', tabLabel: 'theHarvester', accent: 'green', targetType: 'domain', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'any' },
+        whois: { label: 'WHOIS', iconUrl: 'https://api.iconify.design/mdi/card-account-details.svg?color=%2394a3b8', tabLabel: 'WHOIS', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'any' },
+        censys: { label: 'Censys', iconUrl: 'https://api.iconify.design/mdi/shield-search.svg?color=%23c084fc', tabLabel: 'Censys', accent: 'purple', targetType: 'any', needsVpn: false, phase: 'recon', category: 'OSINT', shell: 'any' },
+
+        // Weaponization
+        msf: { label: 'Metasploit', iconUrl: 'https://api.iconify.design/mdi/sword-cross.svg?color=%23c084fc', tabLabel: 'msfconsole', accent: 'purple', targetType: 'ip', needsVpn: true, phase: 'weaponize', category: 'Framework', shell: 'any' },
+        set: { label: 'SET', iconUrl: 'https://api.iconify.design/mdi/fishhook.svg?color=%23f87171', tabLabel: 'SET', accent: 'red', targetType: 'any', needsVpn: false, phase: 'weaponize', category: 'Social Eng', shell: 'any' },
+        veil: { label: 'Veil', iconUrl: 'https://api.iconify.design/mdi/ghost.svg?color=%234ade80', tabLabel: 'Veil', accent: 'green', targetType: 'any', needsVpn: false, phase: 'weaponize', category: 'Payloads', shell: 'any' },
+        msfvenom: { label: 'MSFvenom', iconUrl: 'https://api.iconify.design/mdi/bug-outline.svg?color=%2322d3ee', tabLabel: 'MSFvenom', accent: 'cyan', targetType: 'any', needsVpn: false, phase: 'weaponize', category: 'Payloads', shell: 'any' },
+        cobaltstrike_weap: { label: 'Cobalt Strike', iconUrl: 'https://api.iconify.design/mdi/shield-sword.svg?color=%2394a3b8', tabLabel: 'Cobalt Strike', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'weaponize', category: 'Framework', shell: 'any' },
+
+        // Delivery
+        gophish: { label: 'GoPhish', iconUrl: 'https://api.iconify.design/mdi/fish.svg?color=%2360a5fa', tabLabel: 'GoPhish', accent: 'blue', targetType: 'any', needsVpn: false, phase: 'delivery', category: 'Phishing', shell: 'any' },
+        smtp_relay: { label: 'SMTP Relay', iconUrl: 'https://api.iconify.design/mdi/email-send.svg?color=%23fbbf24', tabLabel: 'SMTP', accent: 'amber', targetType: 'ip', needsVpn: false, phase: 'delivery', category: 'Email', shell: 'any' },
+        mal_host: { label: 'Malicious Host', iconUrl: 'https://api.iconify.design/mdi/server-network-off.svg?color=%23f87171', tabLabel: 'Host', accent: 'red', targetType: 'any', needsVpn: false, phase: 'delivery', category: 'Web', shell: 'any' },
+
+        // Exploitation
+        beef: { label: 'BeEF', iconUrl: 'https://api.iconify.design/mdi/cow.svg?color=%23fb923c', tabLabel: 'BeEF', accent: 'orange', targetType: 'any', needsVpn: true, phase: 'exploit', category: 'Web', shell: 'any' },
+        sqlmap: { label: 'sqlmap', iconUrl: 'https://api.iconify.design/mdi/database-search.svg?color=%2360a5fa', tabLabel: 'sqlmap', accent: 'blue', targetType: 'url', needsVpn: true, phase: 'exploit', category: 'Web', shell: 'any' },
+        burp_active: { label: 'Burp (Active)', iconUrl: 'https://api.iconify.design/simple-icons/burpsuite.svg?color=%23fbbf24', tabLabel: 'Burp Active', accent: 'amber', targetType: 'url', needsVpn: true, phase: 'exploit', category: 'Web', shell: 'any' },
+        lfi: { label: 'LFI', iconUrl: 'https://api.iconify.design/mdi/folder-key-network.svg?color=%23f87171', tabLabel: 'LFI', accent: 'red', targetType: 'url', needsVpn: true, phase: 'exploit', category: 'Web', shell: 'any' },
+        impacket: { label: 'Impacket', iconUrl: 'https://api.iconify.design/mdi/toolbox.svg?color=%23fb923c', tabLabel: 'Impacket', accent: 'orange', targetType: 'ip', needsVpn: true, phase: 'exploit', category: 'Credentials', shell: 'any' },
+
+        // Installation
+        empire: { label: 'PS Empire', iconUrl: 'https://api.iconify.design/mdi/crown.svg?color=%2360a5fa', tabLabel: 'Empire', accent: 'blue', targetType: 'any', needsVpn: false, phase: 'install', category: 'Post', shell: 'any' },
+        cobaltstrike_inst: { label: 'Cobalt Strike', iconUrl: 'https://api.iconify.design/mdi/shield-sword.svg?color=%2394a3b8', tabLabel: 'Cobalt Strike', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'install', category: 'Framework', shell: 'any' },
+        netcat: { label: 'Netcat', iconUrl: 'https://api.iconify.design/mdi/lan-connect.svg?color=%234ade80', tabLabel: 'nc', accent: 'green', targetType: 'any', needsVpn: false, phase: 'install', category: 'Connect', shell: 'any' },
+        rootkit: { label: 'Rootkit', iconUrl: 'https://api.iconify.design/mdi/skull.svg?color=%23f87171', tabLabel: 'Rootkit', accent: 'red', targetType: 'any', needsVpn: false, phase: 'install', category: 'Malware', shell: 'any' },
+
+        // C2
+        cobaltstrike_c2: { label: 'Cobalt Strike', iconUrl: 'https://api.iconify.design/mdi/shield-sword.svg?color=%2394a3b8', tabLabel: 'Cobalt Strike', accent: 'slate', targetType: 'any', needsVpn: false, phase: 'c2', category: 'Framework', shell: 'any' },
+        sliver: { label: 'Sliver', iconUrl: 'https://api.iconify.design/mdi/knife.svg?color=%232dd4bf', tabLabel: 'Sliver', accent: 'teal', targetType: 'any', needsVpn: false, phase: 'c2', category: 'Framework', shell: 'any' },
+        meterpreter: { label: 'Meterpreter', iconUrl: 'https://api.iconify.design/mdi/console-network.svg?color=%23c084fc', tabLabel: 'Meterpreter', accent: 'purple', targetType: 'any', needsVpn: false, phase: 'c2', category: 'Payload', shell: 'any' },
+        dnstunnel: { label: 'DNS Tunnel', iconUrl: 'https://api.iconify.design/mdi/tunnel.svg?color=%2322d3ee', tabLabel: 'DNS Tunnel', accent: 'cyan', targetType: 'any', needsVpn: false, phase: 'c2', category: 'Protocol', shell: 'any' },
+        mythic: { label: 'Mythic', iconUrl: 'https://api.iconify.design/mdi/alien.svg?color=%23e879f9', tabLabel: 'Mythic', accent: 'pink', targetType: 'any', needsVpn: false, phase: 'c2', category: 'Framework', shell: 'any' },
+
+        // Actions
+        mimikatz: { label: 'Mimikatz', iconUrl: 'https://api.iconify.design/mdi/cat.svg?color=%23fbbf24', tabLabel: 'Mimikatz', accent: 'amber', targetType: 'any', needsVpn: false, phase: 'actions', category: 'Credentials', shell: 'any' },
+        rclone: { label: 'Rclone', iconUrl: 'https://api.iconify.design/mdi/cloud-sync.svg?color=%2360a5fa', tabLabel: 'Rclone', accent: 'blue', targetType: 'any', needsVpn: false, phase: 'actions', category: 'Exfil', shell: 'any' },
+        encrypt: { label: 'Encrypt Tool', iconUrl: 'https://api.iconify.design/mdi/lock-alert.svg?color=%23f87171', tabLabel: 'Encrypt', accent: 'red', targetType: 'any', needsVpn: false, phase: 'actions', category: 'Impact', shell: 'any' },
+        linuxenum: { label: 'Linux Enum', iconUrl: 'https://api.iconify.design/mdi/linux.svg?color=%234ade80', tabLabel: 'Linux Enum', accent: 'green', targetType: 'any', needsVpn: false, phase: 'actions', category: 'Post', shell: 'any' },
     };
 
     const CATEGORY_ORDER = [
