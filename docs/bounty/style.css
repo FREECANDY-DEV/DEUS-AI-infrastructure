@@ -3340,6 +3340,35 @@ body.ai-sidebar-open .home-view {
     position: relative;
     width: 100%;
     margin-bottom: 24px;
+    transition: all 0.4s ease;
+}
+
+.recon-toolbox-wrapper.fullscreen {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 40px !important;
+    z-index: 99999 !important;
+    background: rgba(10, 10, 15, 0.95);
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.recon-toolbox-wrapper.fullscreen .recon-toolbox {
+    width: 100%;
+    max-width: 1200px;
+    height: 100%;
+    max-height: 90vh;
+}
+
+.recon-toolbox-wrapper.fullscreen .recon-toolbox-back {
+    box-shadow: 0 0 100px rgba(0,0,0,0.8);
+    border: 1px solid rgba(255,255,255,0.15);
 }
 
 .recon-toolbox {

@@ -759,7 +759,14 @@ window.isEditingIndexLayout = false;
                             <div class="recon-toolbox-watermark" id="toolbox-watermark-${phase}"></div>
                             <div class="recon-toolbox-back-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.2);">
                                 <span style="font-size: 14px; font-weight: 700; color: #fff;" id="toolbox-back-title-${phase}">Configuration</span>
-                                <button type="button" onclick="toggleReconConfig(null, true, '${phase}')" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; height: 28px; width: 28px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                                <div style="display: flex; gap: 8px;">
+                                    <button type="button" onclick="toggleReconFullscreen('${phase}')" title="Toggle Fullscreen" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; height: 28px; width: 28px;">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+                                    </button>
+                                    <button type="button" onclick="toggleReconConfig(null, true, '${phase}')" title="Close Configuration" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; height: 28px; width: 28px;">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                                    </button>
+                                </div>
                             </div>
                             <div id="${panelId}" class="nmap-config-panel" style="padding: 16px; margin: 0; display: block;"></div>
                         </div>
@@ -1030,19 +1037,26 @@ window.isEditingIndexLayout = false;
 
             if (forceClose || !toolId || !panel || !wrapper) {
                 activeReconTool = null;
-                document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => w.classList.remove('flipped'));
+                document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
+                    w.classList.remove('flipped');
+                    w.classList.remove('fullscreen');
+                });
                 return;
             }
 
             if (activeReconTool === toolId) {
                 activeReconTool = null;
                 wrapper.classList.remove('flipped');
+                wrapper.classList.remove('fullscreen');
                 return;
             }
             
             // Close other wrappers
             document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
-                if (w !== wrapper) w.classList.remove('flipped');
+                if (w !== wrapper) {
+                    w.classList.remove('flipped');
+                    w.classList.remove('fullscreen');
+                }
             });
 
             activeReconTool = toolId;
@@ -1061,6 +1075,13 @@ window.isEditingIndexLayout = false;
             renderReconConfigPanel(panel);
             if (toolId === 'nmap') updateNmapConnectivityStatus();
             else updateReconConnectivityStatus(toolId);
+        }
+
+        function toggleReconFullscreen(phase) {
+            const wrapper = document.getElementById(`toolbox-wrapper-${phase}`);
+            if (wrapper) {
+                wrapper.classList.toggle('fullscreen');
+            }
         }
 
         function updateReconConnectivityStatus(toolId) {
