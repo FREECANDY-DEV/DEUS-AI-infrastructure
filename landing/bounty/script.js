@@ -1832,14 +1832,14 @@ window.isEditingIndexLayout = false;
                 }
 
                 const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const wsUrl = `${protocol}//${window.location.host}/api/terminal/attach?terminalId=vpn-embedded&shell=bash`;
+                const wsUrl = `${protocol}//${window.location.host}/api/terminal?paneId=vpn-embedded&shell=wsl`;
                 
                 vpnSocket = new WebSocket(wsUrl);
                 
                 vpnSocket.onopen = () => {
                     vpnTerm.writeln('\x1b[1;32m[System] Terminal attached. Sending OpenVPN command...\x1b[0m');
                     vpnSocket.send(cmd);
-                    fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
+                    fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connecting: true }) });
                     setTimeout(fetchVpnStatus, 1000);
                 };
 
@@ -1871,25 +1871,23 @@ window.isEditingIndexLayout = false;
                         vpnTerm.writeln('\x1b[1;31m[Error] ' + (data.error || 'VPN connect failed') + '\x1b[0m');
                         if (data.hint) vpnTerm.writeln('\x1b[1;33m[Hint] ' + data.hint + '\x1b[0m');
                     } else {
-                        // Start polling for logs since backend handles connection
-                        let lastLogLines = 0;
+                        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                        const wsUrl = `${protocol}//${window.location.host}/api/terminal?shell=openvpn`;
+                        vpnSocket = new WebSocket(wsUrl);
+                        vpnSocket.onmessage = (event) => {
+                            if (typeof event.data === 'string') vpnTerm.write(event.data);
+                        };
+                        
                         vpnLogsInterval = setInterval(async () => {
                             try {
                                 const statRes = await fetch('/api/bounty/vpn/status');
                                 const statData = await statRes.json();
-                                if (statData.logs && statData.logs.length > lastLogLines) {
-                                    for(let i = lastLogLines; i < statData.logs.length; i++) {
-                                        vpnTerm.writeln(statData.logs[i]);
-                                    }
-                                    lastLogLines = statData.logs.length;
-                                }
-                                // Stop polling if disconnected (unless it's just starting)
-                                if (!statData.connecting && !statData.connected && lastLogLines > 5) {
+                                if (!statData.connecting && !statData.connected) {
                                     clearInterval(vpnLogsInterval);
                                     vpnLogsInterval = null;
                                 }
                             } catch(e) {}
-                        }, 1500);
+                        }, 2000);
                     }
                     fetchVpnStatus();
                 } catch(e) {

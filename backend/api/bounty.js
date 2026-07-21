@@ -798,11 +798,15 @@ router.post('/vpn/winpath', (req, res) => {
 });
 
 router.post('/vpn/set-status', (req, res) => {
-    const { connected, ip, log } = req.body;
+    const { connected, connecting, ip, log } = req.body;
     if (connected !== undefined) {
         vpnTunnelUp = connected;
-        // Mock a process object so the rest of the backend thinks it's active
         if (connected && !activeVpnProcess) {
+            activeVpnProcess = { mock: true, kill: () => { activeVpnProcess = null; } };
+        }
+    } else if (connecting) {
+        vpnTunnelUp = false;
+        if (!activeVpnProcess) {
             activeVpnProcess = { mock: true, kill: () => { activeVpnProcess = null; } };
         }
     }
