@@ -161,6 +161,9 @@ function App() {
               const data = JSON.parse(event.data);
               if (data.type === 'fs-event') {
                   window.dispatchEvent(new CustomEvent('workspace-changed', { detail: data }));
+                  if (data.path && (data.path.includes('chat.json') || data.path.includes('projects') || data.path.includes('folders.json'))) {
+                      window.dispatchEvent(new CustomEvent('chat-history-changed', { detail: data }));
+                  }
               }
           } catch(e) {}
       };

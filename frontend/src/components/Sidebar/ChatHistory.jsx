@@ -38,6 +38,11 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
         setOpenFolders(prev => ({ ...prev, [id]: !prev[id] }));
     };
 
+    const notifyHistoryChanged = () => {
+        fetchChats();
+        window.dispatchEvent(new CustomEvent('chat-history-changed'));
+    };
+
     const handleCreateChat = async () => {
         const title = prompt("Enter chat title:");
         if (title) {
@@ -48,7 +53,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
                     body: JSON.stringify({ title, folderId: 'default' })
                 });
                 const newChat = await res.json();
-                fetchChats();
+                notifyHistoryChanged();
                 onSelectChat(newChat.id);
             } catch(e) { console.error(e); }
         }
@@ -63,7 +68,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name })
                 });
-                fetchChats();
+                notifyHistoryChanged();
             } catch(e) { console.error(e); }
         }
     };
@@ -78,7 +83,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name })
                 });
-                fetchChats();
+                notifyHistoryChanged();
             } catch(e) { console.error(e); }
         }
     };
@@ -97,7 +102,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
             }));
             try {
                 await fetch(`http://localhost:3001/api/chats/folders/${folder.id}`, { method: 'DELETE' });
-                fetchChats();
+                notifyHistoryChanged();
             } catch(e) { console.error(e); }
         }
     };
@@ -112,7 +117,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ title })
                 });
-                fetchChats();
+                notifyHistoryChanged();
             } catch(e) { console.error(e); }
         }
     };
@@ -124,7 +129,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
             try {
                 await fetch(`http://localhost:3001/api/chats/${chat.id}`, { method: 'DELETE' });
                 if (currentChatId === chat.id) onSelectChat(null);
-                fetchChats();
+                notifyHistoryChanged();
             } catch(e) { console.error(e); }
         }
     };
@@ -140,7 +145,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
                 console.error('Move failed:', res.status);
                 return;
             }
-            await fetchChats();
+            notifyHistoryChanged();
         } catch(e) { console.error('Move error:', e); }
     };
 

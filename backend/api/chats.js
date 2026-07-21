@@ -21,26 +21,35 @@ const saveFoldersData = async (folders) => {
     await fs.writeFile(foldersFile, JSON.stringify(folders, null, 2));
 };
 
+const rootProjectsDir = path.join(__dirname, '../../data/projects');
+
 const getChatsData = async () => {
     const folders = await getFoldersData();
-    const chats = [];
-    
-    try {
-        const dirents = await fs.readdir(projectsDir, { withFileTypes: true });
-        for (let d of dirents) {
-            if (d.isDirectory()) {
-                const chatPath = path.join(projectsDir, d.name, 'chat.json');
-                try {
-                    const chatData = JSON.parse(await fs.readFile(chatPath, 'utf8'));
-                    chats.push(chatData);
-                } catch(e) {}
+    const chatMap = new Map();
+
+    const scanDir = async (dir) => {
+        try {
+            const dirents = await fs.readdir(dir, { withFileTypes: true });
+            for (let d of dirents) {
+                if (d.isDirectory()) {
+                    const chatPath = path.join(dir, d.name, 'chat.json');
+                    try {
+                        const chatData = JSON.parse(await fs.readFile(chatPath, 'utf8'));
+                        if (chatData && chatData.id && !chatMap.has(chatData.id)) {
+                            chatMap.set(chatData.id, chatData);
+                        }
+                    } catch(e) {}
+                }
             }
-        }
-    } catch(e) {}
-    
-    // Sort so newest are first, optional but good for consistency
+        } catch(e) {}
+    };
+
+    await scanDir(projectsDir);
+    await scanDir(rootProjectsDir);
+
+    const chats = Array.from(chatMap.values());
     chats.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-    
+
     return { folders, chats };
 };
 
