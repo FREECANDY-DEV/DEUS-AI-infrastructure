@@ -83,25 +83,7 @@
             </div>
         </div>
 
-        <!-- Terminal Output Window -->
-                <div style="width: 100%; height: 200px; background: #050505; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.2); overflow: hidden; display: flex; flex-direction: column; box-shadow: inset 0 0 20px rgba(0,0,0,1);">
-                    <div style="padding: 6px 12px; background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                        <span>VPN Connection Logs</span>
-                        <div style="display: flex; gap: 8px; align-items: center;">
-                            <button type="button" id="vpnCopyLogsBtn" onclick="copyVpnLogs()" title="Copy logs for debugging" style="background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #34d399; font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 4px; cursor: pointer; letter-spacing: 0.02em;">
-                                Copy logs
-                            </button>
-                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #ef4444;"></span>
-                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #eab308;"></span>
-                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
-                        </div>
                     </div>
-                    <div id="vpnInlineTerminal" style="flex: 1; overflow: hidden; padding: 4px; background: #000; position: relative;">
-                        <!-- xterm.js will mount here -->
-                        <div style="position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); color:#666; font-family:monospace; font-size:12px; pointer-events:none;">VPN Terminal Offline</div>
-                    </div>
-                </div>
-            </div>
         </div>
 
         <div class="glass-box" style="margin-top: 20px;">
@@ -420,6 +402,6 @@
         </div>
     </div>
 
-        <script src="script.js?v=58"></script>
+        <script src="script.js?v=59"></script>
 </body>
 </html>
