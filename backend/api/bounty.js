@@ -865,4 +865,63 @@ router.post('/exec', (req, res) => {
     }
 });
 
+
+// PASSIVE VPN DETECTION
+router.get('/vpn/auto-status', async (req, res) => {
+    let connected = false;
+    let ip = null;
+    let osEnv = null;
+
+    // 1. Check WSL for any tun* interface
+    try {
+        const { exec } = require('child_process');
+        const util = require('util');
+        const execAsync = util.promisify(exec);
+        
+        const { stdout } = await execAsync('wsl -e ip -4 addr show');
+        // Match e.g., "inet 10.8.116.16/16 brd ... tun0" or "tun1"
+        const tunMatch = stdout.match(/tun\d+:.+?inet\s+([10]\d{1,2}\.\d{1,3}\.\d{1,3}\.\d{1,3})/s);
+        if (tunMatch && tunMatch[1]) {
+            connected = true;
+            ip = tunMatch[1];
+            osEnv = 'wsl';
+        }
+    } catch(e) {
+        // Ignore wsl errors
+    }
+
+    // 2. If not WSL, check Windows interfaces for 10.x.x.x typically associated with VPN
+    if (!connected) {
+        const os = require('os');
+        const interfaces = os.networkInterfaces();
+        for (const [name, ifaces] of Object.entries(interfaces)) {
+            // Usually OpenVPN adapters are named 'OpenVPN Data Channel Offload' or 'Ethernet 2' etc.
+            // We'll just look for an IPv4 address starting with 10.
+            // (assuming the user's CTF VPN uses 10.x.x.x space like THM/HTB)
+            for (const iface of ifaces) {
+                if (iface.family === 'IPv4' && !iface.internal) {
+                    // HTB / THM IPs usually 10.8.x.x, 10.10.x.x, 10.14.x.x etc.
+                    // We'll broaden to any 10.x.x.x that isn't the primary LAN if possible, 
+                    // or just any 10.x.x.x if they are on a 192.168.x.x home network.
+                    if (iface.address.startsWith('10.') || name.toLowerCase().includes('openvpn') || name.toLowerCase().includes('tap') || name.toLowerCase().includes('tun')) {
+                        // Some home networks use 10.x.x.x. If the user's home network is 10.x, this might false positive.
+                        // But usually CTF players use 192.168.x.x or 172.16.x.x at home.
+                        connected = true;
+                        ip = iface.address;
+                        osEnv = 'windows';
+                        break;
+                    }
+                }
+            }
+            if (connected) break;
+        }
+    }
+
+    res.json({
+        connected,
+        ip,
+        osEnv
+    });
+});
+
 module.exports = router;

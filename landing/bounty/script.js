@@ -98,84 +98,54 @@ window.isEditingIndexLayout = false;
 
         async function fetchVpnStatus() {
             try {
-                const res = await fetch('/api/bounty/vpn/status');
+                const res = await fetch('/api/bounty/vpn/auto-status');
                 const data = await res.json();
-                vpnStatus = data;
-                activeVpnFile = data.ovpnFile || '';
                 
-                // Update global IP header display
+                const dot = document.getElementById('vpnDot');
+                const text = document.getElementById('vpnText');
+                const icon = document.getElementById('vpnOsIcon');
                 const globalIpEl = document.getElementById('vpnGlobalIpDisplay');
-                if (globalIpEl) {
-                    if (vpnStatus.connected && vpnStatus.ip) {
-                        globalIpEl.textContent = `IP: ${vpnStatus.ip}`;
-                        globalIpEl.style.display = 'inline-block';
-                    } else {
-                        globalIpEl.style.display = 'none';
-                    }
-                }
+                const btn = document.getElementById('runScanBtn');
                 
-                // Update VPN UI
-                if (currentTarget) {
-                    const isThisVpnRunning = vpnStatus.connected && activeVpnFile === currentTarget.ovpnFile;
-
+                if (data.connected) {
+                    dot.style.background = '#10b981';
+                    dot.style.boxShadow = '0 0 8px #10b981';
+                    text.style.color = '#10b981';
+                    text.textContent = `CONNECTED (IP: ${data.ip})`;
                     
-                    const statusInd = document.getElementById('vpnStatusIndicator');
-                    const btnArea = document.getElementById('vpnActionBtnArea');
-                    const activeFileNameEl = document.getElementById('activeVpnFileName');
-
-                    if (activeFileNameEl) {
-                        activeFileNameEl.textContent = currentTarget.ovpnFile 
-                            ? `Active Config: ${currentTarget.ovpnFile.split('_')[0]}.ovpn` 
-                            : 'No profile loaded';
+                    if (globalIpEl) {
+                        globalIpEl.textContent = `IP: ${data.ip}`;
+                        globalIpEl.style.display = 'inline-block';
                     }
-
-                    if (isThisVpnRunning) {
-                        const ipText = vpnStatus.ip ? `<span style="margin-left:8px; padding-left:8px; border-left:1px solid rgba(255,255,255,0.2); color:#60a5fa;">IP: ${vpnStatus.ip}</span>` : '';
-                        const routeWarn = vpnStatus.routeWarnings ? `<span style="margin-left:8px; color:#f59e0b; font-size:10px;">Routes incomplete</span>` : '';
-                        statusInd.innerHTML = `
-                            <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981; animation: pulse 1s infinite;"></span>
-                            <span style="color:#10b981; font-weight:bold; font-size: 11px;">CONNECTED</span>
-                            ${ipText}
-                            ${routeWarn}
-                        `;
-                        btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
-                            Stop Connection
-                        </button>`;
-                    } else if (vpnStatus.connecting && activeVpnFile === currentTarget.ovpnFile) {
-                        statusInd.innerHTML = `
-                            <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#eab308; animation: pulse 1s infinite;"></span>
-                            <span style="color:#eab308; font-weight:bold; font-size: 11px;">CONNECTING…</span>
-                        `;
-                        btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
-                            Cancel
-                        </button>`;
-                    } else if (vpnStatus.connected) {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">Other Active</span>`;
-                        btnArea.innerHTML = `<button style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); color:var(--text-muted); border:1px solid rgba(255,255,255,0.1); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; opacity:0.5; pointer-events:none;">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
-                            Tunnel Busy
-                        </button>`;
-                    } else if (currentTarget.ovpnFile) {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">Profile Loaded</span>`;
-                        btnArea.innerHTML = `<button class="btn-vpn-connect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(16, 185, 129, 0.15); color:#10b981; border:1px solid rgba(16, 185, 129, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="connectVpn('${currentTarget.ovpnFile}')">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                            Start Connection
-                        </button>`;
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> Run Scan`;
+                    }
+                    
+                    icon.style.display = 'inline-flex';
+                    if (data.osEnv === 'wsl') {
+                        icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>';
+                        icon.title = "Running on WSL";
                     } else {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">No VPN</span>`;
-                        btnArea.innerHTML = `<button style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); color:var(--text-muted); border:1px solid rgba(255,255,255,0.1); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; opacity:0.5; pointer-events:none;">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
-                            No Profile
-                        </button>`;
+                        icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="#10b981"><path d="M22 2L11.2 3.6v8l10.8-.1V2zM10 4.1L2 5.2v6.2l8 .1V4.1zm-8 8.6L10 13v8.5l-8-1.1v-7.7zm9.2.1v9.2L22 22v-9.5l-10.8.2z"/></svg>';
+                        icon.title = "Running on Windows";
+                    }
+                } else {
+                    dot.style.background = '#ef4444';
+                    dot.style.boxShadow = '0 0 8px #ef4444';
+                    text.style.color = 'var(--text-muted)';
+                    text.textContent = 'DISCONNECTED';
+                    icon.style.display = 'none';
+                    
+                    if (globalIpEl) globalIpEl.style.display = 'none';
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Waiting for VPN...`;
                     }
                 }
-
-                
-                renderWorkspaces();
-                updateNmapConnectivityStatus();
-            } catch(e) {}
+            } catch(e) {
+                console.error('Passive VPN check failed', e);
+            }
         }
 
         async function copyVpnLogs() {
@@ -1776,149 +1746,9 @@ window.isEditingIndexLayout = false;
         }
 
         // VPN operations
-        async function connectVpn(file) {
-            activeVpnFile = file;
+        
 
-            const container = document.getElementById('vpnInlineTerminal');
-            if (container) container.innerHTML = ''; 
-
-            if (!vpnTerm) {
-                vpnTerm = new Terminal({
-                    theme: { background: '#000', foreground: '#a1a1aa' },
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    cursorBlink: true
-                });
-                if (container) vpnTerm.open(container);
-                
-                vpnTerm.onData(data => {
-                    if (vpnSocket && vpnSocket.readyState === WebSocket.OPEN) {
-                        vpnSocket.send(data);
-                    }
-                });
-            }
-            
-            vpnTerm.clear();
-            
-            if (vpnSocket) {
-                vpnSocket.close();
-                vpnSocket = null;
-            }
-            if (vpnLogsInterval) {
-                clearInterval(vpnLogsInterval);
-                vpnLogsInterval = null;
-            }
-
-            if (preferredVpnEnv === 'wsl') {
-                vpnTerm.writeln('\x1b[1;33m[System] Initializing embedded WSL VPN connection...\x1b[0m');
-                let cmd = '';
-                try {
-                    const res = await fetch('/api/bounty/vpn/wslpath', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ ovpnFile: file, wsId: currentWorkspace?.id })
-                    });
-                    const data = await res.json();
-                    if (data.wslPath) {
-                        cmd = `if ! command -v openvpn &> /dev/null; then echo -e "\\e[33m[!] OpenVPN not found. Installing...\\e[0m"; sudo apt-get update && sudo apt-get install -y openvpn; clear; fi; sudo openvpn --config "${data.wslPath}"\n`;
-                    }
-                } catch (e) {
-                    console.error(e);
-                }
-
-                if (!cmd) {
-                    vpnTerm.writeln('\x1b[1;31m[Error] Failed to resolve VPN config path.\x1b[0m');
-                    return;
-                }
-
-                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const wsUrl = `${protocol}//${window.location.host}/api/terminal?paneId=vpn-embedded&shell=wsl`;
-                
-                vpnSocket = new WebSocket(wsUrl);
-                
-                vpnSocket.onopen = () => {
-                    vpnTerm.writeln('\x1b[1;32m[System] Terminal attached. Sending OpenVPN command...\x1b[0m');
-                    vpnSocket.send(cmd);
-                    fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connecting: true }) });
-                    setTimeout(fetchVpnStatus, 1000);
-                };
-
-                vpnSocket.onmessage = (event) => {
-                    if (typeof event.data === 'string') {
-                        vpnTerm.write(event.data);
-                        if (event.data.includes('Initialization Sequence Completed')) {
-                            fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: true }) });
-                            setTimeout(fetchVpnStatus, 500);
-                        }
-                        const match = event.data.match(/IPv4\/IPv6: ([\d\.]+)\//) || event.data.match(/IPv4 MTU set to \d+ on interface .* IPv4\/IPv6: ([\d\.]+)\//);
-                        if (match) {
-                            fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip: match[1] }) });
-                            setTimeout(fetchVpnStatus, 500);
-                        }
-                    }
-                };
-            } else {
-                // Windows Mode (GUI Backend API)
-                vpnTerm.writeln('\x1b[1;33m[System] Initializing Windows GUI VPN connection...\x1b[0m');
-                try {
-                    const res = await fetch('/api/bounty/vpn/connect', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ ovpnFile: file, wsId: currentWorkspace?.id })
-                    });
-                    const data = await res.json();
-                    if (!data.success) {
-                        vpnTerm.writeln('\x1b[1;31m[Error] ' + (data.error || 'VPN connect failed') + '\x1b[0m');
-                        if (data.hint) vpnTerm.writeln('\x1b[1;33m[Hint] ' + data.hint + '\x1b[0m');
-                    } else {
-                        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-                        const wsUrl = `${protocol}//${window.location.host}/api/terminal?shell=openvpn`;
-                        vpnSocket = new WebSocket(wsUrl);
-                        vpnSocket.onmessage = (event) => {
-                            if (typeof event.data === 'string') vpnTerm.write(event.data);
-                        };
-                        
-                        vpnLogsInterval = setInterval(async () => {
-                            try {
-                                const statRes = await fetch('/api/bounty/vpn/status');
-                                const statData = await statRes.json();
-                                if (!statData.connecting && !statData.connected) {
-                                    clearInterval(vpnLogsInterval);
-                                    vpnLogsInterval = null;
-                                }
-                            } catch(e) {}
-                        }, 2000);
-                    }
-                    fetchVpnStatus();
-                } catch(e) {
-                    vpnTerm.writeln('\x1b[1;31m[Error] ' + e.message + '\x1b[0m');
-                }
-            }
-        }
-
-        async function disconnectVpn() {
-            if (vpnLogsInterval) {
-                clearInterval(vpnLogsInterval);
-                vpnLogsInterval = null;
-            }
-            if (vpnSocket && vpnSocket.readyState === WebSocket.OPEN) {
-                vpnSocket.send('\x03'); // Ctrl+C to terminate openvpn
-                setTimeout(() => {
-                    if (vpnSocket) {
-                        vpnSocket.close();
-                        vpnSocket = null;
-                    }
-                }, 500);
-            }
-            try {
-                await fetch('/api/bounty/vpn/set-status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ connected: false, ip: null }) });
-                await fetch('/api/bounty/vpn/disconnect', { method: 'POST' });
-                activeVpnFile = '';
-                fetchVpnStatus();
-            } catch(e) {
-                console.error(e);
-            }
-        }
+        
 
         // Workspace Modal
         function openWorkspaceModal() {
@@ -2091,24 +1921,7 @@ window.isEditingIndexLayout = false;
         let preferredVpnEnv = 'wsl'; // default
         let vpnLogsInterval = null;
 
-        function setVpnEnv(env) {
-            preferredVpnEnv = env;
-            const winBtn = document.getElementById('vpnEnvWin');
-            const wslBtn = document.getElementById('vpnEnvWsl');
-            if (winBtn && wslBtn) {
-                if (env === 'windows') {
-                    winBtn.style.background = 'rgba(16,185,129,0.2)';
-                    winBtn.style.color = '#10b981';
-                    wslBtn.style.background = 'transparent';
-                    wslBtn.style.color = 'var(--text-muted)';
-                } else {
-                    wslBtn.style.background = 'rgba(16,185,129,0.2)';
-                    wslBtn.style.color = '#10b981';
-                    winBtn.style.background = 'transparent';
-                    winBtn.style.color = 'var(--text-muted)';
-                }
-            }
-        }
+        
         function toggleVpnLogsCollapse() {
             const body = document.getElementById('vpnCollapseBody');
             const chevron = document.getElementById('vpnChevron');
@@ -2122,30 +1935,7 @@ window.isEditingIndexLayout = false;
             }
         }
 
-        async function uploadTargetOvpn(e) {
-            const file = e.target.files[0];
-            if (!file || !currentTarget) return;
-
-            const formData = new FormData();
-            formData.append('ovpn', file);
-
-            try {
-                const res = await fetch(`/api/bounty/upload-ovpn?wsId=${currentWorkspace?.id || ''}`, {
-                    method: 'POST',
-                    body: formData
-                });
-                const data = await res.json();
-                if (data.success) {
-                    currentTarget.ovpnFile = data.filename;
-                    await saveTargetState();
-                    fetchVpnStatus();
-                } else {
-                    alert('Upload failed: ' + (data.error || 'unknown error'));
-                }
-            } catch(err) {
-                alert('Error uploading OVPN config: ' + err.message);
-            }
-        }
+        
 
         async function uploadImageFile(e) {
             const file = e.target.files[0];
