@@ -7813,9 +7813,9 @@ function runCode() {
                 const existingChats = await getProChats();
                 let changed = false;
                 
-                // PULL FROM BACKEND (skip chats the user deleted locally)
+                // PULL FROM BACKEND
                 existingChats.forEach(bc => {
-                    if (typeof isChatDeleted === 'function' && isChatDeleted(bc.id, bc.title)) return;
+                    if (!bc || !bc.id) return;
 
                     let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find((sn) =>
                         String(sn.id) === String(bc.id) || String(sn.name || sn.text || '').trim() === String(bc.title || '').trim()
