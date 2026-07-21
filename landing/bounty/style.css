@@ -3333,3 +3333,90 @@ body.ai-sidebar-open .home-view {
 
 
 
+
+/* Recon Tool Cards */
+.recon-tool-card {
+    display: flex;
+    align-items: stretch;
+    background: rgba(15, 15, 20, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: all 0.2s ease;
+    min-width: 140px;
+}
+
+.recon-tool-card:hover {
+    border-color: rgba(255, 255, 255, 0.15);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.recon-tool-card-face {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    cursor: pointer;
+    background: transparent;
+    transition: background 0.2s ease;
+}
+
+.recon-tool-card-face:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.recon-tool-card-icon {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+    padding: 4px;
+}
+
+.recon-tool-card-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 0 4px rgba(255,255,255,0.1));
+}
+
+.recon-tool-card-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-color);
+    letter-spacing: 0.5px;
+}
+
+.btn-recon-config-card {
+    width: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.3);
+    border: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-recon-config-card:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.accent-hover-blue:hover { box-shadow: inset 2px 0 0 #60a5fa; }
+.accent-hover-cyan:hover { box-shadow: inset 2px 0 0 #22d3ee; }
+.accent-hover-teal:hover { box-shadow: inset 2px 0 0 #2dd4bf; }
+.accent-hover-slate:hover { box-shadow: inset 2px 0 0 #94a3b8; }
+.accent-hover-pink:hover { box-shadow: inset 2px 0 0 #e879f9; }
+.accent-hover-yellow:hover { box-shadow: inset 2px 0 0 #facc15; }
+.accent-hover-orange:hover { box-shadow: inset 2px 0 0 #fb923c; }
+.accent-hover-red:hover { box-shadow: inset 2px 0 0 #f87171; }
+.accent-hover-green:hover { box-shadow: inset 2px 0 0 #4ade80; }
+.accent-hover-purple:hover { box-shadow: inset 2px 0 0 #c084fc; }
