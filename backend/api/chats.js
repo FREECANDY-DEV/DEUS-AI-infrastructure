@@ -134,13 +134,15 @@ router.get('/:id/commands', async (req, res) => {
 
 
 router.post('/', async (req, res) => {
-    const { title, folderId } = req.body;
+    const { title, folderId, parentChatId } = req.body;
     const timestampId = new Date().toISOString().replace(/[:.]/g, '-');
     const newChat = {
         id: timestampId,
         title: title || 'New Chat',
         folderId: folderId || 'default',
+        parentChatId: parentChatId || null,
         createdAt: new Date().toISOString(),
+        updatedAt: Date.now(),
         messages: []
     };
     await saveChat(newChat);
@@ -149,7 +151,7 @@ router.post('/', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
     const { id } = req.params;
-    const { messages, title, folderId } = req.body;
+    const { messages, title, folderId, parentChatId } = req.body;
     
     let chat = null;
     const chatPath = path.join(projectsDir, id, 'chat.json');
@@ -161,10 +163,12 @@ router.put('/:id', async (req, res) => {
         if (messages) chat.messages = messages;
         if (title) chat.title = title;
         if (folderId !== undefined) chat.folderId = folderId;
+        if (parentChatId !== undefined) chat.parentChatId = parentChatId;
+        chat.updatedAt = Date.now();
         await saveChat(chat);
         res.json(chat);
     } else {
-        const newChat = { id, messages: messages || [], title: title || 'New Chat', folderId: folderId || 'default', createdAt: new Date().toISOString() };
+        const newChat = { id, messages: messages || [], title: title || 'New Chat', folderId: folderId || 'default', parentChatId: parentChatId || null, createdAt: new Date().toISOString(), updatedAt: Date.now() };
         await saveChat(newChat);
         res.json(newChat);
     }

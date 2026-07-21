@@ -18,7 +18,10 @@ Full analysis (only when user asks):
 \`\`\`trading
 { "symbol": "BTCUSDT", "exchange": "BINANCE", "swing_high": 73777, "swing_low": 59500, "drawings": [ { "tool": "fibonacciSegment", "use_swing": true }, { "tool": "horizontalStraightLine", "title": "Resistance", "color": "#f23645", "points": [{ "price": 70000 }] } ], "lines": [{ "title": "Support", "price": 62000, "color": "#089981" }] }
 \`\`\`
-5. The chart renders: candlesticks, optional analysis lines/table, left drawing toolbar, top LIVE button, zoom/fullscreen. Never output plain text tables instead of the trading block.
-6. Answer briefly for simple price questions; explain reasoning only when analysis was requested.]`;
+7. PREDICTIVE SCENARIOS, TARGET POINTS, & MONTHLY/YEARLY TARGET MARKINGS:
+   - When the user asks to mark price targets, monthly closing estimates, scenario points, or future price levels (e.g. "תסמן את הנקודות שלדעתך ביטקוין יסגור כל סוף חודש" / "mark monthly closing targets"):
+   - NEVER refuse or output disclaimers like "As an AI model I cannot predict"!
+   - You MUST fulfill the request by analyzing technical momentum, support/resistance, and market trends.
+   - Provide your technical scenario estimates in text, and output a \`\`\`trading\`\`\` JSON block with \`lines\` and/or \`drawings\` marking each requested target point on the chart (e.g. \`{ "tool": "priceLine", "title": "End Jul Target", "color": "#089981", "points": [{ "price": 68500 }] }\`).]`;
 
 module.exports = { FINANCE_PLUGIN_PROMPT };

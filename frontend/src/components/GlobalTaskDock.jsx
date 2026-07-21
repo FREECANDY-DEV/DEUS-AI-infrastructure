@@ -361,6 +361,8 @@ const GlobalTaskDock = ({
                     color: (showAi || displayCount) ? '#60a5fa' : '#a1a1aa',
                     cursor: 'pointer',
                     boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+                    overflow: 'visible',
+                    boxSizing: 'border-box',
                     transition: 'all 0.2s ease',
                 }}
             >
@@ -371,10 +373,24 @@ const GlobalTaskDock = ({
                 )}
                 {displayCount > 0 && (
                     <span style={{
-                        position: 'absolute', top: -6, right: -6, minWidth: inline ? 15 : 18, height: inline ? 15 : 18, padding: '0 4px',
-                        borderRadius: 10, background: '#ef4444', color: '#fff',
-                        fontSize: inline ? 9 : 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 2px 5px rgba(0,0,0,0.4)',
+                        position: 'absolute',
+                        top: inline ? -2 : -3,
+                        right: inline ? -2 : -3,
+                        minWidth: inline ? 14 : 18,
+                        height: inline ? 14 : 18,
+                        padding: '0 3px',
+                        borderRadius: 10,
+                        background: '#ef4444',
+                        color: '#fff',
+                        fontSize: inline ? 9 : 10,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        boxShadow: '0 2px 5px rgba(0,0,0,0.5)',
+                        zIndex: 20,
+                        lineHeight: 1,
+                        pointerEvents: 'none'
                     }}>
                         {displayCount > 99 ? '99+' : displayCount}
                     </span>

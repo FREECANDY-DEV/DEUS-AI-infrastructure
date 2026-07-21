@@ -182,11 +182,27 @@ router.post('/:id/reject', async (req, res) => {
     const bodyPath = req.body?.path || req.body?.TargetFile || null;
     const id = resolveApproveId(req, req.params.id, bodyPath);
     if (!id) {
-        // Nothing staged (already resolved) — idempotent success so the client stops retrying.
+        if (bodyPath) {
+            try {
+                const fs = require('fs').promises;
+                const resolved = resolveInWorkspace(req, bodyPath, { permissions: req.body.permissions || 'system' });
+                if (resolved.ok) {
+                    await fs.unlink(resolved.targetPath);
+                }
+            } catch (_) {}
+        }
         return res.json({ ok: true, alreadyResolved: true });
     }
     const result = await rejectPendingWrite(id);
-    if (!result.ok) return res.json({ ok: true, alreadyResolved: true });
+    if (!result.ok && bodyPath) {
+        try {
+            const fs = require('fs').promises;
+            const resolved = resolveInWorkspace(req, bodyPath, { permissions: req.body.permissions || 'system' });
+            if (resolved.ok) {
+                await fs.unlink(resolved.targetPath);
+            }
+        } catch (_) {}
+    }
     res.json(result);
 });
 

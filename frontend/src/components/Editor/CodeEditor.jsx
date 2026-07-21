@@ -426,28 +426,9 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
               flushPendingStream();
               return;
             }
-            if (!res.ok || data.error) {
-                if (isMissingFileError(data.error)) {
-                    updateFileState(path, {
-                        content: now?.content || existing?.content || '',
-                        originalContent: now?.originalContent ?? '',
-                        isDiffMode: !!(now?.content || existing?.content),
-                        isPendingPreview: !!(now?.content || existing?.content),
-                        isLargeFile: false,
-                        largeFileMessage: '',
-                        isModified: false
-                    });
-                    flushPendingStream();
-                    return;
-                }
-                console.error(data.error);
-                updateFileState(path, {
-                    content: 'Unable to open file: ' + data.error,
-                    isLargeFile: false,
-                    largeFileMessage: '',
-                    isModified: false,
-                    isPendingPreview: false
-                });
+            if (!res.ok || data.error || data.existed === false) {
+                // File does not exist on disk and has no pending preview — close tab cleanly without showing error text
+                window.dispatchEvent(new CustomEvent('discard-preview-file', { detail: { path } }));
                 return;
             }
 
@@ -557,9 +538,14 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
     };
 
     const isPathAffectedByDeletion = (filePath, deletedPath, isDirectory) => {
-        if (!isDirectory) return filePath === deletedPath;
-        if (!deletedPath || deletedPath === '.') return true;
-        return filePath === deletedPath || filePath.startsWith(`${deletedPath}/`);
+        if (!filePath || !deletedPath) return false;
+        const normF = String(filePath).replace(/\\/g, '/').toLowerCase();
+        const normD = String(deletedPath).replace(/\\/g, '/').toLowerCase();
+        const baseF = normF.split('/').pop();
+        const baseD = normD.split('/').pop();
+        if (!isDirectory) return normF === normD || baseF === baseD;
+        if (!normD || normD === '.') return true;
+        return normF === normD || normF.startsWith(`${normD}/`);
     };
 
     const handleDiscardPreview = (e) => {
@@ -580,7 +566,18 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
             const next = { ...prev };
             Object.keys(next).forEach((filePath) => {
                 if (isPathAffectedByDeletion(filePath, path, isDirectory)) {
-                    delete next[filePath];
+                    const st = next[filePath];
+                    if (st?.isNewFile) {
+                        delete next[filePath];
+                    } else if (st) {
+                        next[filePath] = {
+                            ...st,
+                            content: st.originalContent || '',
+                            isDiffMode: false,
+                            isPendingPreview: false,
+                            isModified: false,
+                        };
+                    }
                 }
             });
             return next;
@@ -786,10 +783,10 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
               key={file.path}
               onClick={() => onSelectFile(file)}
               style={{
-                padding: '8px 16px',
+                padding: '4px 10px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
+                gap: '6px',
                 cursor: 'pointer',
                 background: activeFile.path === file.path ? 'var(--bg-primary)' : 'transparent',
                 borderTop: activeFile.path === file.path ? '2px solid var(--accent-primary)' : '2px solid transparent',
@@ -798,24 +795,24 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
               }}
             >
               <span style={{
-                fontSize: '14px',
+                fontSize: '12px',
                 whiteSpace: 'nowrap',
                 color: fileState.isNewFile || (file.pending && file.pendingKind === 'create')
                   ? '#4ade80'
                   : (fileState.isPendingPreview || file.pending)
                     ? '#f87171'
                     : undefined,
-                fontWeight: (file.pending || fileState.isPendingPreview) ? 650 : undefined,
+                fontWeight: (file.pending || fileState.isPendingPreview) ? 600 : undefined,
               }}>
                 {file.name}{(file.pending || fileState.isPendingPreview) ? ' •' : (isFileModified ? ' •' : '')}
               </span>
               <button 
                 onClick={(e) => { e.stopPropagation(); onCloseFile(file.path); }}
-                style={{ display: 'flex', alignItems: 'center', opacity: 0.6, padding: '2px' }}
+                style={{ display: 'flex', alignItems: 'center', opacity: 0.6, padding: '1px' }}
                 onMouseEnter={(e) => e.currentTarget.style.opacity = 1}
                 onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6}
               >
-                <X size={14} />
+                <X size={12} />
               </button>
             </div>
           );
@@ -891,37 +888,9 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
         </div>
       </div>
 
-      {activeState.isLargeFile && (
-        <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px', height: '100%', boxSizing: 'border-box' }}>
-          <div style={{ padding: '12px', borderRadius: 'var(--radius-md)', background: 'rgba(250, 204, 21, 0.12)', border: '1px solid rgba(250, 204, 21, 0.25)', color: 'var(--text-primary)', fontSize: '13px' }}>
-            {activeState.largeFileMessage || 'This file is too large to open fully in the editor. Showing a preview of the first portion instead.'}
-          </div>
-          <textarea
-            readOnly
-            value={activeState.content}
-            style={{
-              flex: 1,
-              width: '100%',
-              padding: '12px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-color)',
-              background: 'var(--bg-primary)',
-              color: 'var(--text-primary)',
-              fontFamily: 'JetBrains Mono, monospace',
-              fontSize: '13px',
-              lineHeight: '1.5',
-              resize: 'none',
-              overflow: 'auto',
-              whiteSpace: 'pre',
-              wordWrap: 'normal'
-            }}
-          />
-        </div>
-      )}
-      {!activeState.isLargeFile && (
-        <div
-          className={isNewFile ? 'deus-diff-new-file' : (isEditPending ? 'deus-diff-edit-file' : undefined)}
-          style={{
+      <div
+        className={isNewFile ? 'deus-diff-new-file' : (isEditPending ? 'deus-diff-edit-file' : undefined)}
+        style={{
             flex: 1,
             position: 'relative',
             background: isNewFile
@@ -951,7 +920,6 @@ const CodeEditor = ({ activeFile, openFiles, onCloseFile, onSelectFile, currentC
             options={STABLE_EDITOR_OPTIONS}
           />
         </div>
-      )}
     </div>
   );
 };

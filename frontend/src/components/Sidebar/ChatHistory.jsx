@@ -253,7 +253,7 @@ const ChatHistory = ({ onSelectChat, currentChatId }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {data.folders.map(folder => {
                     const isDropTarget = dragOverFolder === folder.id && draggingChatId;
-                    const folderChats = data.chats.filter(c => c.folderId === folder.id);
+                    const folderChats = data.chats.filter(c => c.folderId === folder.id && !c.parentChatId);
                     
                     return (
                         <div 

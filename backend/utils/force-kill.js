@@ -39,9 +39,9 @@ function forceKillByCommandNeedles(needles) {
             `$n='${safe}';` +
             `Get-CimInstance Win32_Process | Where-Object { ` +
             `$_.CommandLine -and ($_.CommandLine -like ('*'+$n+'*')) -and ` +
-            `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost|SearchHost)\\.exe$' ` +
+            `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost|SearchHost|node)\\.exe$' ` +
             `} | ForEach-Object { ` +
-            `try { taskkill /PID $_.ProcessId /T /F | Out-Null; $_.ProcessId } catch {} ` +
+            `try { taskkill /PID $_.ProcessId /T /F 2>$null | Out-Null; $_.ProcessId } catch {} ` +
             `}`;
         try {
             const out = execSync(

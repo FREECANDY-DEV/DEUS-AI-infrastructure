@@ -2159,7 +2159,11 @@ const noiseCanvas = document.getElementById('noiseCanvas');
         const handleSendChat = () => {
             if (isLoadingChat && activeChatController) {
                 activeChatController.abort();
-                return;
+                activeChatController = null;
+                isLoadingChat = false;
+                if (!chatInput.value.trim() && attachedFiles.length === 0) {
+                    return;
+                }
             }
             unlockSpeech();
             if ('speechSynthesis' in window && !isMuted) {
@@ -2786,6 +2790,8 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                         }
 
                         if (msgIndex !== -1) {
+                            const originalMessage = currentChatMessages[msgIndex];
+                            
                             currentChatMessages = currentChatMessages.slice(0, msgIndex);
                             chatHistoryContainer.innerHTML = '';
                             const tempLoading = isLoadingChat;
@@ -2795,6 +2801,11 @@ const addMessageToHistory = (role, text, time, attachments = [], options = {}) =
                             });
                             isLoadingChat = tempLoading;
                             saveActiveChat();
+
+                            if (originalMessage.attachments && originalMessage.attachments.length > 0) {
+                                attachedFiles = [...originalMessage.attachments];
+                                if (typeof updateAttachmentPreview === 'function') updateAttachmentPreview();
+                            }
 
                             chatInput.value = newText;
                             chatInput.dispatchEvent(new Event('input'));
@@ -7742,9 +7753,6 @@ function runCode() {
         };
         render();
 
-        // ══════════════════════════════════════════════════════════
-        //  PRO IDE BUTTON — Sync chats to backend then open /pro
-        // ══════════════════════════════════════════════════════════
         window.syncChatsToProIde = async function() {
             const API_BASE = window.location.origin;
             function convertMessages(landingMessages) {
@@ -7760,15 +7768,18 @@ function runCode() {
                     return data.chats || [];
                 } catch (e) { return []; }
             }
-            async function upsertChat(title, msgs, existingChats) {
+            async function upsertChat(note, msgs, existingChats) {
                 if (!msgs.length) return;
-                const existing = existingChats.find(c => c.title === title);
+                const title = note.name || 'Landing Chat';
+                const existing = existingChats.find(c => c.title === title || String(c.id) === String(note.id));
+                let returnedChat = null;
                 if (existing) {
-                    await fetch(`${API_BASE}/api/chats/${existing.id}`, {
+                    const res = await fetch(`${API_BASE}/api/chats/${existing.id}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ messages: msgs })
                     });
+                    returnedChat = await res.json();
                 } else {
                     const res = await fetch(`${API_BASE}/api/chats`, {
                         method: 'POST',
@@ -7777,12 +7788,16 @@ function runCode() {
                     });
                     const created = await res.json();
                     if (created.id) {
-                        await fetch(`${API_BASE}/api/chats/${created.id}`, {
+                        const putRes = await fetch(`${API_BASE}/api/chats/${created.id}`, {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ messages: msgs })
                         });
+                        returnedChat = await putRes.json();
                     }
+                }
+                if (returnedChat && returnedChat.updatedAt) {
+                    note.updatedAt = returnedChat.updatedAt;
                 }
             }
             
@@ -7794,7 +7809,7 @@ function runCode() {
                 
                 // PULL FROM BACKEND (skip chats the user deleted locally)
                 existingChats.forEach(bc => {
-                    if (isChatDeleted(bc.id, bc.title)) return;
+                    if (typeof isChatDeleted === 'function' && isChatDeleted(bc.id, bc.title)) return;
 
                     let existing = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).find((sn) =>
                         String(sn.id) === String(bc.id) || String(sn.name || sn.text || '').trim() === String(bc.title || '').trim()
@@ -7805,6 +7820,7 @@ function runCode() {
                             name: bc.title || 'Pro IDE Chat',
                             text: bc.title || 'Pro IDE Chat',
                             createdAt: bc.createdAt || new Date().toISOString(),
+                            updatedAt: bc.updatedAt || 0,
                             isArchived: false,
                             isConfiguring: false,
                             x: 100 + Math.random() * (window.innerWidth/2 || 200),
@@ -7824,20 +7840,36 @@ function runCode() {
                         existing.createdAt = bc.createdAt;
                         changed = true;
                     }
-                    if (bc.messages && bc.messages.length > (existing.messages?.length || 0)) {
+                    
+                    const backendUpdatedAt = bc.updatedAt || 0;
+                    const localUpdatedAt = existing.updatedAt || 0;
+
+                    if (backendUpdatedAt > localUpdatedAt || (!existing.messages?.length && bc.messages?.length)) {
                         existing.messages = bc.messages.map(m => ({
                             role: m.role === 'assistant' ? 'ai' : 'user',
                             text: m.content || '',
                             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                             attachments: []
                         }));
+                        existing.updatedAt = backendUpdatedAt;
                         changed = true;
+
+                        // Live UI update if this note is the active chat window
+                        if (typeof activeNoteID !== 'undefined' && String(activeNoteID) === String(existing.id)) {
+                            if (typeof currentChatMessages !== 'undefined') {
+                                currentChatMessages = JSON.parse(JSON.stringify(existing.messages));
+                                if (typeof renderChatWindow === 'function') {
+                                    renderChatWindow();
+                                    if (typeof scrollToBottom === 'function') scrollToBottom();
+                                }
+                            }
+                        }
                     }
                 });
                 
                 if (changed && typeof stickyNotes !== 'undefined') {
-                    dedupeStickyNotes();
-                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
+                    if (typeof dedupeStickyNotes === 'function') dedupeStickyNotes();
+                    if (typeof deusStorage !== 'undefined') deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                     if (typeof renderRecentConversations === 'function' && document.getElementById('recentConversationsOutside')) {
                         renderRecentConversations();
                     }
@@ -7845,21 +7877,34 @@ function runCode() {
 
                 // PUSH TO BACKEND
                 const notes = (typeof stickyNotes !== 'undefined' ? stickyNotes : []).filter((n) =>
-                    !n.isArchived && !isChatDeleted(n.id, n.name || n.text)
+                    !n.isArchived && (typeof isChatDeleted !== 'function' || !isChatDeleted(n.id, n.name || n.text))
                 );
                 for (const note of notes) {
-                    const msgs = convertMessages(note.messages);
-                    await upsertChat(note.name || 'Landing Chat', msgs, existingChats);
+                    const bc = existingChats.find(c => c.title === (note.name || 'Landing Chat') || String(c.id) === String(note.id));
+                    const backendUpdatedAt = bc ? (bc.updatedAt || 0) : 0;
+                    const localUpdatedAt = note.updatedAt || 0;
+                    
+                    if (!bc || localUpdatedAt >= backendUpdatedAt) {
+                        const msgs = convertMessages(note.messages);
+                        await upsertChat(note, msgs, existingChats);
+                    }
                 }
-                if (typeof currentChatMessages !== 'undefined' && currentChatMessages.length > 0) {
-                    if (typeof activeNoteID !== 'undefined' && activeNoteID) {
-                        const activeNote = notes.find(n => String(n.id) === String(activeNoteID));
-                        if (activeNote) {
-                            const title = activeNote.name || 'Current Chat';
+                
+                if (typeof currentChatMessages !== 'undefined' && currentChatMessages.length > 0 && typeof activeNoteID !== 'undefined' && activeNoteID) {
+                    const activeNote = notes.find(n => String(n.id) === String(activeNoteID));
+                    if (activeNote) {
+                        const bc = existingChats.find(c => String(c.id) === String(activeNote.id));
+                        const backendUpdatedAt = bc ? (bc.updatedAt || 0) : 0;
+                        const localUpdatedAt = activeNote.updatedAt || 0;
+                        if (!bc || localUpdatedAt >= backendUpdatedAt) {
                             const msgs = convertMessages(currentChatMessages);
-                            await upsertChat(title, msgs, existingChats);
+                            await upsertChat(activeNote, msgs, existingChats);
                         }
                     }
+                }
+                
+                if (typeof deusStorage !== 'undefined' && typeof stickyNotes !== 'undefined') {
+                    deusStorage.setItem('deus_sticky_notes', JSON.stringify(stickyNotes));
                 }
             } catch (err) {
                 console.error('[PRO Auto-Sync]', err);

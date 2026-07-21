@@ -105,10 +105,45 @@ function translateForPowerShell(command) {
     return acc;
 }
 
+function getAugmentedEnv() {
+    let pathVar = process.env.PATH || process.env.Path || '';
+    if (os.platform() === 'win32') {
+        const userProfile = process.env.USERPROFILE || ('C:\\Users\\' + (process.env.USERNAME || 'emilt'));
+        const extraPaths = [
+            path.join(userProfile, '.cargo', 'bin'),
+            path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python311'),
+            path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python310'),
+            path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python312'),
+            path.join(userProfile, 'AppData', 'Local', 'Programs', 'Python', 'Python39'),
+            'C:\\Program Files\\Go\\bin',
+            'C:\\Program Files\\Git\\bin',
+            'C:\\Program Files\\Git\\cmd',
+            'C:\\msys64\\ucrt64\\bin',
+            'C:\\msys64\\mingw64\\bin',
+            'C:\\Program Files\\dotnet',
+        ];
+        for (const p of extraPaths) {
+            if (!pathVar.toLowerCase().includes(p.toLowerCase())) {
+                try {
+                    if (fs.existsSync(p)) pathVar = `${p};${pathVar}`;
+                } catch (_) {}
+            }
+        }
+    }
+    return {
+        ...process.env,
+        PATH: pathVar,
+        Path: pathVar,
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1',
+        MPLBACKEND: 'TkAgg'
+    };
+}
+
 function buildShellSpawn(command, cwd, shellType) {
     const platform = os.platform();
     const shell = normalizeShellType(shellType);
-    const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
+    const env = getAugmentedEnv();
     const baseOptions = { cwd, env, windowsHide: platform === 'win32' };
 
     if (platform === 'win32') {

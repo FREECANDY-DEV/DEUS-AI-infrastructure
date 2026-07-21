@@ -127,12 +127,14 @@ module.exports = (app) => {
 
         function startPty() {
             try {
+                const { getAugmentedEnv } = require('../shell');
+                const ptyEnv = getAugmentedEnv ? getAugmentedEnv() : { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
                 session.ptyProcess = pty.spawn(shell, args, {
                     name: 'xterm-color',
                     cols: 80,
                     rows: 24,
                     cwd: workspaceRoot,
-                    env: process.env
+                    env: ptyEnv
                 });
 
                 session.ptyProcess.onData((data) => {
@@ -209,9 +211,49 @@ module.exports = (app) => {
             activeWebSockets.delete(ws);
             session.ws = null; // Detach, do NOT kill
             // Note: If you want to clean up totally dead sessions, you'd add a timeout here, 
-            // but Tmux style means they live forever until manually killed.
         });
     });
 };
 
+const getPtyTasks = (chatFilter = null) => {
+    const list = [];
+    if (!ptySessions) return list;
+    for (const [paneId, session] of ptySessions.entries()) {
+        if (!session || !session.ptyProcess) continue;
+        const parts = paneId.split('-');
+        const cId = parts[0];
+        if (chatFilter && cId && cId !== 'default' && String(cId) !== String(chatFilter)) continue;
+        
+        const buf = session.buffer || '';
+        let cmd = session.lastCommand || 'Terminal Session';
+        
+        const lines = buf.trim().split(/\r?\n/);
+        for (let i = lines.length - 1; i >= 0; i--) {
+            const line = lines[i].trim();
+            const cmdMatch = line.match(/(?:python|node|npm|flask|vite|yarn|pnpm|npx)\s+[^\r\n$]+/i);
+            if (cmdMatch) {
+                cmd = cmdMatch[0].replace(/[\r\n]/g, '').trim();
+                break;
+            }
+        }
+
+        list.push({
+            id: `pty-${paneId}`,
+            command: cmd,
+            cwd: session.cwd || '',
+            startTime: session.startTime || new Date().toISOString(),
+            status: 'running',
+            pid: session.ptyProcess.pid || null,
+            source: 'terminal',
+            chatId: cId || null,
+            output: buf,
+            lastOutput: buf.substring(Math.max(0, buf.length - 2000)),
+            kind: 'terminal'
+        });
+    }
+    return list;
+};
+
 module.exports.activeWebSockets = activeWebSockets;
+module.exports.ptySessions = ptySessions;
+module.exports.getPtyTasks = getPtyTasks;

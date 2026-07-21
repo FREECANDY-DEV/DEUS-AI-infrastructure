@@ -120,9 +120,9 @@ const Sidebar = ({ onOpenFile, workspacePath, onChangeWorkspace, onSelectChat, c
                  </button>
              </div>
          </div>
-         <div style={{ fontSize: '13px', color: 'var(--text-primary)', wordBreak: 'break-all', fontWeight: 500 }} className="animate-fade-in">
-             {workspacePath || 'No Workspace Selected'}
-         </div>
+          <div style={{ fontSize: '11px', color: 'var(--text-secondary)', wordBreak: 'break-all', fontWeight: 450, fontFamily: 'monospace', opacity: 0.85, lineHeight: 1.3 }} className="animate-fade-in">
+              {workspacePath || 'No Workspace Selected'}
+          </div>
 
          {currentChatId && (
             <>

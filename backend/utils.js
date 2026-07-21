@@ -14,6 +14,17 @@ const getChatIdFromReq = (req) => {
 };
 
 const getSandboxRoot = (chatId) => {
+    // If this chat is a sub-agent, use its parent's code directory
+    try {
+        const chatJsonPath = path.join(projectsDir, chatId, 'chat.json');
+        if (fs.existsSync(chatJsonPath)) {
+            const chatMeta = JSON.parse(fs.readFileSync(chatJsonPath, 'utf8'));
+            if (chatMeta && chatMeta.parentChatId) {
+                return getSandboxRoot(chatMeta.parentChatId);
+            }
+        }
+    } catch (_) {}
+
     const root = path.resolve(projectsDir, chatId, 'code');
     if (!fs.existsSync(root)) {
         fs.mkdirSync(root, { recursive: true });
@@ -26,8 +37,17 @@ const getWorkspaceMetaPath = (chatId) => path.join(projectsDir, chatId, 'workspa
 const readWorkspaceMeta = (chatId) => {
     try {
         const metaPath = getWorkspaceMetaPath(chatId);
-        if (!fs.existsSync(metaPath)) return null;
-        return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (fs.existsSync(metaPath)) return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+
+        // If no workspace meta, check if it's a sub-agent and inherit parent's meta
+        const chatJsonPath = path.join(projectsDir, chatId, 'chat.json');
+        if (fs.existsSync(chatJsonPath)) {
+            const chatMeta = JSON.parse(fs.readFileSync(chatJsonPath, 'utf8'));
+            if (chatMeta && chatMeta.parentChatId) {
+                return readWorkspaceMeta(chatMeta.parentChatId);
+            }
+        }
+        return null;
     } catch (_) {
         return null;
     }
@@ -228,7 +248,24 @@ const tryParseToolJson = (jsonStr) => {
     for (const attempt of attempts) {
         try {
             const parsed = JSON.parse(attempt);
-            if (parsed && parsed.name && parsed.arguments !== undefined) return parsed;
+            if (parsed && typeof parsed === 'object') {
+                const name = parsed.name || parsed.tool || parsed.action || parsed.function;
+                let args = parsed.arguments || parsed.args || parsed.parameters || parsed.params;
+                
+                // If arguments were flattened into the root JSON object
+                if (!args && name) {
+                    const clone = { ...parsed };
+                    delete clone.name; delete clone.tool; delete clone.action; delete clone.function;
+                    args = clone;
+                }
+                
+                if (name && typeof name === 'string') {
+                    return {
+                        name,
+                        arguments: args || {}
+                    };
+                }
+            }
         } catch (_) { /* try next */ }
     }
     return null;

@@ -57,7 +57,7 @@ const STATUS_UI = {
  */
 const PlanChecklist = ({ toolCalls = [], pendingApproval = false, toolStatuses = {} }) => {
     const steps = toolCalls.filter((t) => t && t.function && t.function.name);
-    if (steps.length < 2) return null;
+    if (steps.length < 1) return null;
 
     const statuses = steps.map((t) => stepStatus(t, { pendingApproval, toolStatuses }));
     const done = statuses.filter((s) => s === 'done').length;
@@ -65,22 +65,24 @@ const PlanChecklist = ({ toolCalls = [], pendingApproval = false, toolStatuses =
     const allDone = done === total;
 
     return (
-        <div
+        <details
             dir="ltr"
             style={{
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid rgba(255,255,255,0.12)',
                 borderRadius: 9,
-                background: 'rgba(255,255,255,0.02)',
+                background: 'rgba(255,255,255,0.03)',
                 overflow: 'hidden',
+                marginTop: 8,
                 marginBottom: 8,
             }}
         >
-            <div style={{
-                display: 'flex', alignItems: 'center', gap: 7, padding: '7px 11px',
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
+            <summary style={{
+                display: 'flex', alignItems: 'center', gap: 7, padding: '8px 12px',
+                background: 'rgba(255,255,255,0.04)', cursor: 'pointer',
+                outline: 'none', userSelect: 'none', listStyle: 'none'
             }}>
                 <ListChecks size={13} color={allDone ? '#4ade80' : '#60a5fa'} />
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.03em', color: '#d4d4d8' }}>Plan</span>
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.03em', color: '#d4d4d8' }}>AI Execution Plan</span>
                 <span style={{
                     marginLeft: 'auto', fontSize: 10, fontWeight: 700,
                     color: allDone ? '#4ade80' : '#71717a',
@@ -88,15 +90,15 @@ const PlanChecklist = ({ toolCalls = [], pendingApproval = false, toolStatuses =
                 }}>
                     {done}/{total}
                 </span>
-            </div>
-            <div style={{ padding: '4px 0' }}>
+            </summary>
+            <div style={{ padding: '6px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                 {steps.map((t, i) => {
                     const st = statuses[i];
                     const { Icon, color, spin } = STATUS_UI[st];
                     const { text } = stepLabel(t);
                     return (
                         <div key={t.id || i} style={{
-                            display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px',
+                            display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px',
                             opacity: st === 'skipped' ? 0.55 : 1,
                         }}>
                             <Icon
@@ -117,7 +119,7 @@ const PlanChecklist = ({ toolCalls = [], pendingApproval = false, toolStatuses =
                     );
                 })}
             </div>
-        </div>
+        </details>
     );
 };
 

@@ -462,15 +462,13 @@ const ActionBar = ({ isUser, content, onCopy, onDelete, onEdit, onRewind, ttsEna
     };
     // Stop any speech if this bubble unmounts
     useEffect(() => () => { if (speaking && window.speechSynthesis) window.speechSynthesis.cancel(); }, [speaking]);
-    const btnStyle = { padding: '6px', color: 'var(--text-muted)', background: 'transparent', borderRadius: '4px', display: 'flex', alignItems: 'center', transition: 'all 0.15s', opacity: 1, border: 'none', cursor: 'pointer' };
+    const btnStyle = { padding: '4px', color: 'var(--text-muted)', background: 'transparent', borderRadius: '4px', display: 'flex', alignItems: 'center', transition: 'all 0.15s', opacity: 1, border: 'none', cursor: 'pointer' };
     return (
         <div 
             style={{ 
-                display: 'flex', gap: '6px', opacity: 0, transition: 'opacity 0.15s', position: 'absolute', 
-                top: isUser ? '50%' : '-16px', 
-                transform: isUser ? 'translateY(-50%)' : 'none',
-                right: isUser ? 'calc(100% + 12px)' : '8px', 
-                background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '4px 6px', boxShadow: '0 4px 12px rgba(0,0,0,0.4)', zIndex: 20 
+                display: 'flex', gap: '4px', opacity: 0, transition: 'opacity 0.15s',
+                marginTop: '4px',
+                alignSelf: isUser ? 'flex-end' : 'flex-start',
             }} 
             className="msg-actions"
         >
@@ -732,27 +730,19 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 {isUser ? <User size={14} color="var(--bg-primary)" /> : (isSystem ? <Wrench size={14} color="var(--bg-primary)" /> : <Cpu size={14} />)}
             </div>
 
-            <div
-                className={!isUser && !isSystem ? 'msg-content-bubble' : undefined}
-                style={{
-                color: 'var(--text-primary)',
-                padding: isUser ? '10px 14px' : '4px 0',
-                background: isUser ? 'var(--bg-tertiary)' : 'transparent',
-                borderRadius: 'var(--radius-md)', fontSize: '14px',
-                lineHeight: '1.6', wordBreak: 'break-word', maxWidth: '85%',
-                minWidth: 0,
-                display: 'flex', flexDirection: 'column', gap: '6px',
-                position: 'relative'
-            }}>
-                {/* Hover action bar */}
-                <ActionBar
-                    isUser={isUser}
-                    content={msg.content}
-                    ttsEnabled={ttsEnabled}
-                    onDelete={() => onDelete(idx)}
-                    onEdit={isUser ? () => { setEditing(true); setEditText(msg.content); } : null}
-                    onRewind={() => onRewind(idx)}
-                />
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: isUser ? 'flex-end' : 'flex-start', maxWidth: '85%', minWidth: 0, gap: '4px' }}>
+                <div
+                    className={!isUser && !isSystem ? 'msg-content-bubble' : undefined}
+                    style={{
+                        color: 'var(--text-primary)',
+                        padding: isUser ? '10px 14px' : '4px 0',
+                        background: isUser ? 'var(--bg-tertiary)' : 'transparent',
+                        borderRadius: 'var(--radius-md)', fontSize: '14px',
+                        lineHeight: '1.6', wordBreak: 'break-word',
+                        display: 'flex', flexDirection: 'column', gap: '6px',
+                        position: 'relative'
+                    }}
+                >
 
                 {/* Sent time + total response time */}
                 {(msgTime || msg.responseTime) && (
@@ -790,14 +780,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                     </div>
                 )}
 
-                {/* Cursor-style plan / todo checklist synthesised from the agent's steps */}
-                {toolCalls.length > 1 && (
-                    <PlanChecklist
-                        toolCalls={toolCalls}
-                        pendingApproval={msg.pendingApproval}
-                        toolStatuses={toolStatuses}
-                    />
-                )}
+
 
                 {/* Tool calls expandable — in AI emission order */}
                 {toolCalls.length > 0 && (
@@ -899,8 +882,8 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                             }
 
                             const toolStatus = toolStatuses?.[t.id] || t.status;
-                            const isRunning = toolStatus === 'running' || (liveToolOutput?.[t.id] && toolStatus !== 'completed');
-                            const isCompleted = toolStatus === 'completed';
+                            const isCompleted = toolStatus === 'completed' || t.result !== undefined;
+                            const isRunning = (toolStatus === 'running' || (liveToolOutput?.[t.id] && toolStatus !== 'completed')) && t.result === undefined;
 
                             // Design-matched approval cards (one at a time)
                             if (msg.pendingApproval && !t.userAction && t.result === undefined) {
@@ -1013,7 +996,7 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                                                         <div style={{ width: 9, height: 9, borderRadius: '50%', background: '#22c55e' }} />
                                                     </div>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                        {!isCompleted && !msg.pendingApproval && (
+                                                        {isRunning && !isCompleted && !msg.pendingApproval && (
                                                             <button 
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
@@ -1138,7 +1121,14 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                     </div>
                 )}
                 
-                {/* Thinking Process */}
+                {/* Cursor-style plan / todo checklist synthesised from the agent's steps (placed at the bottom before summary) */}
+                {toolCalls.length >= 1 && (
+                    <PlanChecklist
+                        toolCalls={toolCalls}
+                        pendingApproval={msg.pendingApproval}
+                        toolStatuses={toolStatuses}
+                    />
+                )}
                 {parsed.thinking && (
                     <details style={{ borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', overflow: 'hidden', background: 'var(--bg-tertiary)', marginBottom: '8px' }}>
                         <summary style={{ padding: '6px 10px', fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', outline: 'none' }}>
@@ -1254,6 +1244,17 @@ const MessageBubble = ({ msg, idx, liveToolOutput, toolStatuses, toolTimings, on
                 {!isUser && !isSystem && ttsEnabled && parsed.actualContent && parsed.actualContent.trim() && (
                     <TtsControls text={parsed.actualContent} />
                 )}
+                </div>
+
+                {/* Hover action bar */}
+                <ActionBar
+                    isUser={isUser}
+                    content={msg.content}
+                    ttsEnabled={ttsEnabled}
+                    onDelete={() => onDelete(idx)}
+                    onEdit={isUser ? () => { setEditing(true); setEditText(msg.content); } : null}
+                    onRewind={() => onRewind(idx)}
+                />
             </div>
         </div>
     );
@@ -1295,7 +1296,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
     });
     const [showToolConfig, setShowToolConfig] = useState(false);
     const [allowedTools, setAllowedTools] = useState(['read_file', 'write_file', 'create_folder', 'move_file', 'run_terminal_command', 'list_files', 'delete_file']);
-    const [systemAccess, setSystemAccess] = useState(true);
+    const [systemAccess, setSystemAccess] = useState(false);
     const [showRoleMenu, setShowRoleMenu] = useState(false);
     const [showModelMenu, setShowModelMenu] = useState(false);
     
@@ -1643,8 +1644,40 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         }
     }, [chatId]);
 
-    const scrollToBottom = () => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    useEffect(() => {
+        const handleDebugEvent = (e) => {
+            if (e?.detail?.text) {
+                setInput(prev => prev ? `${prev}\n\n${e.detail.text}` : e.detail.text);
+                setTimeout(() => {
+                    const inputEl = document.querySelector('.chat-input-textarea, textarea');
+                    if (inputEl) {
+                        inputEl.focus();
+                        inputEl.scrollTop = inputEl.scrollHeight;
+                    }
+                }, 100);
+            }
+        };
+        window.addEventListener('send-debug-terminal', handleDebugEvent);
+        return () => window.removeEventListener('send-debug-terminal', handleDebugEvent);
+    }, []);
+
+    const userScrolledUpRef = useRef(false);
+    const [showScrollBottomBtn, setShowScrollBottomBtn] = useState(false);
+
+    const scrollToBottom = (force = false) => {
+        if (force || !userScrolledUpRef.current) {
+            messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }
+    };
     useEffect(() => { scrollToBottom(); }, [messages, loading]);
+
+    const handleMessagesScroll = (e) => {
+        const el = e.target;
+        if (!el) return;
+        const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        userScrolledUpRef.current = !isNearBottom;
+        setShowScrollBottomBtn(!isNearBottom);
+    };
     
     const saveModelToConfig = async (newModel) => {
         try {
@@ -1689,9 +1722,22 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
         triggerGeneration(updated, chatId);
     };
 
-    const handleRewind = (idx) => {
-        if (!window.confirm('Rewind conversation to this message? All messages after this will be removed.')) return;
-        const rewound = messages.slice(0, idx + 1);
+    const handleRewind = async (idx) => {
+        if (!window.confirm('Rewind conversation to this message? All created, modified, or deleted files after this point will be reverted.')) return;
+        const removedMessages = messages.slice(idx);
+        const rewound = messages.slice(0, idx);
+        
+        try {
+            await fetch('http://localhost:3001/api/chat/rewind', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                body: JSON.stringify({ removedMessages, chatId }),
+            });
+            setTimeout(() => window.dispatchEvent(new CustomEvent('workspace-changed')), 150);
+        } catch (e) {
+            console.error('Failed to revert files on rewind:', e);
+        }
+
         setMessages(rewound);
         saveMessages(rewound);
     };
@@ -1890,6 +1936,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 currentText += parsed.content;
                                 
                                 let displayContent = cleanAssistantDisplayContent(currentText);
+
+                                const previewMatch = displayContent.match(/\[DEUS_PREVIEW_URL:\s*(.+?)\]/);
+                                if (previewMatch) {
+                                    window.dispatchEvent(new CustomEvent('open-preview-url', { detail: previewMatch[1].trim() }));
+                                    currentText = currentText.replace(previewMatch[0], '');
+                                    displayContent = displayContent.replace(previewMatch[0], '');
+                                }
+
                                 if (/<tool>/i.test(currentText)) {
                                     displayContent = (displayContent || currentText.replace(/<tool>[\s\S]*$/, '').trim()) + '\n\n*Preparing tools...*';
                                 }
@@ -1956,6 +2010,10 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (preview) {
                                     ensurePreviewFileOpen(preview.path, onOpenFile);
                                     dispatchPreviewStreaming(preview.path, preview.content);
+                                    if (preview.path.endsWith('.html')) {
+                                        const fileBasename = preview.path.split(/[/\\]/).pop();
+                                        window.dispatchEvent(new CustomEvent('open-preview-url', { detail: `http://localhost:3001/workspace/${fileBasename}` }));
+                                    }
                                 }
                             } else if (parsed.type === 'finish') {
                                 streamFinished = true;
@@ -2111,6 +2169,12 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                         t.pendingWriteId = t.pendingWriteId || t.id;
                                     }
                                     openFilePreviewFromTool(t, onOpenFile);
+                                    if (t.result && typeof t.result === 'string' && t.result.includes('[DEUS_PREVIEW_URL:')) {
+                                        const match = t.result.match(/\[DEUS_PREVIEW_URL:\s*([^\]]+)\]/);
+                                        if (match && match[1]) {
+                                            window.dispatchEvent(new CustomEvent('open-preview-url', { detail: match[1] }));
+                                        }
+                                    }
                                     if (FILE_WRITE_TOOLS.includes(t.function?.name) && isFileWriteSuccess(t.result)) {
                                         acceptPreviewFile(t);
                                         window.dispatchEvent(new CustomEvent('workspace-changed'));
@@ -2489,14 +2553,22 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 tool.result = 'Error: User rejected the tool call.';
                 if (isFileWrite) {
                     const pid = tool.pendingWriteId || tool.id;
+                    const args = parseToolArgs(tool.function?.arguments);
+                    const bodyPath = args.path || args.TargetFile || null;
                     if (pid && !options.alreadyCommitted) {
                         await fetch(`http://localhost:3001/api/pending-writes/${encodeURIComponent(pid)}/reject`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'x-chat-id': chatId || '' },
+                            body: JSON.stringify({ path: bodyPath, chatId })
                         }).catch(() => {});
                     }
-                    // Defer Monaco discard so DiffEditor can detach cleanly
-                    setTimeout(() => discardPreviewFile(tool), 0);
+                    // Defer Monaco discard so DiffEditor can detach cleanly and tab closes immediately
+                    setTimeout(() => {
+                        discardPreviewFile(tool);
+                        if (bodyPath) {
+                            window.dispatchEvent(new CustomEvent('discard-preview-file', { detail: { path: bodyPath } }));
+                        }
+                    }, 0);
                     setCursorPendingWrites(prev => prev.filter(x => String(x.id) !== String(pid)));
                 }
             } else if (isFileWrite && options.alreadyCommitted) {
@@ -2524,8 +2596,16 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 setCursorPendingWrites(prev => prev.filter(x => String(x.id) !== String(tool.pendingWriteId || tool.id)));
             } else {
                 // Approved system/command — leave result undefined so backend executes it
-                // (do not auto-open the bottom terminal)
                 tool.result = undefined;
+                if (isTerminalTool) {
+                    window.dispatchEvent(new CustomEvent('open-terminal'));
+                    const args = parseToolArgs(tool.function.arguments);
+                    if (args.command || args.CommandLine || args.cmd) {
+                        setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('send-terminal-command', { detail: { command: args.command || args.CommandLine || args.cmd } }));
+                        }, 150);
+                    }
+                }
             }
 
             calls[toolIdx] = tool;
@@ -2556,8 +2636,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 }, 50);
             }
 
-            // Continue only when: (1) a command needs backend execution, or (2) the queue is empty.
-            // Approving file 1/5 must NOT continue / run installs early.
+            // Continue when: (1) a command needs backend execution, (2) approved queue finishes, or (3) tool is rejected (AI acknowledges rejection)
             const needsBackendExec = action === 'approved' && !isFileWrite && tool.result === undefined;
             const shouldContinue = needsBackendExec || (action === 'approved' && !hasMore) || (action === 'rejected' && !hasMore);
             if (shouldContinue) {
@@ -2598,13 +2677,14 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.idea) {
-                setInput(data.idea);
+                setInput(prev => prev ? `${prev}\n${data.idea}` : data.idea);
             } else {
-                // Connected AI unavailable — fall back to a static idea so the button still helps
-                setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)]);
+                const randomIdea = promptIdeas[Math.floor(Math.random() * promptIdeas.length)];
+                setInput(prev => prev ? `${prev}\n${randomIdea}` : randomIdea);
             }
         } catch (_) {
-            setInput(promptIdeas[Math.floor(Math.random() * promptIdeas.length)]);
+            const randomIdea = promptIdeas[Math.floor(Math.random() * promptIdeas.length)];
+            setInput(prev => prev ? `${prev}\n${randomIdea}` : randomIdea);
         } finally {
             // Keep the loading circle visible for at least ~450ms so it never just flashes.
             const wait = Math.max(0, 450 - (Date.now() - startedAt));
@@ -2764,22 +2844,26 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative', backgroundColor: '#050507' }}>
+            <div style={{ flex: 1, position: 'relative', overflow: 'hidden', backgroundColor: '#050507', display: 'flex', flexDirection: 'column' }}>
                 <div id="asciiBackgroundPattern" aria-hidden="true" style={{ display: 'none' }}></div>
+                {/* Fixed background layer — stays stationary when scrolling messages */}
                 <div id="chatPatternBg" className="chat-pattern-bg" aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', opacity: messages.length === 0 ? 1 : 0.5, overflow: 'hidden', transition: 'opacity 0.5s' }}>
                     <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, #000 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 80%, #000 100%)', zIndex: 2 }}></div>
                 </div>
-                {!chatId && (
-                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px', zIndex: 1 }}>
-                        <p style={{ fontSize: '14px' }}>Select or create a chat history to begin.</p>
-                    </div>
-                )}
 
                 {chatId && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: messages.length === 0 ? 1 : 0.4, transition: 'opacity 0.5s', pointerEvents: 'none', zIndex: 0 }}>
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: messages.length === 0 ? 1 : 0.35, transition: 'opacity 0.5s', pointerEvents: 'none', zIndex: 0 }}>
                         <AsciiBackground />
                     </div>
                 )}
+
+                {/* Scrollable messages container */}
+                <div onScroll={handleMessagesScroll} style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '16px', display: 'flex', flexDirection: 'column', gap: '20px', position: 'relative', zIndex: 1 }}>
+                    {!chatId && (
+                        <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '40px', zIndex: 1 }}>
+                            <p style={{ fontSize: '14px' }}>Select or create a chat history to begin.</p>
+                        </div>
+                    )}
 
                 {(() => {
                     const totalPendingQueue = collectPendingApprovalQueue();
@@ -2826,6 +2910,38 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 )}
                 <div ref={messagesEndRef} />
             </div>
+
+            {showScrollBottomBtn && (
+                <button
+                    onClick={() => {
+                        userScrolledUpRef.current = false;
+                        setShowScrollBottomBtn(false);
+                        scrollToBottom(true);
+                    }}
+                    style={{
+                        position: 'absolute',
+                        bottom: '90px',
+                        right: '24px',
+                        zIndex: 100,
+                        background: 'var(--bg-tertiary)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-primary)',
+                        borderRadius: '50%',
+                        width: '34px',
+                        height: '34px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
+                        transition: 'all 0.2s ease',
+                    }}
+                    title="Scroll to bottom"
+                >
+                    <ChevronDown size={18} />
+                </button>
+            )}
+        </div>
 
             <div style={{ padding: '16px', position: 'relative', overflow: 'visible', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {/* Sticky fallback only for pending files not already shown in a message */}
@@ -2996,15 +3112,15 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     display: 'flex', flexDirection: 'column', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)',
                     borderRadius: 'var(--radius-md)', position: 'relative'
                 }}>
-                    <div className="chat-toolbar-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '8px 12px', background: 'rgba(0,0,0,0.2)', borderTopLeftRadius: 'var(--radius-md)', borderTopRightRadius: 'var(--radius-md)', borderBottom: '1px solid var(--border-color)', position: 'relative', zIndex: 200 }}>
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
+                    <div className="chat-toolbar-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap', gap: '6px', padding: '6px 10px', background: 'rgba(0,0,0,0.2)', borderTopLeftRadius: 'var(--radius-md)', borderTopRightRadius: 'var(--radius-md)', borderBottom: '1px solid var(--border-color)', position: 'relative', zIndex: 200 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'nowrap' }}>
                             {/* Role selector */}
                             <div style={{ position: 'relative', zIndex: 100 }}>
                                 <button
                                     onClick={() => { setShowRoleMenu(!showRoleMenu); setShowModelMenu(false); setShowShellMenu(false); }}
-                                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--text-secondary)', background: 'var(--bg-secondary)', padding: '4px 6px', borderRadius: 'var(--radius-sm)' }}
+                                    style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '11px', fontWeight: 500, color: 'var(--text-secondary)', background: 'var(--bg-secondary)', padding: '3px 6px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
                                 >
-                                    <span className="toolbar-text" style={{ maxWidth: '70px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{role}</span> <ChevronDown size={12} />
+                                    <span className="toolbar-text" style={{ maxWidth: '65px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{role}</span> <ChevronDown size={11} />
                                 </button>
                                 {showRoleMenu && (
                                     <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: '8px', zIndex: 1000, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '4px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '120px', boxShadow: '0 4px 12px rgba(0,0,0,0.5)' }}>
@@ -3023,16 +3139,16 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                             <div style={{ position: 'relative', zIndex: 100 }}>
                                 <button
                                     onClick={() => { setSystemAccess(!systemAccess); }}
-                                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: systemAccess ? 'var(--danger)' : 'var(--text-secondary)', background: 'var(--bg-secondary)', padding: '4px 6px', borderRadius: 'var(--radius-sm)' }}
+                                    style={{ display: 'flex', alignItems: 'center', gap: '3px', fontSize: '11px', fontWeight: 500, color: systemAccess ? 'var(--danger)' : 'var(--text-secondary)', background: 'var(--bg-secondary)', padding: '3px 6px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
                                     title={systemAccess ? "Full System Access (Dangerous)" : "Workspace Only (Safe)"}
                                 >
-                                    {systemAccess ? <ShieldAlert size={12} /> : <Shield size={12} />}
-                                    <span className="toolbar-text" style={{ maxWidth: '70px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{systemAccess ? "System" : "Workspace"}</span>
+                                    {systemAccess ? <ShieldAlert size={11} /> : <Shield size={11} />}
+                                    <span className="toolbar-text" style={{ whiteSpace: 'nowrap' }}>{systemAccess ? "System" : "Workspace"}</span>
                                 </button>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'nowrap', overflowX: 'auto', paddingBottom: '4px' }}>
                             {/* Running processes (global) — inline in the toolbar */}
                             {(() => {
                                 const lastMsg = messages[messages.length - 1];

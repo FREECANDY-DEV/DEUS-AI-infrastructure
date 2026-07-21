@@ -37,10 +37,23 @@ const analyzeTerminalFailure = (output, exitCode, command) => {
     const cmdBase = cmd.split(/\s+/)[0]?.toLowerCase().replace(/\.exe$/, '') || '';
 
     const pyMod = text.match(/ModuleNotFoundError:\s*No module named ['"]([^'"]+)['"]/i);
-    if (pyMod) suggestions.push(`pip install ${pyMod[1]}`);
+    if (pyMod && (exitCode !== 0 && exitCode !== null && exitCode !== undefined)) {
+        const modName = pyMod[1];
+        const isSatisfied = new RegExp(`Requirement already satisfied:\\s*${modName}\\b`, 'i').test(text)
+            || new RegExp(`Successfully installed.*${modName}\\b`, 'i').test(text);
+        if (!isSatisfied) {
+            suggestions.push(`pip install ${modName}`);
+        }
+    }
 
     const pyPkg = text.match(/No module named ['"]([^'"]+)['"]/i);
-    if (!pyMod && pyPkg) suggestions.push(`pip install ${pyPkg[1]}`);
+    if (!pyMod && pyPkg && (exitCode !== 0 && exitCode !== null && exitCode !== undefined)) {
+        const pkgName = pyPkg[1];
+        const isSatisfied = new RegExp(`Requirement already satisfied:\\s*${pkgName}\\b`, 'i').test(text);
+        if (!isSatisfied) {
+            suggestions.push(`pip install ${pkgName}`);
+        }
+    }
 
     const pythonMissing = /python was not found|install from the microsoft store|app execution aliases/i.test(text)
         || /python3?.*is not recognized|'python3?' is not recognized|python3?: command not found/i.test(text)
@@ -132,6 +145,14 @@ const formatTerminalResult = (output, exitCode, command) => {
 
     if (analysis.failed) {
         result += '\n\n[TERMINAL_ERROR]';
+    }
+
+    if (exitCode === 0) {
+        if (/Requirement already satisfied|Successfully installed/i.test(cleaned)) {
+            result += '\n\n[SUCCESS]: Dependencies satisfied. Do NOT re-run pip install or re-install packages.';
+        } else {
+            result += '\n\n[SUCCESS]: Command completed with exit code 0.';
+        }
     }
 
     if (analysis.suggestions.length > 0) {

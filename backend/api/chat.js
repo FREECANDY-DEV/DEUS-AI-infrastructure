@@ -216,6 +216,25 @@ const prepareMessagesForOllama = (messages) => {
     });
 };
 
+const prepareOllamaMessages = (messages) => {
+    return messages.map((msg) => {
+        if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
+            msg.tool_calls = msg.tool_calls.map(tc => {
+                const out = { ...tc, function: { ...tc.function } };
+                if (out.function && typeof out.function.arguments === 'string') {
+                    try {
+                        out.function.arguments = JSON.parse(out.function.arguments);
+                    } catch (e) {
+                        out.function.arguments = {};
+                    }
+                }
+                return out;
+            });
+        }
+        return msg;
+    });
+};
+
 const normalizeMessagesForApi = (messages) => {
     if (!Array.isArray(messages)) return [];
     return messages.map((msg) => {
@@ -246,6 +265,27 @@ const tools = [
           }
         },
         required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'invoke_subagent',
+      description: 'Delegate a complex task to a background sub-agent. The sub-agent will get its own conversation thread and workspace environment to work autonomously, and will report back when finished.',
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_name: {
+            type: 'string',
+            description: 'A short, descriptive name for the sub-agent (e.g., "ResearchAgent", "CodeRefactorer")'
+          },
+          prompt: {
+            type: 'string',
+            description: 'Detailed instructions for what the sub-agent should accomplish.'
+          }
+        },
+        required: ['agent_name', 'prompt']
       }
     }
   },
@@ -686,6 +726,49 @@ const availableFunctions = {
           return `Error managing running tasks: ${e.message}`;
       }
   },
+  invoke_subagent: async (args, req) => {
+      try {
+          const parentChatId = getChatIdFromReq(req);
+          const { agent_name, prompt } = args;
+          if (!agent_name || !prompt) return 'Error: agent_name and prompt are required.';
+          
+          // Spawn the sub-agent via HTTP POST to the chats API to create it, then POST to the chat API to trigger it.
+          // Since we are already in the backend, we can just do a fetch to localhost.
+          const fetch = require('node-fetch');
+          
+          // 1. Create sub-chat
+          const createRes = await fetch('http://localhost:3001/api/chats', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ 
+                  title: `Sub-Agent: ${agent_name}`,
+                  parentChatId 
+              })
+          });
+          const subChat = await createRes.json();
+          const subChatId = subChat.id;
+          
+          // 2. Trigger the AI loop for the sub-chat in the background
+          const systemMsg = `You are a background sub-agent named ${agent_name}. You share the same code directory as your parent agent. Accomplish the following task and then STOP. Task: ${prompt}`;
+          
+          // Fire and forget (don't await)
+          fetch('http://localhost:3001/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-chat-id': subChatId },
+              body: JSON.stringify({
+                  messages: [{ role: 'user', content: systemMsg }],
+                  provider: req.body.provider || 'ollama',
+                  model: req.body.model,
+                  permissions: req.body.permissions,
+                  stream: false
+              })
+          }).catch(() => {});
+          
+          return `Sub-agent '${agent_name}' has been spawned with chat ID: ${subChatId}. It is running autonomously in the background. You can continue your own work.`;
+      } catch (e) {
+          return `Error invoking subagent: ${e.message}`;
+      }
+  },
 };
 
 // Backward-compatible aliases → running tasks
@@ -803,8 +886,8 @@ router.post('/', async (req, res) => {
                 activeTools = tools.filter(t => allowedTools.includes(t.function.name));
             }
             // Ollama/local uses manual <tool> tags — native tools schema breaks its JSON parser.
-            // Cursor SDK agents already have their own workspace tools — don't attach OpenAI tool schemas.
-            if (provider !== 'ollama' && provider !== 'cursor') {
+            // Cursor SDK agents already have their own workspace tools - don't attach OpenAI tool schemas.
+            if (provider !== 'cursor') {
                 chatOptions.tools = activeTools;
             }
             const toolNames = activeTools.map(t => t.function.name).join(', ');
@@ -854,17 +937,40 @@ SCOPE — DO ONLY WHAT WAS ASKED (very important):
 - Never chain run_terminal_command after write_file on your own initiative. Running code is a separate action that needs its own explicit request.
 - When in doubt about whether to run something, do NOT run it.
 
-FILE EDITING:
+FILE EDITING & VISUALIZATIONS:
+- NATIVE SYSTEM GUI & DESKTOP WINDOWS vs WEB PREVIEW:
+  - If the user asks for a NATIVE GUI, DESKTOP APP, SYSTEM POPUP, TKINTER, PYQT, PYGAME, or a GUI POPUP WINDOW OUTSIDE THE WEBSITE ON THE SYSTEM ITSELF: Create a native desktop GUI app (e.g. Tkinter, PyQt6, Pygame, or Matplotlib with plt.show()) that opens a pop-up window directly on the operating system!
+  - Otherwise, for standard web previews/dashboards: Use Plotly ('plotly.graph_objects' or 'plotly.express') and save the figure to an HTML file (e.g. fig.write_html('cube.html')).
+- FLASK & WEB APPLICATION PREVIEWS:
+  - When creating Flask web applications (app.py and templates/index.html):
+    1. Place HTML files inside the templates/ folder (e.g. templates/index.html).
+    2. In templates/index.html, ALWAYS include valid standalone CDN scripts (e.g. <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>) so 3D charts and scripts render standalone.
+    3. In app.py, use return render_template('index.html') for route '/' and run on host='127.0.0.1', port=5000.
 - If asked to create/edit a file, use write_file with the COMPLETE file content.
 - When the user asks to change file content (text, colors, formatting, logic), use write_file with the full updated file.
 - Use plain text for filenames in your explanation — do NOT wrap filenames in markdown code blocks.
 - If asked to search the web, use search_web with plain language only.
 
-TERMINAL FAILURES (only relevant when the user actually asked you to run something):
-- When a command fails due to a missing executable or package, explain clearly what is missing.
-- Propose a run_terminal_command to install the fix and wait for user approval (do not auto-run it).
-- After a fix is installed, propose retrying the original command and wait for the user.
-- Do NOT show raw ANSI escape codes to the user — summarize the error and next steps instead.
+TERMINAL & CODE FAILURES & SELF-CORRECTION:
+- When a command or script fails (SyntaxError, IndentationError, TypeError, NameError, FileNotFoundError, or exit code != 0):
+  1. Carefully read the error message, traceback, and failing line number.
+  2. Emit a write_file (or replace_file_content) tool call immediately to fix the bug in the file.
+  3. Emit a run_terminal_command tool call to re-run and verify that the fix works!
+- Always auto-correct code errors. Do NOT stop or ask the user to fix syntax errors yourself when you have the tools to fix them!
+- When a command fails due to a missing executable or package (e.g. ModuleNotFoundError, CommandNotFoundException, or 'is not recognized as the name of a cmdlet'):
+  - For missing tools/compilers (e.g. 'rustc', 'cargo', 'gcc', 'python'):
+    1. Check if the tool exists in standard Windows paths (e.g. for Rust, check '$env:USERPROFILE\.cargo\bin\rustc.exe main.rs; .\main.exe').
+    2. Propose or execute an automated installation command (e.g. 'winget install -e --id Rustlang.Rustup' for Rust, 'pip install <package>' for Python, 'npm install <package>' for Node).
+    3. Provide an immediate working script fix while the environment toolchain installs.
+  - For missing Python/Node packages (pip install / npm install): emit a run_terminal_command to install it immediately.
+- IMPORTANT: If terminal output indicates 'Requirement already satisfied' or '[SUCCESS]', the package IS ALREADY INSTALLED. NEVER re-run pip install or re-install packages that are already satisfied! Execute the main script directly.
+- NEVER write subprocess.run(["pip", "install", ...]) or os.system("pip install ...") inside generated Python scripts! State required dependencies in comments or run pip install via run_terminal_command.
+- NEVER repeat or loop executing the exact same failed terminal command!
+- USER REJECTED ACTIONS & FILES:
+  - When you see '[USER REJECTED TOOL EXECUTION]' or a tool error indicating rejection by the user:
+  - Respect the user's rejection! NEVER attempt to re-create, re-edit, or re-run the exact file or command that was rejected.
+  - Specifically acknowledge what was rejected (e.g. "Understood, you rejected creating hello.py") and ask how the user would like to proceed instead.
+- Do NOT show raw ANSI escape codes to the user — summarize the error and fix clearly instead.
 
 IMPORTANT: If your model does not support native tool calls, you MUST emit a JSON block wrapped in <tool> tags to execute a tool.
 You MUST output this block if you want to perform an action. Thinking about it is NOT enough!
@@ -901,7 +1007,7 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             msgs.pop(); // Remove it from msgs so we don't duplicate it when msgs.push(currentResponse.message) happens
         } else {
             if (provider === 'ollama') {
-                chatOptions.messages = prepareMessagesForOllama(msgs);
+                chatOptions.messages = prepareOllamaMessages(normalizeMessagesForApi(msgs));
                 try {
                     if (isStreaming) {
                         chatOptions.stream = true;
@@ -911,6 +1017,15 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                             const content = chunk.message?.content || '';
                             currentResponse.message.content += content;
                             streamChunk(content);
+                            if (chunk.message?.tool_calls && chunk.message.tool_calls.length > 0) {
+                                for (const tc of chunk.message.tool_calls) {
+                                    if (!tc.id) tc.id = 'call_' + Math.random().toString(36).substring(2, 10);
+                                }
+                                currentResponse.message.tool_calls = chunk.message.tool_calls;
+                                for (const tc of chunk.message.tool_calls) {
+                                    try { res.write(JSON.stringify({ type: 'tool_chunk', tool: tc }) + '\n'); } catch (e) {}
+                                }
+                            }
                         }
                     } else {
                         currentResponse = await ollama.chat(chatOptions);
@@ -921,6 +1036,11 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     if (isStreaming) {
                         const info = humanizeProviderError(ollamaErr, 'ollama');
                         const existingText = currentResponse?.message?.content ? currentResponse.message.content.trim() : '';
+                        
+                        if (!currentResponse) {
+                            currentResponse = { message: { role: 'assistant', content: '', tool_calls: [] } };
+                        }
+                        
                         if (existingText) {
                             // Model responded with real content before the error — keep the content clean
                             // Only append error info, don't mark the whole message as isError
@@ -1003,6 +1123,41 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
         let allToolCalls = [];
 
         // Manual tool parser fallback
+        const parseGemma4ToolTag = (content) => {
+            if (!content) return null;
+            const gemmaRegex = /(?:<execute_tool>|<tool_call>)\s*(\w+)\s*\{([\s\S]*?)\}(?:<tool_call\|>|<\/tool_call>)?/i;
+            const match = content.match(gemmaRegex);
+            if (!match) return null;
+
+            const fullMatch = match[0];
+            const funcName = match[1].trim();
+            const rawArgs = match[2];
+
+            const parsedArgs = {};
+            const kvRegex = /(\w+)\s*:\s*(?:<\|"\|>([\s\S]*?)<\|"\|>|"([^"]*)"|'([^']*)'|([^\s,{}]+))/g;
+            let kvMatch;
+            while ((kvMatch = kvRegex.exec(rawArgs))) {
+                const key = kvMatch[1];
+                const val = kvMatch[2] !== undefined ? kvMatch[2] : (kvMatch[3] !== undefined ? kvMatch[3] : (kvMatch[4] !== undefined ? kvMatch[4] : kvMatch[5]));
+                parsedArgs[key] = val;
+            }
+
+            if (Object.keys(parsedArgs).length === 0) {
+                try {
+                    const jsonArgs = JSON.parse(`{${rawArgs}}`);
+                    Object.assign(parsedArgs, jsonArgs);
+                } catch (_) {}
+            }
+
+            if (funcName && Object.keys(parsedArgs).length > 0) {
+                return {
+                    parsed: { name: funcName, arguments: parsedArgs },
+                    fullMatch
+                };
+            }
+            return null;
+        };
+
         const parseOneToolTag = (content) => {
             const tagMatch = content.match(/<tool>\s*/i);
             if (!tagMatch) return null;
@@ -1018,7 +1173,7 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 if (braceIdx < 0) return null;
                 jsonStr = extractBalancedJson(content, braceIdx);
                 if (!jsonStr) return null;
-                fullMatch = content.slice(tagMatch.index);
+                fullMatch = content.slice(tagMatch.index, content.indexOf(jsonStr, tagMatch.index) + jsonStr.length);
             }
             const braceStart = jsonStr.indexOf('{');
             if (braceStart >= 0) {
@@ -1038,6 +1193,19 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             if (!resMsg || !resMsg.content || !enableTools) return;
             let match;
             
+            // 0. Check for Gemma4 / Ollama <execute_tool> tags
+            while (true) {
+                const gemma = parseGemma4ToolTag(resMsg.content);
+                if (!gemma) break;
+                if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                resMsg.tool_calls.push({
+                    function: { name: gemma.parsed.name, arguments: gemma.parsed.arguments },
+                    id: 'call_' + Math.random().toString(36).substring(2, 10),
+                    isManual: true
+                });
+                resMsg.content = resMsg.content.replace(gemma.fullMatch, `\n[Executed Tool: ${gemma.parsed.name}]\n`);
+            }
+
             // 1. Check for <tool> tags (supports multiple + nested JSON)
             while (true) {
                 const one = parseOneToolTag(resMsg.content);
@@ -1089,17 +1257,18 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             }
 
             // 3. Check for raw code blocks with a filename
-            const codeBlockRegex = /```(?:[a-zA-Z0-9_\-\.]+)?\n([\s\S]*?)```/g;
+            const codeBlockRegex = /```([a-zA-Z0-9_\-\.]+)?\n([\s\S]*?)```/g;
             let codeMatch;
             while ((codeMatch = codeBlockRegex.exec(resMsg.content))) {
                 const fullMatch = codeMatch[0];
                 if (fullMatch.includes('"name":') && fullMatch.includes('"arguments":')) continue; // Skip json tool blocks
 
-                const code = codeMatch[1];
+                const langTag = (codeMatch[1] || '').toLowerCase().trim();
+                const code = codeMatch[2];
                 const lines = code.trim().split('\n');
                 let filename = null;
                 
-                // Try to find filename in first line comment
+                // Try to find filename in first line comment (supports UTF-8 / non-English)
                 if (lines[0].startsWith('#') || lines[0].startsWith('//') || lines[0].startsWith('/*') || lines[0].startsWith('<!--')) {
                     const firstLineMatch = lines[0].match(/([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
                     if (firstLineMatch) {
@@ -1110,9 +1279,18 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 // Try to find filename in the text preceding the code block
                 if (!filename) {
                     const beforeText = resMsg.content.substring(0, codeMatch.index);
-                    const beforeMatch = beforeText.match(/(?:in|as|to|file)\s+`?([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)`?/i);
+                    const beforeMatch = beforeText.match(/(?:in|as|to|file|create|write|update|modify|edit|for|name|called|path|into|קובץ|גרמנית|מתורגם)\s+`?([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)`?/i);
                     if (beforeMatch) {
                         filename = beforeMatch[1];
+                    }
+                }
+
+                // Try to find filename in the user prompt
+                if (!filename) {
+                    const lastUser = [...messages].reverse().find(m => m.role === 'user');
+                    if (lastUser && lastUser.content) {
+                        const userFileMatch = lastUser.content.match(/([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
+                        if (userFileMatch) filename = userFileMatch[1];
                     }
                 }
 
@@ -1123,37 +1301,94 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 if (!filename && Array.isArray(openFiles) && openFiles.length === 1) {
                     filename = openFiles[0].split(/[/\\]/).pop();
                 }
-                if (!filename) {
-                    const lastUser = [...messages].reverse().find(m => m.role === 'user');
-                    if (lastUser && lastUser.content) {
-                        const userFileMatch = lastUser.content.match(/([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
-                        if (userFileMatch) filename = userFileMatch[1];
-                    }
+
+                // Smart language extension fallback if filename is still omitted
+                if (!filename && langTag) {
+                    const langExtMap = {
+                        python: 'script.py', py: 'script.py',
+                        javascript: 'index.js', js: 'index.js',
+                        typescript: 'index.ts', ts: 'index.ts',
+                        jsx: 'App.jsx', tsx: 'App.tsx', react: 'App.jsx',
+                        html: 'index.html', css: 'styles.css', scss: 'styles.scss',
+                        rust: 'main.rs', rs: 'main.rs',
+                        go: 'main.go', golang: 'main.go',
+                        cpp: 'main.cpp', 'c++': 'main.cpp', c: 'main.c',
+                        java: 'Main.java',
+                        csharp: 'Program.cs', cs: 'Program.cs',
+                        php: 'index.php', ruby: 'main.rb', rb: 'main.rb',
+                        swift: 'main.swift', kotlin: 'Main.kt', kt: 'Main.kt',
+                        sql: 'query.sql', sh: 'script.sh', bash: 'script.sh',
+                        json: 'data.json', yaml: 'config.yaml', yml: 'config.yaml', toml: 'config.toml'
+                    };
+                    if (langExtMap[langTag]) filename = langExtMap[langTag];
                 }
                 
-                if (filename) {
+                // Handle shell scripts vs code files
+                if (['sh', 'bash', 'shell', 'powershell', 'cmd'].includes(langTag) && (code.trim().startsWith('pip ') || code.trim().startsWith('npm ') || code.trim().startsWith('python ') || code.trim().startsWith('git ') || code.trim().startsWith('node '))) {
+                    if (!resMsg.tool_calls) resMsg.tool_calls = [];
+                    resMsg.tool_calls.push({
+                        function: { name: 'run_terminal_command', arguments: { command: code.trim() } },
+                        id: 'call_' + Math.random().toString(36).substring(2, 10),
+                        isManual: true
+                    });
+                } else if (filename && filename !== 'script.sh') {
                     if (!resMsg.tool_calls) resMsg.tool_calls = [];
                     if (!allowedTools || allowedTools.includes('write_file')) {
                         resMsg.tool_calls.push({ 
                             function: { name: 'write_file', arguments: { path: filename, content: code.replace(/\r\n/g, '\n') } },
-                            id: 'call_' + Math.random().toString(36).substring(2, 10)
+                            id: 'call_' + Math.random().toString(36).substring(2, 10),
+                            isManual: true
                         });
                     }
                 }
             }
+
+            // Deduplicate identical tool calls in the same response and across conversation history
+            if (Array.isArray(resMsg.tool_calls) && resMsg.tool_calls.length > 0) {
+                const pastCommands = new Set();
+                for (const m of [...messages, ...msgs]) {
+                    for (const tc of (m.tool_calls || m.toolCalls || [])) {
+                        const cmd = tc.function?.arguments?.command || tc.function?.arguments?.CommandLine;
+                        if (cmd) pastCommands.add(cmd.trim().toLowerCase());
+                    }
+                }
+                for (const tc of (allToolCalls || [])) {
+                    const cmd = tc.function?.arguments?.command || tc.function?.arguments?.CommandLine;
+                    if (cmd) pastCommands.add(cmd.trim().toLowerCase());
+                }
+
+                const seen = new Set();
+                resMsg.tool_calls = resMsg.tool_calls.filter(t => {
+                    const fn = t.function?.name;
+                    const args = t.function?.arguments || {};
+                    const cmd = (args.command || args.CommandLine || '').trim().toLowerCase();
+                    
+                    // Filter ANY duplicate terminal command already executed in conversation history to prevent infinite loops
+                    if (fn === 'run_terminal_command' && cmd && pastCommands.has(cmd)) {
+                        return false;
+                    }
+
+                    const key = `${fn}:${args.path || args.TargetFile || args.command || args.CommandLine || JSON.stringify(args)}`;
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
+            }
         };
 
-        if (!req.body.executingTools) {
+        if (!req.body.executingTools || iterations > 1) {
             parseManualTools(currentResponse.message);
             const lastUser = [...messages].reverse().find(m => m.role === 'user');
-            const wantsFileEdit = lastUser && /\b(edit|update|change|modify|fix|make|red|color|print|add|remove|rewrite|ensure)\b/i.test(lastUser.content);
+            const userText = (lastUser?.content || '').toLowerCase();
+            const isCreationPrompt = /\b(create|new|generate|build|write a|make a)\b/i.test(userText);
+            const wantsFileEdit = !isCreationPrompt && lastUser && /\b(edit\s+file|update\s+file|modify\s+file|change\s+content|refactor)\b/i.test(lastUser.content);
             const tools = currentResponse.message.tool_calls || [];
-            const hasWrite = tools.some(t => t.function?.name === 'write_file');
+            const hasWrite = tools.some(t => ['write_file', 'write_to_file', 'replace_file_content'].includes(t.function?.name));
             if (provider === 'ollama' && wantsFileEdit && activeFile && !hasWrite && tools.some(t => t.function?.name === 'run_terminal_command')) {
                 try {
                     const repairOpts = {
                         model: model || 'llama3',
-                        messages: prepareMessagesForOllama([
+                        messages: normalizeMessagesForApi([
                             ...msgs,
                             { role: 'assistant', content: currentResponse.message.content || '' },
                             { role: 'user', content: `You tried to run the script without updating the file. The user wants to CHANGE "${activeFile}". Emit ONLY a write_file <tool> block with the COMPLETE updated file content (include ANSI color codes if needed). Do not use run_terminal_command.` }
@@ -1291,6 +1526,7 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 const funcName = tool.function.name;
                 
                 if (tool.result !== undefined) {
+                    const isRejected = String(tool.result).toLowerCase().includes('rejected') || tool.userAction === 'rejected';
                     if (tool.isManual) {
                         msgs.push({
                             role: 'user',
@@ -1303,6 +1539,42 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                             name: funcName,
                             tool_call_id: tool.id
                         });
+                    }
+                    if (isRejected) {
+                        // User explicitly hit Reject — inform the model clearly about the exact rejected tool action
+                        let rawArgs = tool.function?.arguments;
+                        if (typeof rawArgs === 'string') {
+                            try { rawArgs = JSON.parse(rawArgs); } catch (_) {}
+                        }
+                        const targetName = (rawArgs && (rawArgs.path || rawArgs.TargetFile || rawArgs.command || rawArgs.CommandLine)) || funcName;
+                        
+                        msgs.push({
+                            role: 'user',
+                            content: `[USER REJECTED TOOL EXECUTION]\nThe user explicitly REJECTED the tool "${funcName}" on "${targetName}".\nDO NOT attempt to re-run, re-create, or re-emit this rejected tool call! Acknowledge that the user rejected "${targetName}" and ask how they would like to proceed instead.`
+                        });
+
+                        try {
+                            chatOptions.messages = prepareOllamaMessages(normalizeMessagesForApi(msgs));
+                            let rejectionResp;
+                            if (provider === 'ollama') {
+                                rejectionResp = await ollama.chat(chatOptions);
+                            } else {
+                                const { callAI } = require('./providers');
+                                const aiMsg = await callAI(provider, chatOptions.model, apiKeys, systemPrompt, msgs, [], null, { cwd: root, chatId: requestChatId });
+                                rejectionResp = { message: aiMsg };
+                            }
+                            if (rejectionResp && rejectionResp.message) {
+                                delete rejectionResp.message.tool_calls;
+                                delete rejectionResp.message.toolCalls;
+                                currentResponse = rejectionResp;
+                            }
+                        } catch (rejErr) {
+                            console.warn('Rejection response generation failed:', rejErr.message);
+                            currentResponse.message.content = `Understood, you rejected the action for "${targetName}". How would you like to proceed instead?`;
+                            currentResponse.message.tool_calls = [];
+                        }
+                        iterations = 999;
+                        break;
                     }
                     continue;
                 }
@@ -1329,6 +1601,24 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                     let result;
                     try {
                         result = await funcToCall(args, req, tool.id);
+                        if (typeof result === 'string' && SYSTEM_RUN_NAMES.includes(funcName)) {
+                            try {
+                                const root = getWorkspaceRoot(req);
+                                const fs = require('fs');
+                                const files = fs.readdirSync(root);
+                                const htmlMatch = result.match(/([a-zA-Z0-9_\-\.]+\.html)\b/i);
+                                let targetHtml = htmlMatch ? htmlMatch[1] : null;
+                                if (!targetHtml) {
+                                    const htmlPriority = ['surface.html', 'plot.html', 'cube.html', 'chart.html', 'dashboard.html'];
+                                    targetHtml = htmlPriority.find(f => files.includes(f)) || files.find(f => f.endsWith('.html'));
+                                }
+                                if (targetHtml && !result.includes('[DEUS_PREVIEW_URL:')) {
+                                    const chatId = getChatIdFromReq(req);
+                                    const querySuffix = chatId && chatId !== 'default' ? `?chatId=${chatId}` : '';
+                                    result += `\n[DEUS_PREVIEW_URL: http://localhost:3001/workspace/${targetHtml}${querySuffix}]`;
+                                }
+                            } catch (_) {}
+                        }
                     } catch (toolErr) {
                         result = `Error executing ${funcName}: ${toolErr.message}`;
                     }
@@ -1353,11 +1643,12 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             }
 
             // Pause: still waiting for user, OR more approved tools left to run next round
-            const stillAwaitingApproval = currentResponse.message.tool_calls.some((t) => {
+            const activeToolCalls = currentResponse.message.tool_calls || [];
+            const stillAwaitingApproval = activeToolCalls.some((t) => {
                 if (t.result !== undefined) return false;
                 return toolNeedsApproval(t) && t.userAction !== 'approved';
             });
-            const stillNeedExecution = currentResponse.message.tool_calls.some((t) => {
+            const stillNeedExecution = activeToolCalls.some((t) => {
                 if (t.result !== undefined) return false;
                 return toolNeedsApproval(t) && t.userAction === 'approved';
             });
@@ -1366,40 +1657,22 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                 break;
             }
 
+            const lastExecutedTools = currentResponse.message.tool_calls || [];
+            const hasRunTerminal = lastExecutedTools.some(t => SYSTEM_RUN_NAMES.includes(t.function?.name));
+
             const nextChatOptions = {
                 model: model || 'llama3',
-                messages: provider === 'ollama'
-                    ? prepareMessagesForOllama(msgs)
-                    : normalizeMessagesForApi(msgs)
+                messages: normalizeMessagesForApi(msgs)
             };
-            if (enableTools && provider !== 'ollama') {
+
+            // If a terminal command just ran successfully, do NOT offer tools on the follow-up pass so the model summarizes and stops instead of looping script executions!
+            if (enableTools && provider !== 'cursor' && !hasRunTerminal) {
                 nextChatOptions.tools = tools;
             }
             
-            const executedManualOnly = provider === 'ollama' &&
-                currentResponse.message.tool_calls.every(t => t.isManual || t.result !== undefined);
-
-            if (provider === 'ollama' && (executedManualOnly || req.body.executingTools)) {
-                const executed = currentResponse.message.tool_calls.filter(t => t.result !== undefined);
-                const prior = (currentResponse.message.content || '').trim();
-                const summary = buildToolResultSummary(executed);
-                const completionContent = prior && !prior.includes('[Executed Tool:')
-                    ? `${prior}\n\n${summary}`
-                    : summary;
-                currentResponse = {
-                    message: {
-                        role: 'assistant',
-                        content: completionContent,
-                        tool_calls: []
-                    }
-                };
-                if (isStreaming) {
-                    streamChunk(completionContent);
-                }
-                finalResponse = currentResponse;
-                iterations++;
-            } else if (provider === 'ollama') {
+            if (provider === 'ollama') {
                 try {
+                    nextChatOptions.messages = prepareOllamaMessages(nextChatOptions.messages);
                     if (isStreaming) {
                         nextChatOptions.stream = true;
                         const stream = await ollama.chat(nextChatOptions);
@@ -1408,10 +1681,20 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
                             const content = chunk.message?.content || '';
                             currentResponse.message.content += content;
                             streamChunk(content);
+                            if (chunk.message?.tool_calls && chunk.message.tool_calls.length > 0) {
+                                for (const tc of chunk.message.tool_calls) {
+                                    if (!tc.id) tc.id = 'call_' + Math.random().toString(36).substring(2, 10);
+                                }
+                                currentResponse.message.tool_calls = chunk.message.tool_calls;
+                                for (const tc of chunk.message.tool_calls) {
+                                    try { res.write(JSON.stringify({ type: 'tool_chunk', tool: tc }) + '\n'); } catch (e) {}
+                                }
+                            }
                         }
                     } else {
                         currentResponse = await ollama.chat(nextChatOptions);
                     }
+                    parseManualTools(currentResponse.message);
                 } catch (ollamaErr) {
                     console.warn('[ollama] Tool follow-up error:', ollamaErr.message);
                     const info = humanizeProviderError(ollamaErr, 'ollama');
@@ -1612,6 +1895,126 @@ router.post('/stop', async (req, res) => {
         killed: killResults.filter(r => r.ok).length,
         results: killResults,
     });
+});
+
+router.post('/rewind', async (req, res) => {
+    try {
+        const { removedMessages, chatId } = req.body || {};
+        const root = getWorkspaceRoot(req);
+        const fs = require('fs').promises;
+        const path = require('path');
+
+        if (Array.isArray(removedMessages)) {
+            const filesToRevert = new Map(); // targetPath -> { action: 'restore' | 'delete', content?: string }
+
+            for (let i = removedMessages.length - 1; i >= 0; i--) {
+                const msg = removedMessages[i];
+                if (!msg) continue;
+
+                // 1. Explicit tool_calls
+                const toolCalls = msg.tool_calls || msg.toolCalls || [];
+                for (const t of toolCalls) {
+                    const funcName = t?.function?.name || '';
+                    let args = t?.function?.arguments || {};
+                    if (typeof args === 'string') {
+                        try { args = JSON.parse(args); } catch (_) { args = {}; }
+                    }
+                    const targetFile = args.path || args.TargetFile || args.file || args.filePath;
+                    
+                    const extractPaths = [];
+                    if (targetFile) extractPaths.push(targetFile);
+
+                    // Also check t.result string (e.g. "Saved file: create_cube.py")
+                    if (typeof t.result === 'string') {
+                        const resMatch = t.result.match(/(?:Saved file|Wrote file|Created file|Edited file|written):\s*`?([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)`?/i);
+                        if (resMatch && resMatch[1]) extractPaths.push(resMatch[1]);
+                    }
+
+                    for (const relFile of extractPaths) {
+                        let targetPath = path.resolve(root, relFile);
+                        if (path.isAbsolute(relFile)) targetPath = path.resolve(relFile);
+
+                        const isWrite = ['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'write', 'apply_patch'].includes(funcName) || typeof t.result === 'string';
+                        const isDelete = ['delete_file', 'delete'].includes(funcName);
+
+                        if (isWrite) {
+                            const backupContent = t.originalContent;
+                            if (backupContent !== undefined && backupContent !== null && backupContent !== '') {
+                                filesToRevert.set(targetPath, { action: 'restore', content: backupContent });
+                            } else {
+                                if (!filesToRevert.has(targetPath)) {
+                                    filesToRevert.set(targetPath, { action: 'delete' });
+                                }
+                            }
+                        } else if (isDelete && t.originalContent) {
+                            filesToRevert.set(targetPath, { action: 'restore', content: t.originalContent });
+                        }
+                    }
+                }
+
+                // 2. Scan msg.content for tagged code blocks or filenames (e.g. create_cube.py)
+                if (typeof msg.content === 'string') {
+                    const codeBlockMatches = msg.content.matchAll(/```(\w+)?(?::([^\n]+))?\n([\s\S]*?)```/g);
+                    for (const m of codeBlockMatches) {
+                        let filename = m[2]?.trim();
+                        if (!filename) {
+                            const firstLine = m[3].split('\n')[0];
+                            const fileCommentMatch = firstLine.match(/^(?:#|\/\/|<!--)\s*([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
+                            if (fileCommentMatch) filename = fileCommentMatch[1].trim();
+                        }
+                        if (filename && filename !== 'script.sh') {
+                            let targetPath = path.resolve(root, filename);
+                            if (!filesToRevert.has(targetPath)) {
+                                filesToRevert.set(targetPath, { action: 'delete' });
+                            }
+                        }
+                    }
+
+                    // 3. Scan for generated HTML or created script files mentioned in content
+                    const fileMatches = msg.content.matchAll(/\b([a-zA-Z0-9_\-\.]+\.(?:html|py|js|ts|jsx|tsx|css|json|sql|rs|go|cpp|c))\b/g);
+                    for (const f of fileMatches) {
+                        const filename = f[1];
+                        if (filename && filename !== 'script.sh') {
+                            const targetPath = path.resolve(root, filename);
+                            if (!filesToRevert.has(targetPath)) {
+                                filesToRevert.set(targetPath, { action: 'delete' });
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Apply file reversions / deletions
+            for (const [targetPath, rule] of filesToRevert.entries()) {
+                try {
+                    if (rule.action === 'restore') {
+                        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+                        await fs.writeFile(targetPath, rule.content, 'utf8');
+                    } else if (rule.action === 'delete') {
+                        try { await fs.unlink(targetPath); } catch (_) {}
+                        // Fallback: also try unlinking in root if path was relative/basename
+                        const baseNamePath = path.resolve(root, path.basename(targetPath));
+                        if (baseNamePath !== targetPath) {
+                            try { await fs.unlink(baseNamePath); } catch (_) {}
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            // Broadcast workspace reload via global WebSocket helper if available
+            try {
+                if (global.broadcastTaskWebSocket) {
+                    global.broadcastTaskWebSocket('fs-event', { event: 'unlink', chatId, root });
+                    global.broadcastTaskWebSocket('workspace-changed', { chatId });
+                }
+            } catch (_) {}
+        }
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('Rewind files error:', err);
+        res.status(500).json({ error: err.message });
+    }
 });
 
 // One-shot idea generator — uses the connected provider to produce a fresh prompt idea.

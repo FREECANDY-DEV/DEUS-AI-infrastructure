@@ -40,7 +40,10 @@ const setupWatcher = (root) => {
     }
 
     fsWatcher = chokidar.watch(watchPaths, {
-        ignored: [/(^|[\/\\])\../, '**/node_modules/**', '**/dist/**'],
+        ignored: (p) => {
+            if (!p) return false;
+            return p.includes('node_modules') || p.includes('.git') || p.includes('.venv') || p.includes('__pycache__') || p.includes('dist');
+        },
         persistent: true,
         ignoreInitial: true
     });
@@ -272,6 +275,50 @@ global.broadcastTaskWebSocket = (eventType, payload) => {
 };
 
 // --- Frontend Serving ---
+
+app.use('/workspace', (req, res, next) => {
+    express.static(getWorkspaceRoot(req))(req, res, next);
+});
+
+app.get('/api/workspace/detect-preview', async (req, res) => {
+    try {
+        const chatId = getChatIdFromReq(req);
+        const root = getWorkspaceRoot(req);
+        const querySuffix = chatId && chatId !== 'default' ? `?chatId=${chatId}` : '';
+        
+        // 1. HIGHEST PRIORITY: Check active running tasks and PTY terminal outputs for running web server URLs (e.g. Flask on 5000)
+        try {
+            const { getPtyTasks } = require('./api/terminal');
+            const ptyList = getPtyTasks ? getPtyTasks(chatId) : [];
+            for (const t of ptyList) {
+                const output = String(t.output || t.lastOutput || '');
+                const outputUrlMatch = output.match(/http:\/\/(?:127\.0\.0\.1|localhost):(\d{2,5})/i);
+                if (outputUrlMatch && outputUrlMatch[1] !== '3001') {
+                    return res.json({ url: `http://127.0.0.1:${outputUrlMatch[1]}`, type: 'server' });
+                }
+            }
+        } catch (_) {}
+
+        // 2. SECONDARY PRIORITY: Standalone workspace HTML files
+        const fs = require('fs').promises;
+        const files = await fs.readdir(root).catch(() => []);
+        const htmlPriority = ['cube.html', 'plot.html', 'chart.html', 'visualization.html', 'index.html'];
+        for (const target of htmlPriority) {
+            if (files.includes(target)) {
+                return res.json({ url: `http://localhost:3001/workspace/${target}${querySuffix}`, type: 'html', file: target });
+            }
+        }
+
+        const anyHtml = files.find(f => f.endsWith('.html'));
+        if (anyHtml) {
+            return res.json({ url: `http://localhost:3001/workspace/${anyHtml}${querySuffix}`, type: 'html', file: anyHtml });
+        }
+
+        return res.json({ url: 'http://127.0.0.1:3000', type: 'default' });
+    } catch (e) {
+        return res.json({ url: 'http://127.0.0.1:3000', type: 'error' });
+    }
+});
 
 // 1. Serve Landing Page assets
 app.use('/readme-assets', express.static(path.join(__dirname, '../readme-assets')));

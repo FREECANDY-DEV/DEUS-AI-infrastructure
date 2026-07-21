@@ -110,9 +110,6 @@ function looksLikeLongRunningCommand(command) {
     if (/\bapp\.run\b|\.listen\s*\(|http\.server|while\s*true|time\.sleep\s*\(/i.test(lower)) {
         return true;
     }
-    if (/\b(?:python(?:3)?|py)(?:\s+-u)?\s+[\w./\\-]+\.py\b/i.test(c)) {
-        return true;
-    }
     return false;
 }
 
@@ -162,7 +159,7 @@ function findPidsForNeedle(needle) {
                 `$n='${escapePsLiteral(needle)}';` +
                 `Get-CimInstance Win32_Process | Where-Object { ` +
                 `$_.CommandLine -and ($_.CommandLine -like ('*'+$n+'*')) -and ` +
-                `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost|msedge|msedgewebview2|chrome|firefox|code|cursor)\\.exe$' ` +
+                `$_.Name -notmatch '^(powershell|pwsh|cmd|conhost|msedge|msedgewebview2|chrome|firefox|code|cursor|node)\\.exe$' ` +
                 `} | Select-Object -ExpandProperty ProcessId`;
             const out = execSync(
                 'powershell -NoProfile -ExecutionPolicy Bypass -Command ' + JSON.stringify(script),

@@ -5,8 +5,8 @@ const path = require('path');
 
 const { getWorkspaceRoot, isInsideWorkspace } = require('../utils');
 
-const MAX_FILE_OPEN_SIZE = 2 * 1024 * 1024; // 2 MB
-const MAX_FILE_PREVIEW_SIZE = 256 * 1024; // 256 KB
+const MAX_FILE_OPEN_SIZE = 50 * 1024 * 1024; // 50 MB
+const MAX_FILE_PREVIEW_SIZE = 50 * 1024 * 1024; // 50 MB
 
 const safePath = (req, res, next) => {
     let reqPath = (req.query && req.query.path) || (req.body && req.body.path);
@@ -256,7 +256,7 @@ router.get('/read', safePath, async (req, res) => {
                     originalContent: isNew ? '' : (pendingHit.originalContent ?? ''),
                 });
             }
-            return res.status(404).json({ error: error.message });
+            return res.json({ success: false, existed: false, error: 'File not found', content: '' });
         }
         res.status(500).json({ error: error.message });
     }

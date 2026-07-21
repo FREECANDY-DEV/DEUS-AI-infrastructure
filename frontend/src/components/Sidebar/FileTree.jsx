@@ -364,6 +364,7 @@ const FileTree = ({ onOpenFile, currentChatId }) => {
 
   const fetchRootFiles = async () => {
     try {
+      delete cachedRootFiles[currentChatId || ''];
       const res = await fetch('http://localhost:3001/api/files/list', {
           headers: { 'x-chat-id': currentChatId || '' }
       });

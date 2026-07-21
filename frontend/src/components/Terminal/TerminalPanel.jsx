@@ -3,7 +3,7 @@ import { Terminal } from 'xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { createManagedSocket } from '../../utils/managedSocket';
 import 'xterm/css/xterm.css';
-import { X, Maximize2, Minimize2, Plus, ChevronDown, Minus, Copy } from 'lucide-react';
+import { X, Maximize2, Minimize2, Plus, ChevronDown, Minus, Copy, Bug } from 'lucide-react';
 
 const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded, fontSize }) => {
     const terminalRef = useRef(null);
@@ -51,11 +51,14 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
                 background: '#0a0a0a',
                 foreground: '#ededed',
                 cursor: '#ffffff',
+                cursorAccent: '#0a0a0a',
                 selectionBackground: 'rgba(255, 255, 255, 0.3)'
             },
-            fontFamily: '"JetBrains Mono", monospace',
+            fontFamily: '"JetBrains Mono", "Fira Code", monospace',
             fontSize: fontSize || 13,
-            cursorBlink: true
+            cursorBlink: true,
+            convertEol: true,
+            scrollback: 10000
         });
         
         const fitAddon = new FitAddon();
@@ -67,17 +70,17 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
         xtermRef.current = term;
         fitAddonRef.current = fitAddon;
         
-        const ws = createManagedSocket(`ws://localhost:3001/api/terminal?chatId=${currentChatId || ''}&shell=${shell || 'powershell'}`);
+        const paneId = `${currentChatId || 'default'}-${id}-${shell || 'powershell'}`;
+        const ws = createManagedSocket(`ws://localhost:3001/api/terminal?chatId=${currentChatId || ''}&shell=${shell || 'powershell'}&paneId=${paneId}`);
         wsRef.current = ws;
         
         ws.onopen = () => {
-            term.writeln('Connected to terminal backend.\r\n');
             ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+            term.focus();
         };
         
         ws.onmessage = (event) => {
             term.write(event.data);
-            // Never auto-open the panel when the agent writes here — user opens Terminal manually
         };
         
         term.onData(data => {
@@ -86,6 +89,24 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
             }
         });
         
+        term.attachCustomKeyEventHandler((e) => {
+            if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && e.type === 'keydown') {
+                if (term.hasSelection()) {
+                    try {
+                        const sel = term.getSelection();
+                        if (navigator.clipboard) navigator.clipboard.writeText(sel);
+                    } catch (_) {}
+                    return false;
+                } else {
+                    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                        wsRef.current.send(JSON.stringify({ type: 'input', data: '\x03' }));
+                    }
+                    return false;
+                }
+            }
+            return true;
+        });
+
         let resizeTimeout;
         const resizeObserver = new ResizeObserver(() => {
             clearTimeout(resizeTimeout);
@@ -126,16 +147,36 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
                 setTimeout(() => xtermRef.current.clearSelection(), 200);
             }
         };
+        const handleDebugTerminal = (e) => {
+            if (isActiveRef.current && xtermRef.current) {
+                let text = '';
+                const buffer = xtermRef.current.buffer.active;
+                for (let i = 0; i < buffer.length; i++) {
+                    const line = buffer.getLine(i);
+                    if (line) {
+                        const s = line.translateToString(true);
+                        if (s.trim()) text += s + '\n';
+                    }
+                }
+                text = text.trim();
+                if (text.length > 8000) text = text.slice(-8000);
+                const lineCount = text.split('\n').filter(Boolean).length;
+                const formatted = `[ ${lineCount} lines from console ]\n\`\`\`\n${text}\n\`\`\``;
+                window.dispatchEvent(new CustomEvent('send-debug-terminal', { detail: { text: formatted, rawText: text, lineCount } }));
+            }
+        };
         
         window.addEventListener('send-terminal-command', handleTerminalCommand);
         window.addEventListener('focus-agent-terminal', handleFocusAgentTerminal);
         window.addEventListener('copy-terminal', handleCopyTerminal);
+        window.addEventListener('debug-terminal', handleDebugTerminal);
         
         return () => {
             resizeObserver.disconnect();
             window.removeEventListener('send-terminal-command', handleTerminalCommand);
             window.removeEventListener('focus-agent-terminal', handleFocusAgentTerminal);
             window.removeEventListener('copy-terminal', handleCopyTerminal);
+            window.removeEventListener('debug-terminal', handleDebugTerminal);
             if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
                 ws.close();
             }
@@ -158,7 +199,7 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
     }, [isActive, isExpanded]);
 
     return (
-        <div style={{ display: isActive ? 'block' : 'none', flex: 1, overflow: 'hidden', padding: '8px' }}>
+        <div onClick={() => xtermRef.current?.focus()} style={{ display: isActive ? 'block' : 'none', flex: 1, overflow: 'hidden', padding: '8px', cursor: 'text' }}>
             <div ref={terminalRef} style={{ width: '100%', height: '100%' }} />
         </div>
     );
@@ -213,6 +254,10 @@ const TerminalPanel = ({ onClose, isExpanded, onToggleExpand, currentChatId }) =
         window.dispatchEvent(new CustomEvent('copy-terminal'));
     };
 
+    const handleDebug = () => {
+        window.dispatchEvent(new CustomEvent('debug-terminal'));
+    };
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-primary)', borderTop: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-tertiary)', borderBottom: '1px solid var(--border-color)' }}>
@@ -261,6 +306,9 @@ const TerminalPanel = ({ onClose, isExpanded, onToggleExpand, currentChatId }) =
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', padding: '0 12px', alignItems: 'center' }}>
+                    <button onClick={handleDebug} title="Debug output with AI" style={{ color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                        <Bug size={14} />
+                    </button>
                     <button onClick={handleCopy} title="Copy Output" style={{ color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
                         <Copy size={14} />
                     </button>

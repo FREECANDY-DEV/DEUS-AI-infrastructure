@@ -63,7 +63,13 @@ function listRunningProcesses(filterChatId = null) {
         }
     }
 
-    return [...agents, ...tasks].sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')));
+    let ptyList = [];
+    try {
+        const { getPtyTasks } = require('./terminal');
+        if (getPtyTasks) ptyList = getPtyTasks(chatFilter);
+    } catch (_) {}
+
+    return [...agents, ...tasks, ...ptyList].sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')));
 }
 
 function resolveAgentToolEntry(rawId) {

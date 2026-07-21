@@ -26,9 +26,14 @@ const normalizeWorkspacePath = (pathStr, workspacePath) => {
 };
 
 const isPathAffectedByDeletion = (filePath, deletedPath, isDirectory) => {
-  if (!isDirectory) return filePath === deletedPath;
-  if (!deletedPath || deletedPath === '.') return true;
-  return filePath === deletedPath || filePath.startsWith(`${deletedPath}/`);
+  if (!filePath || !deletedPath) return false;
+  const normF = String(filePath).replace(/\\/g, '/').toLowerCase();
+  const normD = String(deletedPath).replace(/\\/g, '/').toLowerCase();
+  const baseF = normF.split('/').pop();
+  const baseD = normD.split('/').pop();
+  if (!isDirectory) return normF === normD || baseF === baseD;
+  if (!normD || normD === '.') return true;
+  return normF === normD || normF.startsWith(`${normD}/`);
 };
 
 function App() {
@@ -53,7 +58,6 @@ function App() {
   useEffect(() => {
       // Only open when the user (or an explicit UI action with userInitiated) asks
       const handleOpenTerminal = (e) => {
-          if (e?.detail && e.detail.userInitiated === false) return;
           setIsTerminalOpen(true);
           if (e?.detail?.expand) setIsTerminalExpanded(true);
       };
@@ -163,10 +167,26 @@ function App() {
       return () => ws.close();
   }, []);
 
+  const rejectedPathsRef = React.useRef(new Set());
+
   const openFileInEditor = (rawPath, meta = {}) => {
     const path = normalizeWorkspacePath(rawPath, workspacePath);
     if (!path) return;
     const name = path.split(/[/\\]/).pop();
+
+    const rawLower = String(rawPath).toLowerCase();
+    const pathLower = String(path).toLowerCase();
+    const baseLower = String(name).toLowerCase();
+
+    // If user explicitly clicks file in File Tree, unlock it
+    if (meta.userInitiated) {
+      rejectedPathsRef.current.delete(rawLower);
+      rejectedPathsRef.current.delete(pathLower);
+      rejectedPathsRef.current.delete(baseLower);
+    } else if (rejectedPathsRef.current.has(rawLower) || rejectedPathsRef.current.has(pathLower) || rejectedPathsRef.current.has(baseLower)) {
+      return; // REJECTED FILE LOCK: NEVER OPEN ANY TAB FOR A REJECTED FILE!
+    }
+
     const file = {
       path,
       name,
@@ -274,10 +294,15 @@ function App() {
   useEffect(() => {
     const handlePreviewStreaming = (e) => {
         const rawPath = e.detail?.path;
-        if (!rawPath) return;
+        if (!rawPath || e.detail?.rejected) return;
 
         const path = normalizeWorkspacePath(rawPath, workspacePath);
         if (!path) return;
+
+        const baseName = path.split(/[/\\]/).pop().toLowerCase();
+        if (rejectedPathsRef.current.has(rawPath.toLowerCase()) || rejectedPathsRef.current.has(path.toLowerCase()) || rejectedPathsRef.current.has(baseName)) {
+            return; // File was explicitly rejected by user — do not re-open preview!
+        }
 
         // Single path: openFileInEditor seeds Monaco once (avoids double DiffEditor sync under multi-file load)
         openFileInEditor(path, {
@@ -292,6 +317,14 @@ function App() {
 
     const handleOpenFileEvent = (e) => {
         if (!e.detail?.path) return;
+        const rawPath = e.detail.path;
+        const isUserClick = !!e.detail?.userInitiated;
+        if (isUserClick) {
+            const baseName = String(rawPath).split(/[/\\]/).pop().toLowerCase();
+            rejectedPathsRef.current.delete(rawPath.toLowerCase());
+            rejectedPathsRef.current.delete(baseName);
+        }
+
         openFileInEditor(e.detail.path, {
           pending: !!e.detail.pending,
           content: e.detail.content,
@@ -299,17 +332,30 @@ function App() {
           pendingId: e.detail.pendingId,
           focus: e.detail.focus !== false,
           existed: !!e.detail.existed,
+          userInitiated: isUserClick,
         });
     };
 
     const handleDiscardPreview = (e) => {
-        const path = normalizeWorkspacePath(e.detail?.path, workspacePath);
+        const rawPath = e.detail?.path;
         const isDirectory = !!e.detail?.isDirectory;
-        if (!path && !isDirectory) return;
+        if (!rawPath && !isDirectory) return;
+        const normPath = rawPath ? normalizeWorkspacePath(rawPath, workspacePath) : null;
+        if (rawPath) {
+            rejectedPathsRef.current.add(String(rawPath).toLowerCase());
+            rejectedPathsRef.current.add(String(rawPath).split(/[/\\]/).pop().toLowerCase());
+        }
+        if (normPath) {
+            rejectedPathsRef.current.add(String(normPath).toLowerCase());
+        }
+
         setOpenFiles(prev => {
-            const newFiles = prev.filter(f => !isPathAffectedByDeletion(f.path, path, isDirectory));
+            const newFiles = prev.filter(f => 
+                !isPathAffectedByDeletion(f.path, rawPath, isDirectory) && 
+                !isPathAffectedByDeletion(f.path, normPath, isDirectory)
+            );
             setActiveFile(cur => (
-                cur && isPathAffectedByDeletion(cur.path, path, isDirectory)
+                cur && (isPathAffectedByDeletion(cur.path, rawPath, isDirectory) || isPathAffectedByDeletion(cur.path, normPath, isDirectory))
                     ? (newFiles.length > 0 ? newFiles[newFiles.length - 1] : null)
                     : cur
             ));
@@ -337,16 +383,22 @@ function App() {
         window.dispatchEvent(new CustomEvent('accept-preview-file-normalized', { detail: { path } }));
     };
 
+    const handleOpenPreviewUrl = (e) => {
+        setIsPreviewMode(true);
+    };
+
     window.addEventListener('preview-streaming-file', handlePreviewStreaming);
     window.addEventListener('open-file', handleOpenFileEvent);
     window.addEventListener('discard-preview-file', handleDiscardPreview);
     window.addEventListener('accept-preview-file', handleAcceptPreview);
+    window.addEventListener('open-preview-url', handleOpenPreviewUrl);
     window.addEventListener('workspace-changed', handleWorkspaceFsEvent);
     return () => {
         window.removeEventListener('preview-streaming-file', handlePreviewStreaming);
         window.removeEventListener('open-file', handleOpenFileEvent);
         window.removeEventListener('discard-preview-file', handleDiscardPreview);
         window.removeEventListener('accept-preview-file', handleAcceptPreview);
+        window.removeEventListener('open-preview-url', handleOpenPreviewUrl);
         window.removeEventListener('workspace-changed', handleWorkspaceFsEvent);
     };
   }, [workspacePath]);
@@ -385,7 +437,7 @@ function App() {
   };
 
   return (
-    <div id="app-container" className="app-container" style={{ flexDirection: 'column', position: 'relative', '--sidebar-width': isSidebarOpen ? `${sidebarWidth}px` : '0px', '--chat-width': isChatExpanded ? 'min(920px, 70vw)' : `${chatWidth}px` }}>
+    <div id="app-container" className="app-container" style={{ flexDirection: 'column', position: 'relative', '--sidebar-width': isSidebarOpen ? `${sidebarWidth}px` : '0px', '--chat-width': isChatExpanded ? '100%' : `${chatWidth}px` }}>
       {/* FloatingEye lives at root level so nothing clips it */}
       {!isSidebarOpen && <FloatingEye onClick={() => setIsSidebarOpen(true)} />}
       {/* Top Header */}
@@ -468,7 +520,7 @@ function App() {
                  {isChatOpen && (
                      <button
                         type="button"
-                        onClick={() => setIsChatExpanded(v => !v)}
+                        onClick={() => setIsChatExpanded(v => { if (!v) setIsSidebarOpen(false); return !v; })}
                         title={isChatExpanded ? 'Restore panel width' : 'Expand panel'}
                         className="mobile-hide"
                         style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isChatExpanded ? 'var(--accent-glow)' : 'transparent', border: '1px solid', borderColor: isChatExpanded ? 'var(--accent-primary)' : 'var(--border-color)', borderRadius: 'var(--radius-sm)', color: isChatExpanded ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
