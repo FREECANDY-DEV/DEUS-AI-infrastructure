@@ -4383,9 +4383,21 @@ Full analysis (only when user asks):
                             temperature: 0.7
                         })
                     });
-                    const data = await response.json();
+                    let data = {};
+                    try {
+                        data = await response.json();
+                    } catch(e) {
+                        if (response.status === 429) {
+                            throw new Error("429 Too Many Requests - Z.ai rate limit or quota exceeded. Please check your Z.ai billing dashboard.");
+                        }
+                    }
+                    
                     if (!response.ok) {
-                        answer = `Z.ai API Error: ${data.error?.message || response.statusText}`;
+                        if (response.status === 429) {
+                            answer = `Z.ai API Error (429): Rate limit or quota exceeded. Please check your Z.ai plan limits.`;
+                        } else {
+                            answer = `Z.ai API Error: ${data.error?.message || response.statusText}`;
+                        }
                     } else {
                         answer = data.choices?.[0]?.message?.content || "No response from Z.ai.";
                         const usage = data.usage || {};
