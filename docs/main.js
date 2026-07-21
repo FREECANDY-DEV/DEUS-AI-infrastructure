@@ -3997,8 +3997,8 @@ IMPORTANT: Before running web searches or executing terminal commands, the user 
             let AI_SYSTEM = SYSTEM_INSTRUCTION_TEXT + (window.DeusWebSearch && webSearchEnabled ? window.DeusWebSearch.getSystemPromptAppend() : '');
             
             if (typeof enabledPlugins !== 'undefined' && enabledPlugins.includes('finance')) {
-                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" plugin enabled.
-You are an expert trading assistant. Do ONLY what the user asks — never add unsolicited technical analysis.
+                AI_SYSTEM += `\n\n[SYSTEM: The user has the "Finance Intelligence" skill enabled.
+You are now equipped with financial chart abilities. Maintain your core personality, instructions, and language at all times. Do ONLY what the user asks - never add unsolicited technical analysis.
 1. For price quotes or simple "show me the chart" requests, output a minimal \`\`\`trading\`\`\` JSON block with ONLY \`symbol\` and \`exchange\`. Do NOT include \`swing_high\`, \`swing_low\`, \`lines\`, \`drawings\`, or Fibonacci unless the user explicitly asks for analysis, support/resistance, fibonacci, trendlines, or similar.
 2. When the user explicitly asks for chart analysis, add only the tools they requested in \`drawings\` and/or \`lines\`. Include \`swing_high\` / \`swing_low\` only when Fibonacci or swing-based tools are needed.
 3. PROFESSIONAL DRAWING TOOLS (use in \`drawings\` array with \`tool\`, \`points\` or \`use_swing:true\`):
