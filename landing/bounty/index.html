@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="../shared/vendor/xterm/xterm.css" />
     <script src="nmap-config.js"></script>
     <script src="recon-tools-config.js?v=15"></script>
+    <script src="../shared/scripts/deus_liquid_eye.js"></script>
     <script src="../shared/vendor/xterm/xterm.js"></script>
     <script src="../shared/vendor/xterm/xterm-addon-fit.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -175,7 +176,56 @@
 
                     <p id="wsDesc" style="font-size:13px; color:var(--text-muted); line-height:1.5; margin:0;"></p>
 
-
+                    <!-- AI Model Selector (like main chat) -->
+                    <div class="bounty-ai-settings-wrap" style="position: relative; z-index: 100; margin-bottom: 16px; margin-top: 16px;">
+                        <div class="ai-dropdown-wrapper" style="position: relative; width: 100%; display: flex; flex-direction: column; align-items: flex-start; z-index: 100; font-family: 'Inter', system-ui, sans-serif;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px;">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <div class="ai-profile-avatar-wrapper" style="width: 36px; height: 36px; flex-shrink: 0; position: relative; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1);">
+                                        <div id="bountyConnectionIndicator" class="connection-indicator connected"></div>
+                                        <canvas class="mini-eye-canvas" id="bountyMiniEyeCanvas" width="512" height="512" style="width: 100%; height: 100%; border-radius: 50%; mix-blend-mode: screen;"></canvas>
+                                        <div class="ai-profile-avatar-inner" style="position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none;">
+                                            <span class="ai-avatar-letter" style="color: rgba(255,255,255,0.8); font-size: 16px; font-weight: 700; text-shadow: 0 0 10px rgba(255,255,255,0.5);">L</span>
+                                        </div>
+                                    </div>
+                                    <div class="ai-profile-card" id="bountyAiSettingsBtn" onclick="toggleBountyAiSettings(event)" title="Current AI Engine" style="cursor: pointer; justify-content: space-between;">
+                                        <div style="display: flex; align-items: center; gap: 10px; width: 100%; justify-content: space-between;">
+                                            <div style="display: flex; flex-direction: column; align-items: flex-start; text-align: left;">
+                                                <span id="bountyAiModelBadge" class="ai-profile-model">🤖 Gemini 3.1 Pro (High)</span>
+                                                <div style="display: flex; gap: 4px; align-items: center;">
+                                                    <span id="bountyConnectionStatusText" class="ai-profile-status connected-text">CONNECTED</span>
+                                                    <span class="ai-profile-dot">&bull;</span>
+                                                    <span id="bountyAiFatigueDisplay" class="ai-profile-status">Fatigue: 0%</span>
+                                                </div>
+                                            </div>
+                                            <button class="ai-profile-dropdown-arrow" aria-label="Toggle AI Settings" style="background: none; border: none; color: white; padding: 0; display: flex; cursor: pointer;">
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.6; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="bountyAiSettingsPanel" class="bounty-ai-settings-panel hidden" style="display: none; position: absolute; top: calc(100% + 6px); left: 0; width: min(320px, 100%); background: #18181b; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 8px; z-index: 999; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);">
+                                <div class="ai-source-header" style="font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.5); text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 8px; margin-bottom: 4px;">Select AI Model</div>
+                                <div class="bounty-ai-tree-menu ai-tree-menu" id="bountyAiTreeMenu" style="max-height: 250px; overflow-y: auto; margin-bottom: 8px;"></div>
+                                
+                                <div id="bountyApiConfigRow" class="ai-source-config" style="display: flex; align-items: center; gap: 6px; padding: 6px 8px;">
+                                    <input type="password" id="bountyApiKeyInput" placeholder="Enter API Key..." autocomplete="off" style="flex: 1; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 6px 8px; color: #fff; font-size: 11px; outline: none;">
+                                    <button id="bountyApplyProviderBtn" onclick="applyBountyApiKey()" title="Set Provider" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 4px; padding: 6px 10px; cursor: pointer; font-size: 12px;">✓</button>
+                                </div>
+                                
+                                <div id="bountyLocalConfigRow" class="ai-source-config" style="display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid rgba(255,255,255,0.05); margin-top: 4px; padding-top: 8px;">
+                                    <select id="bountyLocalModelSelect" style="flex: 1; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; padding: 6px 4px; color: #fff; font-size: 11px; outline: none;">
+                                        <option value="">Click rescan to find local models.</option>
+                                    </select>
+                                    <button id="bountyApplyLocalBtn" title="Set Local Model" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 4px; padding: 6px 10px; cursor: pointer; font-size: 12px;">✓</button>
+                                    <button id="bountyRescanLocalBtn" title="Rescan for local models" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); color: #fff; border-radius: 4px; padding: 6px 10px; cursor: pointer; font-size: 14px;">↻</button>
+                                </div>
+                                
+                                <div id="bountyAiSourceStatus" class="ai-source-status" style="font-size: 10px; color: rgba(255,255,255,0.4); padding: 4px 8px;"></div>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Checklist / Target Progress -->
                     <div>

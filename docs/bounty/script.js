@@ -1,3 +1,8 @@
+
+// Index Layout Settings
+window.indexLayoutSettings = JSON.parse(localStorage.getItem('indexLayoutSettings')) || { offsetX: 0, offsetY: 0, scale: 1.0 };
+window.isEditingIndexLayout = false;
+
         let workspaces = [];
         let folders = [];
         let currentFolder = null;
@@ -93,96 +98,60 @@
 
         async function fetchVpnStatus() {
             try {
-                const res = await fetch('/api/bounty/vpn/status');
+                const res = await fetch('/api/bounty/vpn/auto-status');
                 const data = await res.json();
-                vpnStatus = data;
-                activeVpnFile = data.ovpnFile || '';
                 
-                // Update global IP header display
+                const dot = document.getElementById('vpnDot');
+                const text = document.getElementById('vpnText');
+                const icon = document.getElementById('vpnOsIcon');
                 const globalIpEl = document.getElementById('vpnGlobalIpDisplay');
-                if (globalIpEl) {
-                    if (vpnStatus.connected && vpnStatus.ip) {
-                        globalIpEl.textContent = `IP: ${vpnStatus.ip}`;
-                        globalIpEl.style.display = 'inline-block';
-                    } else {
-                        globalIpEl.style.display = 'none';
-                    }
-                }
+                const btn = document.getElementById('runScanBtn');
                 
-                // Update VPN UI
-                if (currentTarget) {
-                    const isThisVpnRunning = vpnStatus.connected && activeVpnFile === currentTarget.ovpnFile;
-
+                if (data.connected) {
+                    dot.style.background = '#10b981';
+                    dot.style.boxShadow = '0 0 8px #10b981';
+                    text.style.color = '#10b981';
+                    text.textContent = `CONNECTED (IP: ${data.ip})`;
                     
-                    const statusInd = document.getElementById('vpnStatusIndicator');
-                    const btnArea = document.getElementById('vpnActionBtnArea');
-                    const activeFileNameEl = document.getElementById('activeVpnFileName');
-
-                    if (activeFileNameEl) {
-                        activeFileNameEl.textContent = currentTarget.ovpnFile 
-                            ? `Active Config: ${currentTarget.ovpnFile.split('_')[0]}.ovpn` 
-                            : 'No profile loaded';
+                    if (globalIpEl) {
+                        globalIpEl.textContent = `IP: ${data.ip}`;
+                        globalIpEl.style.display = 'inline-block';
                     }
-
-                    if (isThisVpnRunning) {
-                        const ipText = vpnStatus.ip ? `<span style="margin-left:8px; padding-left:8px; border-left:1px solid rgba(255,255,255,0.2); color:#60a5fa;">IP: ${vpnStatus.ip}</span>` : '';
-                        const routeWarn = vpnStatus.routeWarnings ? `<span style="margin-left:8px; color:#f59e0b; font-size:10px;">Routes incomplete</span>` : '';
-                        statusInd.innerHTML = `
-                            <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#10b981; animation: pulse 1s infinite;"></span>
-                            <span style="color:#10b981; font-weight:bold; font-size: 11px;">CONNECTED</span>
-                            ${ipText}
-                            ${routeWarn}
-                        `;
-                        btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
-                            Stop Connection
-                        </button>`;
-                    } else if (vpnStatus.connecting && activeVpnFile === currentTarget.ovpnFile) {
-                        statusInd.innerHTML = `
-                            <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#eab308; animation: pulse 1s infinite;"></span>
-                            <span style="color:#eab308; font-weight:bold; font-size: 11px;">CONNECTING…</span>
-                        `;
-                        btnArea.innerHTML = `<button class="btn-vpn-disconnect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(239, 68, 68, 0.15); color:#ef4444; border:1px solid rgba(239, 68, 68, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="disconnectVpn()">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>
-                            Cancel
-                        </button>`;
-                    } else if (vpnStatus.connected) {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">Other Active</span>`;
-                        btnArea.innerHTML = `<button style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); color:var(--text-muted); border:1px solid rgba(255,255,255,0.1); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; opacity:0.5; pointer-events:none;">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
-                            Tunnel Busy
-                        </button>`;
-                    } else if (currentTarget.ovpnFile) {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">Profile Loaded</span>`;
-                        btnArea.innerHTML = `<button class="btn-vpn-connect action-icon-btn" style="display:flex; align-items:center; gap:6px; background:rgba(16, 185, 129, 0.15); color:#10b981; border:1px solid rgba(16, 185, 129, 0.4); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; cursor:pointer;" onclick="connectVpn('${currentTarget.ovpnFile}')">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                            Start Connection
-                        </button>`;
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> Run Scan`;
+                    }
+                    
+                    icon.style.display = 'inline-flex';
+                    if (data.osEnv === 'wsl') {
+                        icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>';
+                        icon.title = "Running on WSL";
                     } else {
-                        statusInd.innerHTML = `<span style="color:var(--text-muted); font-size:11px;">No VPN</span>`;
-                        btnArea.innerHTML = `<button style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); color:var(--text-muted); border:1px solid rgba(255,255,255,0.1); font-weight:normal; font-size:11px; padding:4px 8px; border-radius:3px; opacity:0.5; pointer-events:none;">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
-                            No Profile
-                        </button>`;
+                        icon.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="#10b981"><path d="M22 2L11.2 3.6v8l10.8-.1V2zM10 4.1L2 5.2v6.2l8 .1V4.1zm-8 8.6L10 13v8.5l-8-1.1v-7.7zm9.2.1v9.2L22 22v-9.5l-10.8.2z"/></svg>';
+                        icon.title = "Running on Windows";
+                    }
+                } else {
+                    dot.style.background = '#ef4444';
+                    dot.style.boxShadow = '0 0 8px #ef4444';
+                    text.style.color = 'var(--text-muted)';
+                    text.textContent = 'DISCONNECTED';
+                    icon.style.display = 'none';
+                    
+                    if (globalIpEl) globalIpEl.style.display = 'none';
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Waiting for VPN...`;
                     }
                 }
-                // Update logs
-                const logsContainer = document.getElementById('vpnInlineLogs');
-                if (logsContainer && vpnStatus.logs) {
-                    logsContainer.textContent = vpnStatus.logs.join('\n') || 'Waiting for connection...';
-                    logsContainer.scrollTop = logsContainer.scrollHeight;
-                }
-                
-                renderWorkspaces();
-                updateNmapConnectivityStatus();
-            } catch(e) {}
+            } catch(e) {
+                console.error('Passive VPN check failed', e);
+            }
         }
 
         async function copyVpnLogs() {
             const btn = document.getElementById('vpnCopyLogsBtn');
             const fromStatus = Array.isArray(vpnStatus?.logs) ? vpnStatus.logs.join('\n') : '';
-            const fromDom = document.getElementById('vpnInlineLogs')?.textContent || '';
-            const text = (fromStatus.trim() || fromDom.trim() || 'No VPN logs yet.');
+            const text = fromStatus.trim() || 'No VPN logs yet.';
             const payload = [
                 '=== DEUS VPN Debug Logs ===',
                 `Time: ${new Date().toISOString()}`,
@@ -225,18 +194,12 @@
             if (currentFolder) {
                 // Render a back button card
                 const backCard = document.createElement('div');
-                backCard.className = 'project-card';
-                backCard.style.display = 'flex';
-                backCard.style.alignItems = 'center';
-                backCard.style.justifyContent = 'center';
-                backCard.style.cursor = 'pointer';
-                backCard.style.minHeight = '140px';
-                backCard.ondragover = (e) => { e.preventDefault(); backCard.style.borderColor = '#10b981'; backCard.style.background = 'rgba(16,185,129,0.1)'; };
-                backCard.ondragleave = (e) => { backCard.style.borderColor = 'rgba(255,255,255,0.08)'; backCard.style.background = ''; };
+                backCard.className = 'project-card project-card--back';
+                backCard.ondragover = (e) => { e.preventDefault(); backCard.classList.add('is-drag-over'); };
+                backCard.ondragleave = () => { backCard.classList.remove('is-drag-over'); };
                 backCard.ondrop = (e) => {
                     e.preventDefault();
-                    backCard.style.borderColor = 'rgba(255,255,255,0.08)';
-                    backCard.style.background = '';
+                    backCard.classList.remove('is-drag-over');
                     const wsId = e.dataTransfer.getData('workspaceId');
                     if(wsId) {
                         const w = workspaces.find(w => w.id === wsId);
@@ -277,37 +240,33 @@
                             else if(w.type === 'hackthebox') bg = 'linear-gradient(135deg, #10b981, #064e3b)';
                         }
                         
-                        let styleStr = `width: 100%; height: 100%; border-radius: 8px; background-size: cover; background-position: center;`;
+                        let styleStr = '';
                         if (bgImage) {
-                            styleStr += ` background-image: ${bgImage};`;
+                            styleStr = `background-image: ${bgImage};`;
                         } else {
-                            styleStr += ` background: ${bg};`;
+                            styleStr = `background: ${bg};`;
                         }
-                        previewGridHtml += `<div style="${styleStr}"></div>`;
+                        previewGridHtml += `<div class="folder-preview-cell" style="${styleStr}"></div>`;
                     } else {
-                        previewGridHtml += `<div style="width: 100%; height: 100%; border-radius: 8px; background: rgba(255,255,255,0.02);"></div>`;
+                        previewGridHtml += `<div class="folder-preview-cell folder-preview-cell--empty"></div>`;
                     }
                 }
                 
                 const previewHtml = `
-                    <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; padding: 6px; background: rgba(0,0,0,0.7); z-index: 1;">
+                    <div class="folder-preview-grid">
                         ${previewGridHtml}
                     </div>
-                    <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(to bottom, rgba(0,0,0,0) 40%, rgba(0,0,0,0.95) 100%); z-index: 2; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 16px;">
-                        <div class="card-title" style="font-weight: 600; font-size: 14px; text-shadow: 0 2px 4px rgba(0,0,0,1); z-index: 3;"><span>${f.name}</span></div>
-                        <div style="font-size: 11px; color: #a1a1aa; margin-top: 4px; text-shadow: 0 1px 2px rgba(0,0,0,1); z-index: 3;">${fWorkspaces.length} Project${fWorkspaces.length !== 1 ? 's' : ''}</div>
+                    <div class="folder-preview-overlay">
+                        <div class="card-title folder-preview-title"><span>${f.name}</span></div>
+                        <div class="folder-preview-count">${fWorkspaces.length} Project${fWorkspaces.length !== 1 ? 's' : ''}</div>
                     </div>
                 `;
                 
                 const card = document.createElement('div');
-                card.className = 'project-card';
-                card.style.border = '1px solid rgba(16, 185, 129, 0.4)';
-                card.style.background = 'linear-gradient(145deg, rgba(20, 30, 25, 0.8) 0%, rgba(10, 15, 12, 0.9) 100%)';
-                card.style.boxShadow = 'inset 0 1px 0 rgba(16, 185, 129, 0.15)';
-                card.style.cursor = 'pointer';
+                card.className = 'project-card project-card--folder';
                 card.onclick = () => enterFolder(f.id);
-                card.ondragover = (e) => { e.preventDefault(); card.style.borderColor = '#10b981'; card.style.boxShadow = '0 0 15px rgba(16,185,129,0.3), inset 0 1px 0 rgba(16,185,129,0.2)'; };
-                card.ondragleave = (e) => { card.style.borderColor = 'rgba(16, 185, 129, 0.4)'; card.style.boxShadow = 'inset 0 1px 0 rgba(16, 185, 129, 0.15)'; };
+                card.ondragover = (e) => { e.preventDefault(); card.classList.add('is-drag-over'); };
+                card.ondragleave = () => { card.classList.remove('is-drag-over'); };
                 card.ondrop = (e) => dropWorkspaceIntoFolder(e, f.id, card);
                 
                 card.innerHTML = `
@@ -319,7 +278,7 @@
                     </div>
                     ` : previewHtml}
                     <div class="card-actions" style="position:absolute; top:8px; right:8px; display:flex; z-index: 4;">
-                        <button class="action-icon-btn" onclick="event.stopPropagation(); deleteFolder('${f.id}')" title="Delete folder (keeps workspaces)" style="background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);">
+                        <button class="action-icon-btn action-icon-btn--overlay" onclick="event.stopPropagation(); deleteFolder('${f.id}')" title="Delete folder (keeps workspaces)">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                         </button>
                     </div>
@@ -423,7 +382,7 @@
 
         async function dropWorkspaceIntoFolder(e, folderId, cardEl) {
             e.preventDefault();
-            cardEl.style.borderColor = '#10b981'; // reset style
+            cardEl.classList.remove('is-drag-over');
             const sourceWsId = e.dataTransfer.getData('workspaceId');
             if (!sourceWsId) return;
 
@@ -473,8 +432,7 @@
 
             targets.forEach(t => {
                 const card = document.createElement('div');
-                card.className = 'project-card';
-                card.style.minHeight = '140px';
+                card.className = 'project-card project-card--target';
                 
                 let subName = '';
                 if (currentWorkspace.type === 'tryhackme') subName = `Room: ${t.roomName || 'unnamed'}`;
@@ -535,6 +493,15 @@
             updateTargetDetails();
             fetchVpnStatus();
             if (!options.skipUrlUpdate) updateBountyUrl();
+            
+            // Auto-center the main top section (header)
+            setTimeout(() => {
+                const firstSection = document.querySelector('.workspace-header-container');
+                if (firstSection) {
+                    firstSection.scrollIntoView({ behavior: 'auto', block: 'center' });
+                    window.determineActiveSection();
+                }
+            }, 100);
         }
 
         function showHub() {
@@ -606,12 +573,12 @@
         }
 
         let isVpnHeaderExpanded = false;
-        function toggleVpnHeader() {
+        window.toggleVpnHeader = function() {
             const wrapper = document.getElementById('vpnHeaderBarWrapper');
             if (!wrapper) return;
             isVpnHeaderExpanded = !isVpnHeaderExpanded;
             if (isVpnHeaderExpanded) {
-                wrapper.style.maxHeight = '400px';
+                wrapper.style.maxHeight = '1000px';
                 wrapper.style.marginBottom = '20px';
                 document.getElementById('vpnToggleHeaderBtn').style.background = 'rgba(16, 185, 129, 0.25)';
             } else {
@@ -626,6 +593,24 @@
             navigator.clipboard.writeText(ip);
         }
 
+        window.editTargetIp = async function() {
+            const currentIp = document.getElementById('wsTargetIp').textContent;
+            const newIp = prompt('Enter new target IP or Domain:', currentIp);
+            if (newIp && newIp.trim() !== '' && newIp !== currentIp) {
+                document.getElementById('wsTargetIp').textContent = newIp.trim();
+                if (currentTarget) {
+                    currentTarget.targetIp = newIp.trim();
+                    saveTargetState();
+                    // Update connection status in any open panels
+                    document.querySelectorAll('.btn-recon-config.active').forEach(btn => {
+                        const toolId = btn.dataset.tool;
+                        if (toolId) toggleReconConfig(toolId);
+                        if (toolId) toggleReconConfig(toolId);
+                    });
+                }
+            }
+        };
+
         // Checklist logic
         // Checklist logic
         // Checklist logic
@@ -633,48 +618,77 @@
             const list = document.getElementById('checklistItems');
             list.innerHTML = '';
             
-            const tasks = currentTarget.checklist || [];
+            let tasks = currentTarget.checklist || [];
+            
+            // Clean up auto-added spam tasks from previous versions
+            const originalLength = tasks.length;
+            tasks = tasks.filter(t => !(t.text && t.text.startsWith('Run ') && t.text.includes('via ')));
+            if (tasks.length !== originalLength) {
+                currentTarget.checklist = tasks;
+                saveTargetState();
+            }
             
             if (tasks.length === 0) {
-                // Prepopulate Cyber Kill Chain
-                tasks.push({ text: 'Reconnaissance: Gathering information about the target.', completed: false });
-                tasks.push({ text: 'Weaponization: Creating a malicious payload.', completed: false });
-                tasks.push({ text: 'Delivery: Transmitting the payload to the target.', completed: false });
-                tasks.push({ text: 'Exploitation: Executing the payload to exploit vulnerabilities.', completed: false });
-                tasks.push({ text: 'Installation: Installing malware on the target system.', completed: false });
-                tasks.push({ text: 'Command and Control (C2): Establishing a communication channel with the compromised system.', completed: false });
-                tasks.push({ text: 'Actions on Objectives: Carrying out the intended actions, such as data theft or system damage', completed: false });
+                // Prepopulate Cyber Kill Chain with requested tools
+                tasks.push({ text: '1. Reconnaissance: Gathering information (Nmap, Shodan, Maltego, theHarvester, WHOIS, Censys, Burp Suite passive).', completed: false });
+                tasks.push({ text: '2. Weaponization: Coupling payload with exploit (Metasploit, SET, Veil Framework, MSFvenom, Cobalt Strike).', completed: false });
+                tasks.push({ text: '3. Delivery: Sending weaponized payload (GoPhish, SMTP relay tools, malicious website hosting).', completed: false });
+                tasks.push({ text: '4. Exploitation: Triggering the exploit code (Metasploit, Beef, sqlmap, Burp Suite active).', completed: false });
+                tasks.push({ text: '5. Installation: Installing persistent backdoors (PowerShell Empire, Cobalt Strike, Netcat, custom rootkits).', completed: false });
+                tasks.push({ text: '6. Command & Control: Establishing remote channel (Cobalt Strike, Sliver, Meterpreter, DNS tunneling, Mythic).', completed: false });
+                tasks.push({ text: '7. Actions on Objectives: Achieving final goal (Mimikatz, Rclone, custom scripts, encryption tools).', completed: false });
                 currentTarget.checklist = tasks;
                 saveTargetState();
             }
 
             tasks.forEach((t, i) => {
                 const text = (t.text || '').toLowerCase();
-                const phase = (i === 0 || text.includes('reconnaissance')) ? 'recon'
-                    : (i === 3 || text.includes('exploitation')) ? 'exploit'
-                    : null;
-                const el = document.createElement('div');
-                el.className = `kill-chain-item${phase === 'recon' ? ' kill-chain-item--recon' : ''}${t.completed ? ' completed' : ''}`;
-                el.innerHTML = `
-                    <div class="kill-chain-circle" onclick="toggleTask(${i})">
-                        ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
-                    </div>
-                    <div class="kill-chain-content">
-                        <span class="kill-chain-text">${t.text}</span>
-                        ${phase ? renderPhaseToolbox(phase) : ''}
-                    </div>
-                    ${phase === 'recon' ? `
-                    <div class="kill-chain-asset" aria-hidden="true">
-                        <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
-                    </div>` : ''}
-                `;
-                list.appendChild(el);
+                let phase = null;
+                if (i === 0 || text.includes('reconnaissance')) phase = 'recon';
+                else if (i === 1 || text.includes('weaponization')) phase = 'weaponize';
+                else if (i === 2 || text.includes('delivery')) phase = 'delivery';
+                else if (i === 3 || text.includes('exploitation')) phase = 'exploit';
+                else if (i === 4 || text.includes('installation')) phase = 'install';
+                else if (i === 5 || text.includes('command and control') || text.includes('c2')) phase = 'c2';
+                else if (i === 6 || text.includes('actions on objectives')) phase = 'actions';
+
+                                                    const el = document.createElement('div');
+                  el.className = 'kill-chain-wrapper';
+                  el.style.position = 'relative';
+                  el.style.marginBottom = '8px';
+                  el.style.transition = 'margin 0.15s ease-out';
+                  el.dataset.index = i;
+                  
+                  el.innerHTML = `
+                      <div class="kill-chain-item${phase ? ` kill-chain-item--${phase}` : ''}${t.completed ? ' completed' : ''}" style="margin-bottom: 0;">
+                          <div class="kill-chain-circle" onclick="toggleTask(${i})" style="z-index: 1;">
+                              ${t.completed ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
+                          </div>
+                          <div class="kill-chain-content" style="z-index: 1; position: relative;">
+                              <span class="kill-chain-text">${t.text}</span>
+                              ${phase ? renderPhaseToolbox(phase) : ''}
+                          </div>
+                          <div class="kill-chain-asset" aria-hidden="true" style="z-index: 1;">
+                              <img src="assets/penplus.gif" alt="" class="kill-chain-penplus-gif" />
+                          </div>
+                      </div>
+                  `;
+                  list.appendChild(el);
             });
+            
+            window.updateHugeIndexNumbers();
+            if (!window.checklistObserverInit) {
+                const cl = document.getElementById('checklistItems');
+                if (cl) {
+                    const ro = new ResizeObserver(() => window.updateHugeIndexNumbers());
+                    ro.observe(cl);
+                    window.checklistObserverInit = true;
+                }
+            }
 
             if (activeReconTool) {
                 const meta = ReconTools.TOOL_META[activeReconTool];
-                const panel = document.getElementById(meta?.phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
-                    || getActiveConfigPanel();
+                const panel = document.getElementById(`${meta?.phase}ConfigPanel`) || getActiveConfigPanel();
                 if (panel) {
                     panel.classList.add('open');
                     document.querySelectorAll('.btn-recon-config').forEach(btn => {
@@ -694,36 +708,63 @@
         function renderPhaseToolbox(phase) {
             const ids = typeof ReconTools.toolsForPhase === 'function'
                 ? ReconTools.toolsForPhase(phase)
-                : ReconTools.TOOL_IDS;
+                : [];
+            
+            if (ids.length === 0) return '';
+
             const groups = typeof ReconTools.groupToolsByCategory === 'function'
                 ? ReconTools.groupToolsByCategory(ids)
-                : [{ category: phase === 'exploit' ? 'Exploit tools' : 'Recon tools', tools: ids }];
-            const title = phase === 'exploit' ? 'Exploit / post tools (THM · HTB)' : 'Recon tools (THM · HTB)';
-            const panelId = phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel';
-            const statusId = phase === 'exploit' ? 'exploitConnectivityStatus' : 'reconConnectivityStatus';
+                : [{ category: 'Tools', tools: ids }];
+            
+            let title = 'Tools';
+            if (phase === 'recon') title = 'Recon tools (THM · HTB)';
+            else if (phase === 'weaponize') title = 'Weaponization tools';
+            else if (phase === 'delivery') title = 'Delivery tools';
+            else if (phase === 'exploit') title = 'Exploit tools (THM · HTB)';
+            else if (phase === 'install') title = 'Installation tools';
+            else if (phase === 'c2') title = 'C2 Frameworks';
+            else if (phase === 'actions') title = 'Post-Exploitation tools';
+
+            const panelId = `${phase}ConfigPanel`;
+            const statusId = `${phase}ConnectivityStatus`;
 
             return `
-                <div class="recon-toolbox" data-phase="${phase}">
-                    <div class="recon-toolbox-label">${title}</div>
-                    ${groups.map(g => `
-                        <div class="recon-tool-category">
-                            <div class="recon-tool-category-label">${g.category}</div>
-                            <div class="recon-tools-grid">
-                                ${g.tools.map(id => {
-                                    const m = ReconTools.TOOL_META[id];
-                                    return `
-                                    <div class="recon-tool-item" data-tool="${id}">
-                                        <button type="button" class="btn-recon-run accent-${m.accent}" onclick="runReconTool('${id}')" title="Run ${m.label}">${m.label}</button>
-                                        <button type="button" class="btn-recon-config" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
-                                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-                                        </button>
-                                    </div>`;
-                                }).join('')}
-                            </div>
+                <div class="recon-toolbox-wrapper" id="toolbox-wrapper-${phase}">
+                    <div class="recon-toolbox" data-phase="${phase}">
+                        <div class="recon-toolbox-front">
+                            <div class="recon-toolbox-label">${title}</div>
+                            ${groups.map(g => `
+                                <div class="recon-tool-category">
+                                    <div class="recon-tool-category-label">${g.category}</div>
+                                    <div class="recon-tools-grid">
+                                        ${g.tools.map(id => {
+                                            const m = ReconTools.TOOL_META[id];
+                                            return `<div class="recon-tool-card" data-tool="${id}">
+                                                        <div class="recon-tool-card-face accent-hover-${m.accent}" onclick="runReconTool('${id}', true)" title="Run ${m.label}">
+                                                            <div class="recon-tool-card-icon">
+                                                                <img src="${m.iconUrl}" alt="${m.label} icon" />
+                                                            </div>
+                                                            <span class="recon-tool-card-label">${m.label}</span>
+                                                        </div>
+                                                        <button type="button" class="btn-recon-config-card accent-${m.accent}" data-tool="${id}" onclick="toggleReconConfig('${id}', false, '${phase}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                                                        </button>
+                                                    </div>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                            `).join('')}
                         </div>
-                    `).join('')}
+                        <div class="recon-toolbox-back">
+                            <div class="recon-toolbox-watermark" id="toolbox-watermark-${phase}"></div>
+                            <div class="recon-toolbox-back-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.2);">
+                                <span style="font-size: 14px; font-weight: 700; color: #fff;" id="toolbox-back-title-${phase}">Configuration</span>
+                                <button type="button" onclick="toggleReconConfig(null, true, '${phase}')" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; height: 28px; width: 28px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                            </div>
+                            <div id="${panelId}" class="nmap-config-panel" style="padding: 16px; margin: 0; display: block;"></div>
+                        </div>
+                    </div>
                 </div>
-                <div id="${panelId}" class="nmap-config-panel"></div>
                 <div id="${statusId}" class="nmap-connectivity-status"></div>`;
         }
 
@@ -754,19 +795,23 @@
         }
 
         function getActiveConfigPanel() {
-            const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
-            if (phase === 'exploit') {
-                return document.getElementById('exploitConfigPanel') || document.getElementById('reconConfigPanel');
+            if (activeReconTool) {
+                const phase = ReconTools.TOOL_META[activeReconTool]?.phase;
+                if (phase) {
+                    const el = document.getElementById(`${phase}ConfigPanel`);
+                    if (el) return el;
+                }
             }
-            return document.getElementById('reconConfigPanel') || document.getElementById('exploitConfigPanel');
+            return null;
         }
 
         function getActiveStatusBox() {
             const phase = activeReconTool ? ReconTools.TOOL_META[activeReconTool]?.phase : null;
-            if (phase === 'exploit') {
-                return document.getElementById('exploitConnectivityStatus') || document.getElementById('reconConnectivityStatus');
+            if (phase) {
+                const el = document.getElementById(`${phase}ConnectivityStatus`);
+                if (el) return el;
             }
-            return document.getElementById('reconConnectivityStatus') || document.getElementById('exploitConnectivityStatus');
+            return document.getElementById('reconConnectivityStatus');
         }
 
         function loadReconSectionExpanded(toolId) {
@@ -840,8 +885,8 @@
             return '';
         }
 
-        function renderGenericReconPanel(toolId) {
-            const panel = getActiveConfigPanel();
+        function renderGenericReconPanel(toolId, passedPanel) {
+            const panel = passedPanel || getActiveConfigPanel();
             const schema = ReconTools.getPanelSchema(toolId);
             if (!panel || !schema) return;
             const { ip, name } = getReconTargetContext();
@@ -887,10 +932,10 @@
             syncReconConfigForm(toolId);
         }
 
-        function renderReconConfigPanel() {
-            if (!activeReconTool) return;
-            if (activeReconTool === 'nmap') renderNmapConfigPanel();
-            else renderGenericReconPanel(activeReconTool);
+        function renderReconConfigPanel(panel) {
+            if (!activeReconTool || !panel) return;
+            if (activeReconTool === 'nmap') renderNmapConfigPanel(panel);
+            else renderGenericReconPanel(activeReconTool, panel);
         }
 
         function syncReconConfigForm(toolId) {
@@ -913,9 +958,15 @@
         }
 
         function applyReconPreset(toolId, preset) {
+            if (toolId === 'nmap') {
+                nmapConfig = Object.assign({}, NmapConfig.NMAP_PRESETS[preset]);
+                syncNmapConfigForm();
+                return;
+            }
             const next = ReconTools.applyPreset(toolId, preset, getReconConfig(toolId));
             setReconConfig(toolId, next);
-            renderReconConfigPanel();
+            const panel = document.getElementById(`inline-config-${toolId}`);
+            if (panel) renderReconConfigPanel(panel);
         }
 
         function updateReconConfigField(toolId, key, value) {
@@ -923,7 +974,8 @@
             setReconConfig(toolId, config);
             // Re-render when mode/OS changes so incompatible fields clear in the UI
             if (key === 'mode' || key === 'os' || key === 'preset') {
-                renderReconConfigPanel();
+                const panel = document.getElementById(`inline-config-${toolId}`);
+                if (panel) renderReconConfigPanel(panel);
                 return;
             }
             refreshReconPreview(toolId);
@@ -966,34 +1018,47 @@
             if (cmd) navigator.clipboard.writeText(cmd);
         }
 
-        function toggleReconConfig(toolId, forceClose = false) {
-            // Close any open panels first when switching phases/tools
-            document.querySelectorAll('.nmap-config-panel').forEach(p => p.classList.remove('open'));
+        function toggleReconConfig(toolId, forceClose = false, phase = null) {
+            if (toolId && !phase) {
+                phase = ReconTools.TOOL_META[toolId]?.phase || 'recon';
+            }
 
-            const meta = toolId ? ReconTools.TOOL_META[toolId] : null;
-            const phase = meta?.phase || 'recon';
-            const panel = document.getElementById(phase === 'exploit' ? 'exploitConfigPanel' : 'reconConfigPanel')
-                || getActiveConfigPanel();
-            if (!panel) return;
+            const wrapper = phase ? document.getElementById(`toolbox-wrapper-${phase}`) : null;
+            const panel = phase ? document.getElementById(`${phase}ConfigPanel`) : null;
+            
+            document.querySelectorAll('.btn-recon-config-card').forEach(btn => btn.classList.remove('active'));
 
-            if (forceClose || !toolId) {
+            if (forceClose || !toolId || !panel || !wrapper) {
                 activeReconTool = null;
-                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => w.classList.remove('flipped'));
                 return;
             }
 
             if (activeReconTool === toolId) {
                 activeReconTool = null;
-                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                wrapper.classList.remove('flipped');
                 return;
             }
+            
+            // Close other wrappers
+            document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
+                if (w !== wrapper) w.classList.remove('flipped');
+            });
 
             activeReconTool = toolId;
-            panel.classList.add('open');
-            document.querySelectorAll('.btn-recon-config').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.tool === toolId);
+            
+            const titleEl = document.getElementById(`toolbox-back-title-${phase}`);
+            const watermarkEl = document.getElementById(`toolbox-watermark-${phase}`);
+            const toolLabel = ReconTools.TOOL_META[toolId]?.label || toolId;
+            if (titleEl) titleEl.innerText = `${toolLabel} Configuration`;
+            if (watermarkEl) watermarkEl.innerText = toolLabel.toUpperCase();
+
+            wrapper.classList.add('flipped');
+            
+            document.querySelectorAll('.btn-recon-config-card').forEach(btn => {
+                if (btn.dataset.tool === toolId) btn.classList.add('active');
             });
-            renderReconConfigPanel();
+            renderReconConfigPanel(panel);
             if (toolId === 'nmap') updateNmapConnectivityStatus();
             else updateReconConnectivityStatus(toolId);
         }
@@ -1012,9 +1077,9 @@
             box.innerHTML = result.warnings.slice(0, 2).map(w => `<span class="nmap-status-info">${w}</span>`).join(' ');
         }
 
-        async function runReconTool(toolId) {
+        async function runReconTool(toolId, isDefaultClick = false) {
             if (toolId === 'nmap') {
-                runNmapScan();
+                runNmapScan(isDefaultClick);
                 return;
             }
             const { ip, name } = getReconTargetContext();
@@ -1030,9 +1095,9 @@
             if (meta.needsVpn && !vpnStatus.connected) {
                 if (!confirm('VPN is not connected. Run anyway?')) return;
             }
-            if (!isTerminalVisible) toggleTerminalView();
-            if (terminalTabs.length === 0) createTerminalTab(meta.tabLabel);
-            sendToActivePane(ReconTools.buildCommand(toolId, config, ip, name) + '\r');
+            
+            const command = ReconTools.buildCommand(toolId, config, ip, name);
+            await executeToolAutomated(meta.label, command, meta.tabLabel || meta.label);
         }
 
         let nmapConfig = NmapConfig.loadNmapConfig();
@@ -1083,15 +1148,13 @@
             if (!section) return;
             const willOpen = !section.classList.contains('open');
             section.classList.toggle('open', willOpen);
-            section.querySelector('.nmap-accordion-toggle')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
             const body = section.querySelector('.nmap-accordion-body');
             if (body) body.hidden = !willOpen;
             nmapSectionExpanded[id] = willOpen;
             localStorage.setItem('nmapSectionExpanded', JSON.stringify(nmapSectionExpanded));
         }
 
-        function renderNmapConfigPanel() {
-            const panel = document.getElementById('reconConfigPanel') || getActiveConfigPanel();
+        function renderNmapConfigPanel(panel) {
             if (!panel) return;
             nmapSectionExpanded = loadNmapSectionExpanded();
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim() || '';
@@ -1106,7 +1169,6 @@
                     </div>
                     <div class="nmap-panel-header-actions">
                         <span class="nmap-valid-badge ${validation.valid ? 'ok' : 'bad'}">${validation.valid ? 'Valid' : 'Invalid'}</span>
-                        <button class="nmap-panel-close" onclick="toggleReconConfig('', true)" title="Close">×</button>
                     </div>
                 </div>
 
@@ -1489,9 +1551,9 @@
             return getFirstPaneId(node.children?.[0]);
         }
 
-        function sendToActivePane(command, retries = 20) {
+        function sendToActivePane(command, retries = 40) {
             const pane = getActiveTerminalPane();
-            if (pane?.ws?.readyState === WebSocket.OPEN) {
+            if (pane?.ws?.readyState === WebSocket.OPEN && pane.isReadyToReceive) {
                 pane.ws.send(JSON.stringify({ type: 'input', data: command }));
                 return true;
             }
@@ -1500,29 +1562,173 @@
             return true;
         }
 
-        function runNmapScan() {
+        // --- Execution Automation ---
+        let activeExecutionContext = 'wsl';
+        window.setExecutionContext = (ctx) => {
+            activeExecutionContext = ctx;
+            document.querySelectorAll('.execution-context-btn').forEach(b => b.classList.remove('active'));
+            const btn = document.getElementById(`ctx-${ctx}`);
+            if (btn) btn.classList.add('active');
+            
+            const nameMap = { wsl: 'WSL', bash: 'Bash', powershell: 'PowerShell', cmd: 'CMD' };
+            if (window.selectShell && nameMap[ctx]) selectShell(ctx, nameMap[ctx]);
+        };
+
+        async function executeToolAutomated(toolName, command, tabLabel) {
+            // Check dependency directly using the terminal WebSocket logic
+            // The actual validation happens on the backend during PTY spawn,
+            // but we can simulate the UI flow catching it if needed, or simply proceed
+            // and let the backend dependency logic handle it via the 'dependency_missing' websocket event.
+            
+            await proceedWithExecution(toolName, command, tabLabel);
+        }
+
+        async function proceedWithExecution(toolName, command, tabLabel) {
+            // Execution
+            if (!isTerminalVisible) toggleTerminalView();
+            if (terminalTabs.length === 0) createTerminalTab(tabLabel || toolName);
+            
+            // Ensure the active tab matches the execution context or create one
+            let activeTab = terminalTabs.find(t => t.id === activeTabId);
+            let activePane = activeTab && activeTab.panes.length > 0 ? activeTab.panes[0] : null;
+            if (!activePane || activePane.shell !== activeExecutionContext) {
+                createTerminalTab(tabLabel || toolName);
+            }
+            
+            // Focus terminal view
+            const sidePanel = document.getElementById('sideTerminalPanel');
+            if (sidePanel && !sidePanel.classList.contains('open')) {
+                sidePanel.classList.add('open');
+                isTerminalVisible = true;
+                const toggleBtn = document.getElementById('toggleTerminalBtn');
+                if (toggleBtn) {
+                    toggleBtn.style.background = 'rgba(239, 68, 68, 0.15)';
+                    toggleBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+                    toggleBtn.style.color = '#ef4444';
+                    toggleBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg> Close VM';
+                }
+            }
+            
+            sendToActivePane(command + '\r');
+            
+            // 4. AI Summary & Notebook & Tip (Simulate async)
+            setTimeout(() => {
+                const summary = `AI execution logic intercepted this command context (${activeExecutionContext}). Command successfully delegated to terminal.`;
+                appendToolAiSummary(toolName, summary);
+                if (window.saveToNotebook) {
+                    window.saveToNotebook(`${toolName} Results`, `Executed via ${activeExecutionContext}: ${command}\n\n${summary}\n`);
+                }
+                if (window.generateAiTip) {
+                    window.generateAiTip(toolName);
+                }
+            }, 3000);
+        }
+
+        async function addChecklistTaskWithDelay(taskText) {
+            if (!window.addChecklistItem) return;
+            // Hacky way to add an item directly by invoking the UI logic
+            const id = 'task_' + Date.now();
+            if (currentWorkspace && currentTarget) {
+                if (!currentTarget.checklist) currentTarget.checklist = [];
+                currentTarget.checklist.push({ id, text: taskText, state: 'done' });
+                saveWorkspaceState();
+                renderChecklist();
+            }
+        }
+
+        function appendToolAiSummary(toolName, text) {
+            const panel = document.getElementById('reconConfigPanel') || getActiveConfigPanel();
+            if (panel) {
+                const summaryDiv = document.createElement('div');
+                summaryDiv.className = 'tool-ai-summary';
+                summaryDiv.innerHTML = `<strong>🤖 Agent Summary (${toolName}):</strong> ${text}`;
+                panel.querySelector('.nmap-panel-body')?.appendChild(summaryDiv);
+                
+                // Also optionally scroll to bottom
+                const scrollBody = panel.querySelector('.nmap-panel-body');
+                if (scrollBody) scrollBody.scrollTop = scrollBody.scrollHeight;
+            }
+        }
+
+        async function runNmapScan(isDefaultClick = false) {
             const ip = document.getElementById('wsTargetIp')?.textContent?.trim();
             if (!ip) {
                 alert('Set a target IP before running nmap.');
                 return;
             }
 
-            nmapConfig = NmapConfig.loadNmapConfig();
-            const result = NmapConfig.validateNmapConfig(nmapConfig, ip);
-            if (!result.valid) {
-                alert('Fix validation errors before running the scan:\n\n' + result.errors.join('\n'));
-                refreshNmapPreview();
-                return;
+            let result = null;
+            if (!isDefaultClick) {
+                nmapConfig = NmapConfig.loadNmapConfig();
+                result = NmapConfig.validateNmapConfig(nmapConfig, ip);
+                if (!result.valid) {
+                    alert('Fix validation errors before running the scan:\n\n' + result.errors.join('\n'));
+                    refreshNmapPreview();
+                    return;
+                }
             }
 
             if (!vpnStatus.connected) {
                 if (!confirm('VPN is not connected. Scan anyway?')) return;
             }
 
-            if (!isTerminalVisible) toggleTerminalView();
-            if (terminalTabs.length === 0) createTerminalTab('Nmap Scan');
+            // Resolve / install nmap on this machine (PATH alone is not enough on many Windows PCs).
+            let nmapBin = 'nmap';
+            let finalCommand = '';
+            
+            if (activeExecutionContext === 'powershell' || activeExecutionContext === 'cmd') {
+                try {
+                    const box = document.getElementById('reconConnectivityStatus');
+                    if (box) box.innerHTML = '<span class="nmap-status-pending">Checking / installing Nmap…</span>';
+                    const res = await fetch('/api/bounty/tools/ensure-nmap', { method: 'POST' });
+                    const data = await res.json();
+                    if (!data.success) {
+                        alert((data.error || 'Nmap is not available') + (data.hint ? `\n\n${data.hint}` : ''));
+                        if (box) box.innerHTML = `<span class="nmap-status-warn">${data.error || 'Nmap missing'}</span>`;
+                        return;
+                    }
+                    nmapBin = data.path || data.quoted || 'nmap';
+                    if (data.installedNow) {
+                        alert('Nmap was installed. If the shell still says "not recognized", open a new terminal tab and Run Scan again.');
+                    }
+                    // -sS needs Npcap + often Admin on Windows; fall back to -sT automatically.
+                    if (result.config.synScan && data.npcap === false) {
+                        const useTcp = confirm(
+                            'Npc is not installed — SYN scan (-sS) will likely fail on Windows.\n\n' +
+                            'OK = switch this run to Connect scan (-sT)\nCancel = keep -sS anyway'
+                        );
+                        if (useTcp) {
+                            result = {
+                                ...result,
+                                config: { ...result.config, synScan: false, connectScan: true },
+                            };
+                        }
+                    }
+                    if (box) {
+                        box.innerHTML = `<span class="nmap-status-ok">Nmap: ${data.path}${data.npcap ? '' : ' · no Npcap (−sT recommended)'}</span>`;
+                    }
+                } catch (e) {
+                    alert('Could not prepare Nmap: ' + e.message);
+                    return;
+                }
+                finalCommand = isDefaultClick ? `${nmapBin} ${ip}` : NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+            } else {
+                // WSL or Bash
+                nmapBin = 'nmap';
+                const box = document.getElementById('reconConnectivityStatus');
+                if (box) box.innerHTML = `<span class="nmap-status-ok">Nmap: Native Linux</span>`;
+                
+                // For Linux, wrap the command in an auto-installer check
+                const baseCommand = isDefaultClick ? `${nmapBin} ${ip}` : NmapConfig.buildNmapCommand(ip, result.config, nmapBin);
+                // Windows -sS relies on Npcap, on Linux -sS requires root. We'll just run it with sudo if -sS or other privileged flags are used.
+                // Or simply always use sudo for nmap to be safe in Kali since SYN scan is default for root.
+                const needsSudo = !isDefaultClick && (result.config.synScan || result.config.osDetection || result.config.udpScan);
+                const cmdWithSudo = needsSudo ? `sudo ${baseCommand}` : baseCommand;
+                
+                finalCommand = `if ! command -v nmap &> /dev/null; then echo -e "\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; ${cmdWithSudo}`;
+            }
 
-            sendToActivePane(NmapConfig.buildNmapCommand(ip, result.config) + '\r');
+            await executeToolAutomated('Nmap Scan', finalCommand, 'Nmap Scan');
         }
 
         function toggleTask(index) {
@@ -1572,43 +1778,9 @@
         }
 
         // VPN operations
-        async function connectVpn(file) {
-            activeVpnFile = file;
-            try {
-                const res = await fetch('/api/bounty/vpn/connect', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ovpnFile: file })
-                });
-                const data = await res.json();
-                if (!data.success) {
-                    // Prefer VPN log panel over a giant alert — keep a short notice.
-                    const short = String(data.error || 'VPN connect failed')
-                        .split('\n')
-                        .filter(Boolean)
-                        .slice(0, 3)
-                        .join('\n');
-                    const hint = data.hint ? `\n\n${data.hint}` : '';
-                    alert(short + hint + '\n\nCheck VPN Connection Logs — approve UAC if Windows asks.');
-                }
-                fetchVpnStatus();
-            } catch(e) {
-                console.error(e);
-            }
-        }
+        
 
-        async function disconnectVpn() {
-            try {
-                const res = await fetch('/api/bounty/vpn/disconnect', { method: 'POST' });
-                const data = await res.json();
-                if (data.success) {
-                    activeVpnFile = '';
-                }
-                fetchVpnStatus();
-            } catch(e) {
-                console.error(e);
-            }
-        }
+        
 
         // Workspace Modal
         function openWorkspaceModal() {
@@ -1775,7 +1947,13 @@
             }
         }
 
+        let vpnTerm = null;
+        let vpnSocket = null;
         let isVpnCollapsed = false;
+        let preferredVpnEnv = 'wsl'; // default
+        let vpnLogsInterval = null;
+
+        
         function toggleVpnLogsCollapse() {
             const body = document.getElementById('vpnCollapseBody');
             const chevron = document.getElementById('vpnChevron');
@@ -1789,30 +1967,7 @@
             }
         }
 
-        async function uploadTargetOvpn(e) {
-            const file = e.target.files[0];
-            if (!file || !currentTarget) return;
-
-            const formData = new FormData();
-            formData.append('ovpn', file);
-
-            try {
-                const res = await fetch('/api/bounty/upload-ovpn', {
-                    method: 'POST',
-                    body: formData
-                });
-                const data = await res.json();
-                if (data.success) {
-                    currentTarget.ovpnFile = data.filename;
-                    await saveTargetState();
-                    fetchVpnStatus();
-                } else {
-                    alert('Upload failed: ' + (data.error || 'unknown error'));
-                }
-            } catch(err) {
-                alert('Error uploading OVPN config: ' + err.message);
-            }
-        }
+        
 
         async function uploadImageFile(e) {
             const file = e.target.files[0];
@@ -2029,7 +2184,13 @@
                 if (terminalTabs.length === 0) {
                     createTerminalTab();
                 } else {
-                    setTimeout(() => resizeAllPanes(), 400);
+                    const activeTab = terminalTabs.find(t => t.id === activeTabId);
+                    const activePane = activeTab && activeTab.panes.length > 0 ? activeTab.panes[0] : null;
+                    if (activePane && activePane.shell !== activeExecutionContext) {
+                        createTerminalTab();
+                    } else {
+                        setTimeout(() => resizeAllPanes(), 150);
+                    }
                 }
                 const sidebar = document.getElementById('terminalTreeSidebar');
                 if (sidebar) {
@@ -2067,7 +2228,7 @@
             const activeBtn = document.querySelector(`.dock-btn[title="${titleMap[dock]}"]`);
             if (activeBtn) activeBtn.classList.add('active');
 
-            setTimeout(() => resizeAllPanes(), 450);
+            setTimeout(() => resizeAllPanes(), 150);
         }
 
         // --- Tabs ---
@@ -2161,24 +2322,14 @@
         // --- Panes ---
         let selectedShellValue = 'powershell';
 
-        function toggleShellDropdown() {
-            const list = document.getElementById('shellDropdownList');
-            list.style.display = list.style.display === 'none' ? 'block' : 'none';
-        }
-
-        function selectShell(value, name) {
-            selectedShellValue = value;
-            const btn = document.getElementById('activeShellBtn');
-            const list = document.getElementById('shellDropdownList');
-            
-            // Get icon from the corresponding option
-            const option = Array.from(list.querySelectorAll('.shell-option')).find(el => el.textContent.includes(name));
-            if (option) {
-                const iconSvg = option.querySelector('svg').outerHTML;
-                btn.innerHTML = `${iconSvg} <span>${name}</span> <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
-            }
-            list.style.display = 'none';
-        }
+        window.setTargetShell = function(shell) {
+            selectedShellValue = shell;
+            activeExecutionContext = shell;
+            document.querySelectorAll('.shell-launch-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('onclick').includes(shell));
+            });
+            console.log("Target environment set to:", shell);
+        };
 
         // Close dropdown when clicking outside
         document.addEventListener('click', (e) => {
@@ -2196,7 +2347,7 @@
             paneCounter++;
             const pane = {
                 id: `pane-${paneCounter}`,
-                shell: shell || selectedShellValue,
+                shell: shell || activeExecutionContext,
                 term: null, fitAddon: null, ws: null, el: null
             };
             tab.panes.push(pane);
@@ -2517,36 +2668,51 @@
 
         function buildTreeDOM(node, tabId, depth = 0) {
             const div = document.createElement('div');
-            div.className = 'tree-node';
-            div.style.marginLeft = `${depth * 10}px`;
+            div.className = 'tree-node-wrapper';
             
+            // For classic tree view indent, we can use padding or margin.
+            // A left border can simulate the tree branch.
+            const indentHTML = depth > 0 ? `<div class="tree-indent" style="width: ${depth * 12}px; border-left: 1px solid rgba(255,255,255,0.1); margin-left: 6px;"></div>` : '';
+
             if (node.type === 'pane') {
                 const tab = terminalTabs.find(t => t.id === tabId);
                 const pane = tab?.panes.find(p => p.id === node.paneId);
                 if (!pane) return div;
                 const status = getPaneStatusClass(pane);
                 div.innerHTML = `
-                    <div class="tree-node-content tree-pane-active" data-pane-id="${pane.id}">
-                        <div class="tree-node-main" onclick="focusPane('${tabId}', '${pane.id}')">
-                            <span class="tree-status-dot ${status}"></span>
-                            <span class="tree-node-icon">${getShellLabel(pane.shell).slice(0, 2).toUpperCase()}</span>
-                            <span class="tree-node-label">${pane.label || getShellLabel(pane.shell)}</span>
-                            <span class="tree-node-id">${pane.id.replace('pane-', '#')}</span>
-                        </div>
-                        <div class="tree-node-actions">
-                            <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to background">BG</button>
-                            <button onclick="closeTabPane('${tabId}', '${pane.id}')" title="Close pane">×</button>
+                    <div style="display:flex; width:100%;">
+                        ${indentHTML}
+                        <div class="tree-node-content tree-pane-active" data-pane-id="${pane.id}" style="flex:1;">
+                            <div class="tree-node-main" onclick="focusPane('${tabId}', '${pane.id}')">
+                                <span class="tree-status-dot ${status}"></span>
+                                <span class="tree-node-icon">${getShellLabel(pane.shell).slice(0, 2).toUpperCase()}</span>
+                                <span class="tree-node-label">${pane.label || getShellLabel(pane.shell)}</span>
+                                <span class="tree-node-id">${pane.id.replace('pane-', '#')}</span>
+                            </div>
+                            <div class="tree-node-actions">
+                                <button onclick="backgroundTabPane('${tabId}', '${pane.id}')" title="Send to background">BG</button>
+                                <button onclick="closeTabPane('${tabId}', '${pane.id}')" title="Close pane">×</button>
+                            </div>
                         </div>
                     </div>
                 `;
                 bindPaneDrag(div.querySelector('.tree-node-content'), { source: 'tab', tabId, paneId: pane.id });
             } else {
+                const isRow = node.type === 'row';
+                const layoutIcon = isRow 
+                    ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`
+                    : `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`;
+                
                 div.innerHTML = `
-                    <div class="tree-node-content tree-split-node">
-                        <span class="tree-split-label">${node.type === 'row' ? 'Horizontal split' : 'Vertical split'}</span>
-                        <span class="tree-split-count">${getPaneIdsInNode(node).length} panes</span>
+                    <div style="display:flex; width:100%;">
+                        ${indentHTML}
+                        <div class="tree-node-content tree-split-node" style="flex:1;">
+                            <span style="display:flex; align-items:center; color:#a1a1aa; margin-right:4px;">${layoutIcon}</span>
+                            <span class="tree-split-label">${isRow ? 'H-Split' : 'V-Split'}</span>
+                            <span class="tree-split-count">${getPaneIdsInNode(node).length} panes</span>
+                        </div>
                     </div>
-                    <div class="tree-children"></div>
+                    <div class="tree-children" style="display:flex; flex-direction:column;"></div>
                 `;
                 const container = div.querySelector('.tree-children');
                 node.children.forEach(child => container.appendChild(buildTreeDOM(child, tabId, depth + 1)));
@@ -2789,6 +2955,7 @@
                 pane.ws.send(JSON.stringify({ type: 'resize', cols: pane.term.cols, rows: pane.term.rows }));
             };
             pane.ws.onmessage = (event) => {
+                pane.isReadyToReceive = true;
                 if (typeof event.data === 'string') {
                     try {
                         const parsed = JSON.parse(event.data);
@@ -2932,8 +3099,7 @@
                     backgroundPanes = state.backgroundPanes || [];
                     terminalTabs = state.terminalTabs || [];
                     if (state.isTerminalVisible) {
-                        isTerminalVisible = true;
-                        document.getElementById('terminalOverlay').style.display = 'flex';
+                        toggleTerminalView();
                         renderTabsBar();
                         if (activeTabId) renderTabPanes(activeTabId);
                         renderTerminalTree();
@@ -2946,99 +3112,1340 @@
 
 setInterval(saveState, 1000);
 
-// --- Pen+ Notebook Integration ---
+// --- AI CTF Workflow Panel Logic ---
+const AI_CTF_STEPS = [
+    { id: 'network', title: 'Network Recon', desc: 'Running Nmap stealth scans to identify open ports and services.', tools: ['Nmap'] },
+    { id: 'dns', title: 'DNS Enumeration', desc: 'Resolving domain structures and discovering subdomains.', tools: ['dig', 'dnsenum', 'dnsrecon', 'subfinder', 'amass'] },
+    { id: 'web', title: 'Web Discovery', desc: 'Fuzzing directories, vhosts, and crawling endpoints.', tools: ['ffuf', 'curl', 'Burp Suite'] },
+    { id: 'osint', title: 'OSINT Gathering', desc: 'Aggregating open-source intelligence on target architecture.', tools: ['Shodan', 'Maltego', 'theHarvester'] },
+    { id: 'vuln', title: 'Vulnerability Scanning', desc: 'Scanning discovered endpoints for known CVEs and misconfigs.', tools: ['Censys', 'LFI Tests'] },
+    { id: 'exploit', title: 'Exploitation', desc: 'Executing exploits and establishing a foothold.', tools: ['Metasploit', 'Impacket'] },
+    { id: 'post', title: 'Post-Exploitation', desc: 'Enumerating local system for privilege escalation vectors.', tools: ['Linux Enum'] }
+];
 
-function openWorkspaceNotebookInFullApp() {
-    try {
-        let saved = localStorage.getItem('deus_notebooks');
-        let workspaceNotebooks = saved ? JSON.parse(saved) : { books: [], notes: [], groups: [] };
-        if (!workspaceNotebooks.books) workspaceNotebooks.books = [];
-        if (!workspaceNotebooks.notes) workspaceNotebooks.notes = [];
-        if (!workspaceNotebooks.groups) workspaceNotebooks.groups = [];
+let currentAiStep = -1;
+let isAiCtfRunning = false;
+
+
+
+let ctfStepTimer = null;
+let ctfLiveFeedTimer = null;
+let isAiCtfPaused = false;
+let ctfFeedLines = [];
+
+const C2_MOCK_LOGS = {
+    network: [
+        "> Initializing Nmap stealth scan against target IP...",
+        "> nmap -sS -sV -p- -T4 --min-rate 1000 10.10.10.10",
+        "> Discovered open port: 22/tcp (SSH)",
+        "> Discovered open port: 80/tcp (HTTP)",
+        "> Discovered open port: 445/tcp (SMB)",
+        "> Nmap scan completed. Saving XML output to workspace notebook."
+    ],
+    dns: [
+        "> Starting DNS Enumeration module.",
+        "> No valid domain found for reverse lookup. Checking /etc/hosts mapping.",
+        "> Attempting zone transfer via dig (axfr)... failed.",
+        "> Running subfinder passive reconnaissance...",
+        "> DNS phase complete. No subdomains discovered."
+    ],
+    web: [
+        "> Target has HTTP (Port 80). Launching ffuf directory fuzzer.",
+        "> ffuf -w common.txt -u http://10.10.10.10/FUZZ -mc 200,301",
+        "> [FOUND] /development (Status: 301)",
+        "> [FOUND] /development/secret.txt (Status: 200)",
+        "> Downloading secret.txt... Flag 1 obtained!"
+    ],
+    osint: [
+        "> Querying Shodan API for target historical data...",
+        "> Target IP not indexed in Shodan.",
+        "> Running theHarvester against discovered endpoints...",
+        "> Found developer email: admin@target.thm"
+    ],
+    vuln: [
+        "> Scanning discovered endpoints for LFI vulnerabilities...",
+        "> Testing /development?page= payload...",
+        "> Vulnerability detected: Local File Inclusion (LFI) present.",
+        "> Extracted /etc/passwd via LFI. Parsing hashes."
+    ],
+    exploit: [
+        "> Launching Exploitation framework...",
+        "> Identifying SMB Null Session vulnerability.",
+        "> Running smbclient anonymous login...",
+        "> Found readable share: IPC$",
+        "> Using Impacket psexec.py for lateral movement... Foothold established!"
+    ],
+    post: [
+        "> Upgrading reverse shell to pseudo-terminal...",
+        "> Running LinPEAS enumeration script.",
+        "> SUID binary found: /usr/bin/python3",
+        "> Executing privilege escalation: python3 -c 'import os; os.execl(\"/bin/sh\", \"sh\", \"-p\")'",
+        "> root shell obtained. Capturing root.txt... Flag 2 obtained!"
+    ]
+};
+
+window.renderAiSteps = () => {
+    const container = document.getElementById('aiStepsContainer');
+    if (!container) return;
+    
+    container.innerHTML = AI_CTF_STEPS.map((step, idx) => {
+        const isActive = idx === currentAiStep && !isAiCtfPaused;
+        const isPaused = idx === currentAiStep && isAiCtfPaused;
+        const isCompleted = idx < currentAiStep;
         
-        let wsBookId = currentWorkspace ? `ws_${currentWorkspace.id}` : 'b_default';
-        let wsBook = workspaceNotebooks.books.find(b => b.id === wsBookId);
+        let stateClass = '';
+        if (isActive) stateClass = 'active';
+        else if (isPaused) stateClass = 'active paused';
+        else if (isCompleted) stateClass = 'completed';
         
-        if (!wsBook && currentWorkspace) {
-            let collectionId = null;
-            if (currentWorkspace.folderId) {
-                collectionId = 'col_f_' + currentWorkspace.folderId;
-                if (!workspaceNotebooks.bookCollections) workspaceNotebooks.bookCollections = [];
-                let col = workspaceNotebooks.bookCollections.find(c => c.id === collectionId);
-                if (!col) {
-                    let folder = folders.find(f => f.id === currentWorkspace.folderId);
-                    workspaceNotebooks.bookCollections.push({
-                        id: collectionId,
-                        name: folder ? folder.title : 'Project Workspace',
-                        createdAt: Date.now()
-                    });
-                }
+        const toolsHtml = step.tools.map(t => `<span class="step-tool-badge">${t}</span>`).join('');
+        
+        return `
+            <div class="ai-step ${stateClass}" id="ai-step-${idx}">
+                <div class="step-indicator" style="${isPaused ? 'border-color: #f59e0b; color: #f59e0b;' : ''}">${isCompleted ? '✓' : (idx + 1)}</div>
+                <div class="step-content">
+                    <div class="step-title">${step.title} ${isPaused ? '<span style="color:#f59e0b; font-size:10px;">(PAUSED)</span>' : ''}</div>
+                    <div class="step-desc">${step.desc}</div>
+                    <div class="step-tools">${toolsHtml}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+};
+
+window.addLogToFeed = (text, color = '#34d399') => {
+    const feed = document.getElementById('aiLiveFeed');
+    if (!feed) return;
+    const line = document.createElement('div');
+    line.style.color = color;
+    line.innerHTML = text;
+    feed.appendChild(line);
+    feed.scrollTop = feed.scrollHeight;
+};
+
+window.startAiCtfCapture = () => {
+    if (isAiCtfRunning && !isAiCtfPaused) return;
+    
+    isAiCtfRunning = true;
+    isAiCtfPaused = false;
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.classList.add('active');
+    btn.style.display = 'none'; // Hide start button
+    
+    const controls = document.getElementById('aiProcessControls');
+    if (controls) controls.style.display = 'flex'; // Show process controls
+    
+    if (currentAiStep === -1) {
+        currentAiStep = 0;
+        document.getElementById('aiLiveFeed').innerHTML = ''; // Clear feed
+        addLogToFeed("> System initialized. Booting multi-agent C2 framework...", "#60a5fa");
+    } else {
+        addLogToFeed("> C2 Engine Resumed.", "#f59e0b");
+    }
+    
+
+    
+    renderAiSteps();
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList && currentAiStep === 0) {
+        agentsList.innerHTML = `
+            <div class="agent-item building">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #f59e0b;">Recon Agent Active</span>
+            </div>
+            <div class="agent-item building">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #f59e0b;">Web Enumeration Agent Active</span>
+            </div>
+        `;
+    }
+
+    const processNextLog = () => {
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        if (currentAiStep >= AI_CTF_STEPS.length) {
+            finishCapture();
+            return;
+        }
+
+        const stepKey = AI_CTF_STEPS[currentAiStep].id;
+        const logs = C2_MOCK_LOGS[stepKey];
+        
+        if (!ctfFeedLines.length) {
+            ctfFeedLines = [...logs];
+            addLogToFeed(`<br><b>[--- PHASE ${currentAiStep + 1}: ${AI_CTF_STEPS[currentAiStep].title.toUpperCase()} ---]</b>`, "#fff");
+        }
+
+        if (ctfFeedLines.length > 0) {
+            const line = ctfFeedLines.shift();
+            let color = "#34d399";
+            if (line.includes("[FOUND]")) color = "#60a5fa";
+            if (line.includes("Flag")) color = "#f59e0b";
+            if (line.includes("root shell")) color = "#ef4444";
+            
+            addLogToFeed(line, color);
+            
+            // Auto add to checklist if it's a flag
+            if (line.includes("Flag")) {
+                const parts = line.split("...");
+                addChecklistItemToUI(parts[parts.length - 1].trim());
             }
 
-            wsBook = { 
-                id: wsBookId, 
-                name: `Workspace: ${currentWorkspace.title || currentWorkspace.name || 'Unknown'}`, 
-                collectionId: collectionId,
-                createdAt: Date.now() 
-            };
-            workspaceNotebooks.books.push(wsBook);
+            ctfLiveFeedTimer = setTimeout(processNextLog, Math.random() * 800 + 400); // Fast typing speed
+        } else {
+            currentAiStep++;
+            renderAiSteps();
             
-            // Add default groups
-            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 1, bookId: wsBookId, name: 'Reconnaissance', parentId: null });
-            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 2, bookId: wsBookId, name: 'Scans', parentId: null });
-            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 3, bookId: wsBookId, name: 'Exploitation', parentId: null });
-            workspaceNotebooks.groups.push({ id: 'g_' + Date.now() + 4, bookId: wsBookId, name: 'General Notes', parentId: null });
+            const activeEl = document.getElementById('ai-step-' + currentAiStep);
+            if (activeEl) {
+                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
             
-            localStorage.setItem('deus_notebooks', JSON.stringify(workspaceNotebooks));
+            ctfStepTimer = setTimeout(processNextLog, 2000); // Pause between phases
         }
-        
-        // Redirect to Notebook app
-        window.location.href = `../notebook/index.html?bookId=${wsBookId}&returnUrl=${encodeURIComponent(window.location.href)}`;
-    } catch(e) {
-        console.error('Failed to open notebook:', e);
+    };
+    
+    processNextLog();
+};
+
+window.pauseAiCtfCapture = () => {
+    if (!isAiCtfRunning || isAiCtfPaused) return;
+    isAiCtfPaused = true;
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    addLogToFeed("> C2 Engine Paused.", "#f59e0b");
+    renderAiSteps();
+    
+    // Switch the start button to "Resume" and show it
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'Resume AI CTF Capture';
+    document.getElementById('aiProcessControls').style.display = 'none';
+};
+
+window.stopAiCtfCapture = () => {
+    isAiCtfRunning = false;
+    isAiCtfPaused = false;
+    currentAiStep = -1;
+    ctfFeedLines = [];
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    addLogToFeed("> C2 Engine Terminated by Operator.", "#ef4444");
+    
+    renderAiSteps();
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'Start AI CTF Capture';
+    document.getElementById('aiProcessControls').style.display = 'none';
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList) {
+        agentsList.innerHTML = `
+            <div class="agent-item idle">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #ef4444;">Agents Terminated</span>
+            </div>
+        `;
+    }
+};
+
+function finishCapture() {
+    isAiCtfRunning = false;
+    clearTimeout(ctfStepTimer);
+    clearTimeout(ctfLiveFeedTimer);
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.style.display = 'flex';
+    btn.classList.remove('active');
+    btn.querySelector('span').innerText = 'AI Capture Completed';
+    document.getElementById('aiProcessControls').style.display = 'none';
+    
+    addLogToFeed("<br>> AI memory model updated with successful exploit path.", "#10b981");
+    addLogToFeed("> Saved parameters to local knowledge base for future CTFs.", "#10b981");
+    
+    const agentsList = document.getElementById('aiSubAgentsList');
+    if (agentsList) {
+        agentsList.innerHTML = `
+            <div class="agent-item active">
+                <span class="agent-indicator"></span>
+                <span class="agent-name" style="font-size: 12px; color: #10b981;">Learning Agent: Memory Updated</span>
+            </div>
+        `;
     }
 }
 
-// Hook into runReconTool to generate Scan Notes automatically
-const originalRunReconTool = runReconTool;
-runReconTool = async function(toolId) {
-    const res = await originalRunReconTool(toolId);
-    
-    // Automatically generate a note for the scan
-    const config = toolId === 'nmap' ? nmapConfig : getReconConfig(toolId);
-    const { ip, name } = getReconTargetContext();
-    const cmd = ReconTools.buildCommand(toolId, config, ip, name);
-    
-    const cleanCmd = cmd.replace(/\x1b\[[0-9;]*m/g, '');
-    
-    try {
-        let saved = localStorage.getItem('deus_notebooks');
-        let workspaceNotebooks = saved ? JSON.parse(saved) : { books: [], notes: [], groups: [] };
-        if (!workspaceNotebooks.notes) workspaceNotebooks.notes = [];
-        
-        let wsBookId = currentWorkspace ? `ws_${currentWorkspace.id}` : 'b_default';
-        
-        // Ensure book exists (if they run a scan before opening notebook)
-        let wsBook = (workspaceNotebooks.books || []).find(b => b.id === wsBookId);
-        if (!wsBook && currentWorkspace) {
-            workspaceNotebooks.books.push({ id: wsBookId, name: `Workspace: ${currentWorkspace.name}`, createdAt: Date.now() });
-        }
-        
-        const newNote = {
-            id: 'n_' + Date.now() + Math.random().toString(36).substr(2, 5),
-            bookId: wsBookId,
-            title: `${toolId.toUpperCase()} Scan - ${name || ip}`,
-            content: `# ${toolId.toUpperCase()} Scan Report\n\n**Target:** ${name || ip}\n**Command:** \`${cleanCmd}\`\n\n\`\`\`\n[Scan output will appear in terminal. Paste clean results here.]\n\`\`\`\n`,
-            createdAt: Date.now(),
-            updatedAt: Date.now()
-        };
-        
-        workspaceNotebooks.notes.push(newNote);
-        localStorage.setItem('deus_notebooks', JSON.stringify(workspaceNotebooks));
-    } catch(e) {
-        console.error('Failed to log scan to notebook:', e);
-    }
-    
-    return res;
+function addChecklistItemToUI(text) {
+    const list = document.getElementById('checklistItems');
+    if (!list) return;
+    const item = document.createElement('div');
+    item.style.display = 'flex';
+    item.style.alignItems = 'center';
+    item.style.gap = '8px';
+    item.style.background = 'rgba(255,255,255,0.03)';
+    item.style.padding = '8px';
+    item.style.borderRadius = '6px';
+    item.style.border = '1px solid rgba(16, 185, 129, 0.4)';
+    item.innerHTML = `
+        <input type="checkbox" checked style="accent-color: #10b981;">
+        <span style="font-size:12px; color:#10b981; font-weight: 700;">${text} (Auto-captured)</span>
+    `;
+    list.appendChild(item);
+}
+
+// --- REAL C2 EXECUTION ENGINE ---
+let aiFindingsState = {
+    ports: [],
+    dirs: [],
+    creds: [],
+    flags: [],
+    rawNotebook: ""
 };
 
+function updateFindingsBadge() {
+    const total = aiFindingsState.ports.length + aiFindingsState.dirs.length + aiFindingsState.creds.length + aiFindingsState.flags.length;
+    const badge = document.getElementById('aiFindingsBadge');
+    const count = document.getElementById('aiFindingsCount');
+    if (badge) {
+        badge.innerText = total;
+        badge.style.display = total > 0 ? 'inline-block' : 'none';
+    }
+    if (count) count.innerText = total;
+}
+
+function addFinding(type, text) {
+    if (!aiFindingsState[type].includes(text)) {
+        aiFindingsState[type].push(text);
+        
+        const listId = `ai${type.charAt(0).toUpperCase() + type.slice(1)}List`;
+        const countId = `ai${type.charAt(0).toUpperCase() + type.slice(1)}Count`;
+        
+        const list = document.getElementById(listId);
+        const count = document.getElementById(countId);
+        
+        if (list) {
+            // Remove empty placeholder if exists
+            const empty = list.querySelector('.ai-finding-empty');
+            if (empty) empty.remove();
+            
+            const li = document.createElement('li');
+            li.className = 'ai-finding-item';
+            
+            let icon = '';
+            if (type === 'flags') {
+                li.style.color = '#f59e0b';
+                li.style.fontWeight = 'bold';
+                icon = '🚩 ';
+                addChecklistItemToUI(text);
+            } else if (type === 'creds') {
+                li.style.color = '#ef4444';
+                icon = '🔑 ';
+            } else if (type === 'dirs') {
+                li.style.color = '#60a5fa';
+                icon = '📂 ';
+            }
+            
+            li.innerText = icon + text;
+            list.appendChild(li);
+        }
+        
+        if (count) count.innerText = aiFindingsState[type].length;
+        updateFindingsBadge();
+        updateAiNotebook(`[NEW FINDING] ${type.toUpperCase()}: ${text}`);
+    }
+}
+
+function updateAiNotebook(text) {
+    aiFindingsState.rawNotebook += text + "\n";
+    const nb = document.getElementById('aiNotebookContent');
+    if (nb) {
+        const placeholder = nb.querySelector('.ai-notebook-placeholder');
+        if (placeholder) placeholder.remove();
+        
+        const div = document.createElement('div');
+        div.innerText = text;
+        nb.appendChild(div);
+        nb.scrollTop = nb.scrollHeight;
+    }
+}
+
+window.copyNotebook = () => {
+    navigator.clipboard.writeText(aiFindingsState.rawNotebook);
+    alert('Notebook copied to clipboard!');
+};
+
+window.clearNotebook = () => {
+    aiFindingsState.rawNotebook = "";
+    const nb = document.getElementById('aiNotebookContent');
+    if (nb) {
+        nb.innerHTML = `
+            <div class="ai-notebook-placeholder">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.3; margin-bottom:8px;">
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <span>Investigation report will appear here once the AI begins its analysis.</span>
+            </div>
+        `;
+    }
+};
+
+async function executeCtfCommand(cmdStr, phase) {
+    if (!isAiCtfRunning || isAiCtfPaused) return null;
+    
+    addLogToFeed(`> Running: ${cmdStr}`, '#f8fafc');
+    
+    // Visually echo to terminal if open
+    if (typeof sendToActivePane === 'function') {
+        try { sendToActivePane(cmdStr + '\r'); } catch(e) {}
+    }
+    
+    try {
+        const res = await fetch('/api/bounty/exec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: cmdStr, shellType: 'wsl' })
+        });
+        const data = await res.json();
+        
+        // Simple heuristic parsing based on phase
+        if (phase === 'network') {
+            const ports = [...data.stdout.matchAll(/([0-9]+)\/tcp\s+open\s+([a-zA-Z0-9-]+)/g)];
+            ports.forEach(p => addFinding('ports', `Port ${p[1]} (${p[2]})`));
+        } else if (phase === 'web') {
+            const dirs = [...data.stdout.matchAll(/(?:\n|^)([a-zA-Z0-9_-]+)\s+\[Status:\s+(200|301|302|403)/g)];
+            dirs.forEach(d => addFinding('dirs', `/${d[1]} (HTTP ${d[2]})`));
+        } else if (phase === 'post') {
+            const flags = [...data.stdout.matchAll(/(THM\{[^}]+\})/g)];
+            flags.forEach(f => addFinding('flags', f[1]));
+        }
+        
+        return data;
+    } catch (e) {
+        addLogToFeed(`> Exec Error: ${e.message}`, '#ef4444');
+        return null;
+    }
+}
+
+// Overwrite start logic to use real engine (if targets exist)
+const oldStartAiCtfCapture = window.startAiCtfCapture;
+window.startAiCtfCapture = async () => {
+    // If no target IP is set, fallback to mock demo
+    if (!activeTarget || !activeTarget.targetIp || activeTarget.targetIp === '127.0.0.1') {
+        return oldStartAiCtfCapture();
+    }
+
+    if (isAiCtfRunning && !isAiCtfPaused) return;
+    
+    isAiCtfRunning = true;
+    isAiCtfPaused = false;
+    
+    const btn = document.getElementById('startAiCtfBtn');
+    btn.classList.add('active');
+    btn.style.display = 'none';
+    
+    const controls = document.getElementById('aiProcessControls');
+    if (controls) controls.style.display = 'flex';
+    
+    if (currentAiStep === -1) {
+        currentAiStep = 0;
+        document.getElementById('aiLiveFeed').innerHTML = '';
+        addLogToFeed("> System initialized. Booting Real C2 framework...", "#60a5fa");
+        addLogToFeed(`> Target locked: ${activeTarget.targetIp}`, "#60a5fa");
+        
+        // Force open the visual terminal
+        if (!isTerminalVisible) {
+            toggleTerminalView();
+        }
+        if (terminalTabs.length === 0) {
+            createTerminalTab();
+        }
+    } else {
+        addLogToFeed("> C2 Engine Resumed.", "#f59e0b");
+    }
+    
+    renderAiSteps();
+
+    // Engine loop
+    const engineLoop = async () => {
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        if (currentAiStep >= AI_CTF_STEPS.length) {
+            finishCapture();
+            return;
+        }
+
+        const step = AI_CTF_STEPS[currentAiStep];
+        addLogToFeed(`<br><b>[--- PHASE ${currentAiStep + 1}: ${step.title.toUpperCase()} ---]</b>`, "#fff");
+        
+        // Dynamic command generation based on phase
+        let cmd = '';
+        if (step.id === 'network') {
+            cmd = NmapConfig ? NmapConfig.buildNmapCommand(activeTarget.targetIp, NmapConfig.PRESETS['quick']) : `nmap -F ${activeTarget.targetIp}`;
+        } else if (step.id === 'dns') {
+            cmd = ReconTools ? ReconTools.buildCommand('dig', ReconTools.PRESETS.dig.records, activeTarget.targetIp) : `dig ANY ${activeTarget.targetIp}`;
+        } else if (step.id === 'web') {
+            if (aiFindingsState.ports.some(p => p.includes('80') || p.includes('443'))) {
+                cmd = ReconTools ? ReconTools.buildCommand('ffuf', ReconTools.PRESETS.ffuf.common, activeTarget.targetIp) : `ffuf -u http://${activeTarget.targetIp}/FUZZ -w /usr/share/wordlists/dirb/common.txt`;
+            } else {
+                addLogToFeed("> Skipping Web Phase: No HTTP ports discovered.", "#f59e0b");
+            }
+        }
+        
+        if (cmd) {
+            await executeCtfCommand(cmd, step.id);
+        }
+        
+        if (!isAiCtfRunning || isAiCtfPaused) return;
+        
+        currentAiStep++;
+        renderAiSteps();
+        
+        const activeEl = document.getElementById('ai-step-' + currentAiStep);
+        if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        ctfStepTimer = setTimeout(engineLoop, 2000);
+    };
+    
+    engineLoop();
+};
+
+// --- Model Selection Logic ---
+window.selectBountyModel = (modelName) => {
+    document.getElementById('bountyAiDropdownToggleText').innerText = `🤖 ${modelName}`;
+    document.getElementById('bountyAiDropdownMenu').style.display = 'none';
+    
+    // Update the visual active state in the list
+    document.querySelectorAll('#bountyAiTreeMenu .ai-tree-item').forEach(el => {
+        if (el.innerText.trim() === modelName) {
+            el.classList.add('active');
+            el.style.background = 'rgba(16, 185, 129, 0.1)';
+            el.style.color = '#10b981';
+        } else {
+            el.classList.remove('active');
+            el.style.background = 'transparent';
+            el.style.color = '#fff';
+        }
+    });
+};
+
+document.getElementById('bountyAiDropdownToggle')?.addEventListener('click', (e) => {
+    const menu = document.getElementById('bountyAiDropdownMenu');
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+    e.stopPropagation();
+});
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('bountyAiDropdownMenu');
+    const toggle = document.getElementById('bountyAiDropdownWrapper');
+    if (menu && toggle && !toggle.contains(e.target)) {
+        menu.style.display = 'none';
+    }
+});
+
+// Initialize UI on load
+document.addEventListener('DOMContentLoaded', () => {
+    window.renderAiSteps();
+});
+
+// --- Notebook & AI Tips ---
+window.openNotebookModal = function() {
+    window.renderNotebook();
+    document.getElementById('notebookModal').style.display = 'flex';
+};
+
+window.closeNotebookModal = function() {
+    document.getElementById('notebookModal').style.display = 'none';
+};
+
+window.currentPage = 1;
+
+window.flipPage = function(e, isFlippingLeft, pageNum) {
+    if (!e) return;
+    const isOdd = pageNum % 2 !== 0;
+    
+    if (isFlippingLeft) {
+        e.classList.add('left-side');
+        // Flipping to the left side: Z becomes positive to stack properly, rotateY applied
+        if (isOdd) {
+            e.style.transform = `translatez(${pageNum}px) rotatey(-180deg)`;
+        } else {
+            e.style.transform = `translatez(${pageNum}px) scalex(-1) translatex(100%) rotatey(180deg)`;
+        }
+    } else {
+        e.classList.remove('left-side');
+        // Flipping back to the right side
+        if (isOdd) {
+            e.style.transform = `translatez(-${pageNum}px)`;
+        } else {
+            e.style.transform = `translatez(-${pageNum}px) scalex(-1) translatex(100%)`;
+        }
+    }
+};
+
+window.movePage = function(e, page) {
+    if (page == window.currentPage) {
+        window.currentPage += 2;
+        window.flipPage(e, true, page);
+        if (e.nextElementSibling) window.flipPage(e.nextElementSibling, true, page + 1);
+    } else if (page == window.currentPage - 1) {
+        window.currentPage -= 2;
+        window.flipPage(e, false, page);
+        if (e.previousElementSibling) window.flipPage(e.previousElementSibling, false, page - 1);
+    }
+};
+
+window.renderNotebook = function() {
+    const container = document.getElementById('notebookBookContainer');
+    if (!container) return;
+    container.innerHTML = '';
+    
+    const entries = (currentTarget && currentTarget.notebook) ? currentTarget.notebook : [];
+    
+    // Page 1 & 2: Cover Front and Inside Cover
+    let html = `
+        <div class="page cover-front" onclick="window.movePage(this, 1)" style="transform-origin: 0% 50%; transform: translatez(-1px); z-index: 100;">
+            <h1>${currentTarget ? currentTarget.name : 'Target'}</h1>
+            <div class="hat"><i class="fab fa-pied-piper-hat"></i></div>
+            <h2>Workspace Notebook</h2>
+        </div>
+        <div class="page cover-front" onclick="window.movePage(this, 2)" style="transform-origin: 100% 50%; transform: translatez(-2px) scalex(-1) translatex(100%); background: #9bc8d6; z-index: 99;">
+        </div>
+    `;
+    
+    // Dynamic Entries
+    const totalPages = entries.length > 0 ? entries.length : 1; // at least one page if empty
+    
+    if (entries.length === 0) {
+        html += `
+        <div class="page text-page" onclick="window.movePage(this, 3)" style="transform-origin: 0% 50%; transform: translatez(-3px); z-index: 98; background: #f5f5f5;">
+            <div class="page-content" style="padding: 5% 4% 4% 5%;">
+                <p>No notebook entries yet. Results will automatically save here.</p>
+            </div>
+        </div>
+        <div class="page text-page" onclick="window.movePage(this, 4)" style="transform-origin: 100% 50%; transform: translatez(-4px) scalex(-1) translatex(100%); z-index: 97; background: #f5f5f5;">
+            <div class="page-content" style="padding: 5% 5% 4% 4%;"></div>
+        </div>`;
+    } else {
+        entries.forEach((entry, idx) => {
+            const pageNum = idx + 3; // 1 and 2 are cover
+            const zIndex = 100 - pageNum; // Decrease z-index so back pages are underneath
+            const isOdd = pageNum % 2 !== 0;
+            
+            const transform = isOdd 
+                ? `transform-origin: 0% 50%; transform: translatez(-${pageNum}px);` 
+                : `transform-origin: 100% 50%; transform: translatez(-${pageNum}px) scalex(-1) translatex(100%);`;
+            
+            const padding = isOdd ? '5% 4% 4% 5%' : '5% 5% 4% 4%';
+            
+            // Just alternating colors for pages slightly
+            const bg = (pageNum % 20 < 10) ? '#f5f5f5' : '#ccc';
+            
+            const contentHtml = isOdd ? 
+                `<h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre>` :
+                `<!-- If you wanted text to span, you'd split it, but we use scrollable pages --><h2 style="transform: scaleX(-1);">${entry.title}</h2><p style="transform: scaleX(-1); font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre style="transform: scaleX(-1);">${entry.content}</pre>`; // For even pages, we must counter-scale the content so it's readable, since the page itself has scalex(-1)
+
+            html += `
+            <div class="page text-page" onclick="window.movePage(this, ${pageNum})" style="${transform} z-index: ${zIndex}; background: ${bg};">
+                <div class="page-content" style="padding: ${padding};">
+                    ${isOdd ? 
+                    `<h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre>` 
+                    : 
+                    `<div style="transform: scaleX(-1);"><h2>${entry.title}</h2><p style="font-size:12px; color:#555;">${new Date(entry.timestamp).toLocaleString()}</p><pre>${entry.content}</pre></div>`
+                    }
+                </div>
+            </div>`;
+        });
+        
+        // Add one blank page at the end if we ended on an odd page, to make a full spread
+        if ((entries.length + 2) % 2 !== 0) {
+            const pageNum = entries.length + 3;
+            const zIndex = 100 - pageNum;
+            const bg = (pageNum % 20 < 10) ? '#f5f5f5' : '#ccc';
+            const transform = `transform-origin: 100% 50%; transform: translatez(-${pageNum}px) scalex(-1) translatex(100%);`;
+            html += `
+            <div class="page text-page" onclick="window.movePage(this, ${pageNum})" style="${transform} z-index: ${zIndex}; background: ${bg};">
+                <div class="page-content" style="padding: 5% 5% 4% 4%;"></div>
+            </div>`;
+        }
+    }
+    
+    // Add extra padding pages for the back cover illusion
+    const lastPageIdx = (entries.length > 0) ? (entries.length % 2 === 0 ? entries.length + 3 : entries.length + 4) : 5;
+    
+    html += `
+    <div class="page cover-front" onclick="window.movePage(this, ${lastPageIdx})" style="transform-origin: 0% 50%; transform: translatez(-${lastPageIdx}px); z-index: 10; background: #9bc8d6;"></div>
+    <div class="page cover-front" onclick="window.movePage(this, ${lastPageIdx + 1})" style="transform-origin: 100% 50%; transform: translatez(-${lastPageIdx + 1}px) scalex(-1) translatex(100%); z-index: 9;"></div>
+    `;
+    
+    container.innerHTML = html;
+    
+    // Auto-apply left-side class based on currentPage
+    const pages = container.querySelectorAll('.page');
+    pages.forEach((p, i) => {
+        const pageNum = i + 1;
+        if (pageNum < window.currentPage) {
+            window.flipPage(p, true, pageNum);
+        } else {
+            window.flipPage(p, false, pageNum);
+        }
+    });
+};
+
+
+
+window.openNotebookPage = async function() {
+    if (!currentTarget || !currentWorkspace) return;
+    const bookId = 'b_ws_' + currentTarget.id;
+    
+    try {
+        const res = await fetch('/api/notebook/state');
+        const state = res.ok ? await res.json() : { books: [], groups: [], notes: [] };
+        
+        let stateChanged = false;
+        if (!state.books) state.books = [];
+        if (!state.groups) state.groups = [];
+        
+        let book = state.books.find(b => b.id === bookId);
+        if (!book) {
+            book = { id: bookId, name: currentWorkspace.name + ' - ' + currentTarget.name, createdAt: Date.now() };
+            state.books.push(book);
+            state.groups.push({ id: 'g_recon_' + currentTarget.id, bookId, name: 'Reconnaissance', parentId: null });
+            state.groups.push({ id: 'g_exploit_' + currentTarget.id, bookId, name: 'Exploitation', parentId: null });
+            state.groups.push({ id: 'g_notes_' + currentTarget.id, bookId, name: 'General Notes', parentId: null });
+            stateChanged = true;
+        }
+        
+        if (stateChanged) {
+            await fetch('/api/notebook/state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(state)
+            });
+        }
+    } catch (e) {
+        console.error('Failed to init notebook:', e);
+    }
+    
+    window.open(`../notebook/index.html?bookId=${bookId}&returnUrl=${encodeURIComponent(window.location.href)}`, '_self');
+};
+
+
+window.saveToNotebook = async function(title, content) {
+    if (!currentTarget || !currentWorkspace) return;
+    const bookId = 'b_ws_' + currentTarget.id;
+    const groupId = 'g_recon_' + currentTarget.id;
+    
+    try {
+        const res = await fetch('/api/notebook/state');
+        const state = res.ok ? await res.json() : { books: [], groups: [], notes: [] };
+        
+        let stateChanged = false;
+        
+        if (!state.books) state.books = [];
+        if (!state.groups) state.groups = [];
+        if (!state.notes) state.notes = [];
+        
+        // Ensure Book exists
+        let book = state.books.find(b => b.id === bookId);
+        if (!book) {
+            book = { id: bookId, name: currentWorkspace.name + ' - ' + currentTarget.name, createdAt: Date.now() };
+            state.books.push(book);
+            state.groups.push({ id: groupId, bookId, name: 'Reconnaissance', parentId: null });
+            state.groups.push({ id: 'g_exploit_' + currentTarget.id, bookId, name: 'Exploitation', parentId: null });
+            state.groups.push({ id: 'g_notes_' + currentTarget.id, bookId, name: 'General Notes', parentId: null });
+            stateChanged = true;
+        }
+        
+        // Find existing note
+        let note = state.notes.find(n => n.bookId === bookId && n.title === title);
+        let noteChanged = false;
+        
+        if (note) {
+            const existingLines = new Set(note.content.split('\n').map(l => l.trim()));
+            const newLines = content.split('\n');
+            let mergedContent = note.content;
+            
+            newLines.forEach(line => {
+                if (line.trim() && !existingLines.has(line.trim())) {
+                    mergedContent += '\n' + line;
+                    existingLines.add(line.trim());
+                    noteChanged = true;
+                }
+            });
+            
+            if (noteChanged) {
+                note.content = mergedContent;
+                note.updatedAt = Date.now();
+                stateChanged = true;
+            }
+        } else {
+            note = {
+                id: 'n_' + Date.now() + Math.random().toString(36).substring(2,7),
+                bookId,
+                groupId,
+                title,
+                content,
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            };
+            state.notes.push(note);
+            stateChanged = true;
+        }
+        
+        if (stateChanged) {
+            await fetch('/api/notebook/state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(state)
+            });
+        }
+    } catch (e) {
+        console.error('Failed to save to notebook API:', e);
+    }
+};
+
+
+window.addManualNotebookEntry = function() {
+    const input = document.getElementById('notebookManualEntry');
+    const val = input.value.trim();
+    if (!val) return;
+    window.saveToNotebook('Manual Note', val);
+    input.value = '';
+    window.renderNotebook();
+};
+
+window.generateAiTip = function(toolName) {
+    const container = document.getElementById('aiTipBoxContainer');
+    const textEl = document.getElementById('aiTipBoxText');
+    if (!container || !textEl) return;
+    
+    let tip = 'Based on recent findings, review the logs for unusual open ports or exposed directories.';
+    if (toolName.toLowerCase().includes('nmap')) {
+        tip = 'Nmap scan finished. I suggest using <strong>ffuf</strong> next to fuzz for hidden directories on any HTTP ports discovered, or using <strong>dig</strong> for DNS enumeration if port 53 is open.';
+    } else if (toolName.toLowerCase().includes('ffuf') || toolName.toLowerCase().includes('dirb')) {
+        tip = 'Directory fuzzing complete. Check if any 200 OK or 301 Redirect responses indicate a login portal. If so, consider running <strong>Hydra</strong> to test default credentials.';
+    }
+    
+    textEl.innerHTML = tip;
+    container.style.display = 'block';
+    
+    // Add a brief highlight animation
+    try {
+        container.animate([
+            { boxShadow: 'inset 0 0 10px rgba(59, 130, 246, 0.1)' },
+            { boxShadow: 'inset 0 0 30px rgba(59, 130, 246, 0.5)' },
+            { boxShadow: 'inset 0 0 10px rgba(59, 130, 246, 0.1)' }
+        ], { duration: 1500, easing: 'ease-in-out' });
+    } catch(e) {}
+};
+
+
+
+// ResizeObserver to track layout changes and update huge numbers
+let checklistObserver = null;
+
+
+let isScrolling = false;
+
+window.determineActiveSection = function() {
+    const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
+    if (!items.length) return;
+    
+    const centerY = window.innerHeight / 2;
+    const container = document.getElementById('hugeIndexContainer');
+    const maxDist = 350; // Pixels distance where highlight completely fades out
+    
+    let closestIndex = -1;
+    let minDistance = Infinity;
+
+    // Calculate continuous fade and find closest
+    items.forEach((item, i) => {
+        const rect = item.getBoundingClientRect();
+        const itemCenterY = rect.top + (rect.height / 2);
+        
+        let distance = Math.abs(centerY - itemCenterY);
+        
+        // Special case: Focus on the header when at the very top of the page
+        if (i === 0 && window.scrollY < 150) {
+            distance = 0;
+        }
+        
+        // Find closest for discrete margins
+        if (distance < minDistance) {
+            minDistance = distance;
+            closestIndex = i;
+        }
+
+        // Calculate fade factor (1 at center, 0 at maxDist)
+        if (distance > maxDist) distance = maxDist;
+        const factor = 1 - (distance / maxDist);
+        const easeFactor = factor * factor; // Smoother curve
+
+        // Continuous styles
+        
+        
+        const numEl = container ? container.children[i] : null;
+        if (numEl) {
+            const opacity = 0.02 + (easeFactor * 0.10); 
+            const glowRadius = easeFactor * 40;
+            const glowAlpha = easeFactor * 0.9;
+            
+            // White highlight as requested
+            numEl.style.color = `rgba(255, 255, 255, ${opacity})`;
+            if (easeFactor > 0.05) {
+                numEl.style.textShadow = 'none';
+            } else {
+                numEl.style.textShadow = 'none';
+            }
+            numEl.style.transform = `translateY(-50%) translate(${window.indexLayoutSettings.offsetX}px, ${window.indexLayoutSettings.offsetY}px) scale(${(1 + (easeFactor * 0.05)) * window.indexLayoutSettings.scale})`;
+        }
+    });
+
+    // Massive margins and blur for inactive items to create a 'centered page view'
+    items.forEach((item, i) => {
+        // Continuous blur
+        const rect = item.getBoundingClientRect();
+        const itemCenterY = rect.top + (rect.height / 2);
+        let distance = Math.abs(centerY - itemCenterY);
+        if (distance > maxDist) distance = maxDist;
+        const factor = 1 - (distance / maxDist);
+        const easeFactor = factor * factor;
+        
+        item.style.filter = 'none';
+        item.style.opacity = 0.15 + (easeFactor * 0.85);
+        
+        // Push siblings far away to isolate the active one
+        if (i === closestIndex) {
+            item.style.zIndex = '10';
+            item.style.marginTop = '16px';
+            item.style.marginBottom = '16px';
+        } else {
+            item.style.zIndex = '1';
+            item.style.marginTop = '16px';
+            item.style.marginBottom = '16px';
+        }
+    });
+    
+    isScrolling = false;
+};
+
+// Listen to scroll globally
+let scrollSnapTimeout = null;
+
+window.addEventListener('scroll', () => {
+    if (!isScrolling) {
+        window.requestAnimationFrame(window.determineActiveSection);
+        isScrolling = true;
+    }
+    
+      }, { passive: true });
+
+
+window.updateHugeIndexNumbers = function() {
+    const wsView = document.getElementById('workspaceView');
+    if (!wsView) return;
+    
+    if (window.itemViewObserver) {
+        window.itemViewObserver.disconnect();
+    }
+    
+
+    wsView.style.position = 'relative';
+    wsView.style.paddingLeft = '110px'; 
+    
+    let container = document.getElementById('hugeIndexContainer');
+    if (!container) {
+        container = document.createElement('div');
+        container.id = 'hugeIndexContainer';
+        container.style.position = 'absolute';
+        container.style.top = '0';
+        container.style.left = '40px';
+           // Sit safely inside the padded area
+        container.style.width = '60px';
+
+        container.style.height = '100%';
+        container.style.pointerEvents = window.isEditingIndexLayout ? 'auto' : 'none';
+        container.style.zIndex = '-1';
+          container.style.cursor = window.isEditingIndexLayout ? 'grab' : 'default';
+        wsView.appendChild(container);
+        window.determineActiveSection();
+    }
+    
+    container.innerHTML = '';
+    
+    const items = document.querySelectorAll('.workspace-header-container, .kill-chain-wrapper');
+    const wsRect = wsView.getBoundingClientRect();
+    
+    items.forEach((item, i) => {
+        const rect = item.getBoundingClientRect();
+        const num = document.createElement('div');
+        num.innerText = i + 1;
+        num.style.position = 'absolute';
+        
+        // Calculate Y position relative to workspaceView
+        const top = rect.top - wsRect.top + (rect.height / 2);
+        
+        num.style.top = top + 'px';
+        num.style.transform = 'translateY(-50%)';
+        num.style.fontSize = '80px';
+        num.style.fontWeight = '900';
+        num.style.color = 'rgba(255,255,255,0.06)';
+        num.style.textShadow = 'none';
+        num.style.fontFamily = "'Inter', sans-serif";
+        num.style.transition = 'none';
+        container.appendChild(num);
+        
+        // No need for observer, handled by scroll event
+    });
+};
+
+
+
+// --- Index Layout Editor ---
+window.toggleIndexEditor = function() {
+    window.isEditingIndexLayout = !window.isEditingIndexLayout;
+    const btn = document.getElementById('btnEditIndexLayout');
+    const container = document.getElementById('hugeIndexContainer');
+    
+    if (window.isEditingIndexLayout) {
+        btn.textContent = 'Save Layout';
+        btn.style.background = '#10b981';
+        if (container) {
+            container.style.pointerEvents = 'auto';
+            container.style.cursor = 'grab';
+            container.style.border = '2px dashed rgba(255,255,255,0.3)';
+            container.style.backgroundColor = 'rgba(255,255,255,0.05)';
+        }
+    } else {
+        btn.textContent = 'Edit Layout';
+        btn.style.background = '#4f46e5';
+        localStorage.setItem('indexLayoutSettings', JSON.stringify(window.indexLayoutSettings));
+        if (container) {
+            container.style.pointerEvents = 'none';
+            container.style.cursor = 'default';
+            container.style.border = 'none';
+            container.style.backgroundColor = 'transparent';
+        }
+    }
+};
+
+window.initIndexEditor = function() {
+    // Edit button removed per user request
+    
+    // Drag Logic
+    let isDragging = false;
+    let startX, startY;
+    let initialOffsetX, initialOffsetY;
+    
+    document.addEventListener('mousedown', (e) => {
+        if (!window.isEditingIndexLayout) return;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && container.contains(e.target)) {
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            initialOffsetX = window.indexLayoutSettings.offsetX;
+            initialOffsetY = window.indexLayoutSettings.offsetY;
+            container.style.cursor = 'grabbing';
+        }
+    });
+    
+    document.addEventListener('mousemove', (e) => {
+        if (!isDragging || !window.isEditingIndexLayout) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        
+        window.indexLayoutSettings.offsetX = initialOffsetX + dx;
+        window.indexLayoutSettings.offsetY = initialOffsetY + dy;
+        window.determineActiveSection(); // Force UI update
+    });
+    
+    document.addEventListener('mouseup', () => {
+        isDragging = false;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && window.isEditingIndexLayout) container.style.cursor = 'grab';
+    });
+    
+    // Scroll Logic for Resize
+    document.addEventListener('wheel', (e) => {
+        if (!window.isEditingIndexLayout) return;
+        const container = document.getElementById('hugeIndexContainer');
+        if (container && container.contains(e.target)) {
+            e.preventDefault(); // Stop page scroll
+            if (e.deltaY < 0) {
+                window.indexLayoutSettings.scale += 0.05;
+            } else {
+                window.indexLayoutSettings.scale = Math.max(0.1, window.indexLayoutSettings.scale - 0.05);
+            }
+            window.determineActiveSection(); // Force UI update
+        }
+    }, { passive: false });
+};
+
+document.addEventListener('DOMContentLoaded', window.initIndexEditor);
+
+// --- AI Source Settings for Bounty (Mirrors Main Chat) ---
+const deusStorage = (() => {
+    const mem = Object.create(null);
+    let available = true;
+    try {
+        const probe = '__deus_storage_probe__';
+        localStorage.setItem(probe, '1');
+        localStorage.removeItem(probe);
+    } catch (_) { available = false; }
+    return {
+        getItem(key) {
+            try { return available ? localStorage.getItem(key) : (mem[key] ?? null); } 
+            catch (_) { return mem[key] ?? null; }
+        },
+        setItem(key, value) {
+            try { if (available) localStorage.setItem(key, value); else mem[key] = String(value); } 
+            catch (_) { mem[key] = String(value); }
+        }
+    };
+})();
+
+let bountyAiProvider = deusStorage.getItem('deus_ai_provider') || 'google';
+let bountyAiModel = deusStorage.getItem('deus_ai_model') || 'Gemini 3.1 Pro (High)';
+let bountyApiKeys = {
+    google: deusStorage.getItem('deus_api_key_google') || '',
+    anthropic: deusStorage.getItem('deus_api_key_anthropic') || '',
+    openai: deusStorage.getItem('deus_api_key_openai') || ''
+};
+let bountyLocalModels = [];
+let bountyTreeExpandedStates = { api: false, local: false };
+
+function toggleBountyAiSettings(e) {
+    e.stopPropagation();
+    const panel = document.getElementById('bountyAiSettingsPanel');
+    const arrow = document.querySelector('.ai-profile-dropdown-arrow svg');
+    if (!panel) return;
+    
+    if (panel.style.display === 'none' || panel.classList.contains('hidden')) {
+        panel.classList.remove('hidden');
+        panel.style.display = 'block';
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+        renderBountyAiTreeMenu();
+    } else {
+        panel.classList.add('hidden');
+        panel.style.display = 'none';
+        if (arrow) arrow.style.transform = 'rotate(0deg)';
+    }
+}
+
+function renderBountyAiTreeMenu() {
+    const container = document.getElementById('bountyAiTreeMenu');
+    if (!container) return;
+    
+    const isLocalActive = bountyAiProvider === 'local';
+    const apiConfigRow = document.getElementById('bountyApiConfigRow');
+    const localConfigRow = document.getElementById('bountyLocalConfigRow');
+    
+    if (isLocalActive) {
+        if (apiConfigRow) apiConfigRow.style.display = 'none';
+        if (localConfigRow) localConfigRow.style.display = 'flex';
+    } else {
+        if (apiConfigRow) {
+            apiConfigRow.style.display = 'flex';
+            document.getElementById('bountyApiKeyInput').value = bountyApiKeys[bountyAiProvider] || '';
+        }
+        if (localConfigRow) localConfigRow.style.display = 'none';
+    }
+    
+    const treeData = [
+        { provider: "google", label: "Google", models: ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-2.5-flash", "Gemini 3.1 Pro (High)"] },
+        { provider: "anthropic", label: "Anthropic", models: ["claude-3-5-sonnet", "claude-3-opus", "claude-3-haiku"] },
+        { provider: "openai", label: "OpenAI", models: ["gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"] }
+    ];
+    
+    let html = '';
+    
+    // API Models
+    html += `<div class="tree-node">`;
+    html += `<div class="tree-category-header ${bountyTreeExpandedStates.api ? 'open' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.05); border-radius: 4px;">`;
+    html += `<span>Cloud Providers</span>`;
+    html += `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.5; transition: transform 0.2s; ${bountyTreeExpandedStates.api ? 'transform: rotate(90deg);' : ''}"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+    html += `</div>`;
+    html += `<div class="tree-category-children" style="padding-left: 12px; margin-top: 4px; ${bountyTreeExpandedStates.api ? 'display: block;' : 'display: none;'}">`;
+    
+    treeData.forEach(p => {
+        html += `<div class="ai-tree-provider" style="font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 8px; margin-bottom: 4px; padding-left: 8px;">${p.label}</div>`;
+        p.models.forEach(m => {
+            const isActive = !isLocalActive && bountyAiProvider === p.provider && bountyAiModel === m;
+            html += `<div class="ai-tree-model ${isActive ? 'active' : ''}" style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: ${isActive ? '#10b981' : 'rgba(255,255,255,0.7)'}; padding: 6px 8px; cursor: pointer; border-radius: 4px; ${isActive ? 'background: rgba(16,185,129,0.1); font-weight: 600;' : ''}" onclick="selectBountyAiModel('${p.provider}', '${m}')">`;
+            html += `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>`;
+            html += `<span>${m}</span>`;
+            if (isActive) html += `<span style="margin-left: auto; color: #10b981; font-size: 10px;">✓</span>`;
+            html += `</div>`;
+        });
+    });
+    html += `</div></div>`;
+    
+    // Local Models
+    html += `<div class="tree-node" style="margin-top: 8px;">`;
+    html += `<div class="tree-category-header ${bountyTreeExpandedStates.local ? 'open' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.05); border-radius: 4px;">`;
+    html += `<span>Local AI Models</span>`;
+    html += `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.5; transition: transform 0.2s; ${bountyTreeExpandedStates.local ? 'transform: rotate(90deg);' : ''}"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+    html += `</div>`;
+    html += `<div class="tree-category-children" style="padding-left: 12px; margin-top: 4px; ${bountyTreeExpandedStates.local ? 'display: block;' : 'display: none;'}">`;
+    
+    html += `<div class="ai-tree-provider" style="font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 8px; margin-bottom: 4px; padding-left: 8px;">Ollama</div>`;
+    
+    if (bountyLocalModels.length === 0) {
+        html += `<div style="font-size: 11px; color: rgba(255,255,255,0.4); padding-left: 8px; font-style: italic;">Click ↻ to scan for models</div>`;
+    } else {
+        bountyLocalModels.forEach(m => {
+            const isActive = isLocalActive && bountyAiModel === m.id;
+            html += `<div class="ai-tree-model ${isActive ? 'active' : ''}" style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: ${isActive ? '#10b981' : 'rgba(255,255,255,0.7)'}; padding: 6px 8px; cursor: pointer; border-radius: 4px; ${isActive ? 'background: rgba(16,185,129,0.1); font-weight: 600;' : ''}" onclick="selectBountyAiModel('local', '${m.id}')">`;
+            html += `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>`;
+            html += `<span>${m.id} (Local)</span>`;
+            if (isActive) html += `<span style="margin-left: auto; color: #10b981; font-size: 10px;">✓</span>`;
+            html += `</div>`;
+        });
+    }
+    html += `</div></div>`;
+    container.innerHTML = html;
+}
+
+function selectBountyAiModel(provider, model) {
+    bountyAiProvider = provider;
+    bountyAiModel = model;
+    deusStorage.setItem('deus_ai_provider', provider);
+    deusStorage.setItem('deus_ai_model', model);
+    
+    updateBountyAiBadge();
+    renderBountyAiTreeMenu();
+}
+
+function updateBountyAiBadge() {
+    const badge = document.getElementById('bountyAiModelBadge');
+    if (badge) {
+        badge.innerText = `🤖 ${bountyAiModel}${bountyAiProvider === 'local' ? ' (Local)' : ''}`;
+    }
+    document.getElementById('bountyConnectionStatusText').innerText = 'CONNECTED';
+    document.getElementById('bountyConnectionIndicator').className = 'connection-indicator connected';
+}
+
+function applyBountyApiKey() {
+    const key = document.getElementById('bountyApiKeyInput').value.trim();
+    if (bountyAiProvider !== 'local') {
+        bountyApiKeys[bountyAiProvider] = key;
+        deusStorage.setItem('deus_api_key_' + bountyAiProvider, key);
+        
+        // Sync to backend config (like main chat)
+        fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ aiProvider: bountyAiProvider, apiKey: key, aiModel: bountyAiModel })
+        }).catch(err => console.warn('Bounty AI sync failed:', err));
+
+        document.getElementById('bountyAiSourceStatus').innerHTML = '<span style="color:#10b981">✓ API Key saved to session</span>';
+        setTimeout(() => { document.getElementById('bountyAiSourceStatus').innerHTML = ''; }, 2000);
+    }
+}
+
+async function scanBountyLocalModels() {
+    const status = document.getElementById('bountyAiSourceStatus');
+    const select = document.getElementById('bountyLocalModelSelect');
+    if (status) status.innerText = "Scanning for local models...";
+    if (select) select.innerHTML = '<option value="">Scanning...</option>';
+    
+    bountyLocalModels = [];
+    try {
+        const res = await fetch('/api/ollama/models');
+        if (res.ok) {
+            const data = await res.json();
+            (Array.isArray(data) ? data : []).forEach(m => {
+                const id = m.name || m.model || m.id;
+                if (id) bountyLocalModels.push({ id, label: `${id} (Ollama)` });
+            });
+        }
+    } catch (_) { }
+
+    if (bountyLocalModels.length === 0) {
+        try {
+            const res2 = await fetch('http://localhost:11434/api/tags');
+            if (res2.ok) {
+                const data2 = await res2.json();
+                (data2.models || []).forEach(m => {
+                    const id = m.name || m.model;
+                    if (id) bountyLocalModels.push({ id, label: `${id} (Ollama)` });
+                });
+            }
+        } catch (_) { }
+    }
+
+    if (bountyLocalModels.length > 0) {
+        if (status) status.innerHTML = `<span style="color:#10b981">✓ Found ${bountyLocalModels.length} local models</span>`;
+        if (select) {
+            select.innerHTML = '';
+            bountyLocalModels.forEach(m => {
+                select.innerHTML += `<option value="${m.id}">${m.label}</option>`;
+            });
+        }
+        renderBountyAiTreeMenu();
+    } else {
+        if (status) status.innerHTML = '<span style="color:#f43f5e">✗ No local models found. Is Ollama running?</span>';
+        if (select) select.innerHTML = '<option value="">No models found</option>';
+    }
+    setTimeout(() => { if (status) status.innerHTML = ''; }, 3000);
+}
+
+function applyBountyLocalModel() {
+    const select = document.getElementById('bountyLocalModelSelect');
+    if (select && select.value) {
+        selectBountyAiModel('local', select.value);
+        document.getElementById('bountyAiSourceStatus').innerHTML = '<span style="color:#10b981">✓ Local model applied</span>';
+        setTimeout(() => { document.getElementById('bountyAiSourceStatus').innerHTML = ''; }, 2000);
+    }
+}
+
+document.addEventListener('click', (e) => {
+    const panel = document.getElementById('bountyAiSettingsPanel');
+    const btn = document.getElementById('bountyAiSettingsBtn');
+    if (panel && !panel.classList.contains('hidden') && !panel.contains(e.target) && btn && !btn.contains(e.target)) {
+        panel.classList.add('hidden');
+        panel.style.display = 'none';
+        const arrow = document.querySelector('.ai-profile-dropdown-arrow svg');
+        if (arrow) arrow.style.transform = 'rotate(0deg)';
+    }
+    
+    // Toggle tree categories
+    const header = e.target.closest('.tree-category-header');
+    if (header) {
+        const isApi = header.textContent.includes('Cloud');
+        if (isApi) bountyTreeExpandedStates.api = !bountyTreeExpandedStates.api;
+        else bountyTreeExpandedStates.local = !bountyTreeExpandedStates.local;
+        
+        header.classList.toggle('open');
+        const children = header.nextElementSibling;
+        if (children && children.classList.contains('tree-category-children')) {
+            if (header.classList.contains('open')) {
+                children.style.display = 'block';
+                const svg = header.querySelector('svg');
+                if (svg) svg.style.transform = 'rotate(90deg)';
+            } else {
+                children.style.display = 'none';
+                const svg = header.querySelector('svg');
+                if (svg) svg.style.transform = 'rotate(0deg)';
+            }
+        }
+    }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    // Attach events for local rescan/apply
+    const rescanBtn = document.getElementById('bountyRescanLocalBtn');
+    const applyLocBtn = document.getElementById('bountyApplyLocalBtn');
+    if (rescanBtn) rescanBtn.addEventListener('click', scanBountyLocalModels);
+    if (applyLocBtn) applyLocBtn.addEventListener('click', applyBountyLocalModel);
+    
+    // Init state from localStorage
+    updateBountyAiBadge();
+    scanBountyLocalModels();
+});

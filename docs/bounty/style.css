@@ -412,8 +412,9 @@
             color: var(--text-main);
             margin: 0;
             font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            overflow-y: auto;
+            overflow-x: hidden;
             position: relative;
         }
 
@@ -445,13 +446,12 @@
 
         .home-view {
             width: 100vw;
-            height: 100vh;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
             background: transparent;
             transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-            overflow-y: auto;
-            overflow-x: hidden;
+            overflow: visible;
             padding: 10px 0 8px;
             position: relative;
             z-index: 2;
@@ -470,7 +470,7 @@
             margin-top: 50vh;
         }
         .home-view.terminal-dock-bottom {
-            height: 50vh;
+            padding-bottom: 50vh;
         }
 
         .home-view.terminal-dock-right .workspace-container,
@@ -697,7 +697,8 @@
 
         .glass-box {
             display: flex;
-            width: min(1300px, 96%);
+            width: 100%;
+    max-width: 100%;
             margin: 0 auto;
             flex: 1;
             min-height: 0;
@@ -1047,11 +1048,13 @@
         /* Detail Workspace View */
         .workspace-container {
             width: 100%;
+            flex-shrink: 0;
+            overflow: visible;
             overflow-x: hidden;
             box-sizing: border-box;
-            max-width: 1300px;
+            max-width: 100%;
             margin: 0 auto;
-            padding: 24px;
+            padding: 24px 24px 100px 24px;
             display: none;
             grid-template-columns: 1fr;
             gap: 32px;
@@ -1064,12 +1067,13 @@
         }
 
         .workspace-panel, .notes-panel {
-            border: 1px solid rgba(16, 185, 129, 0.18);
-            border-radius: 14px;
-            padding: 28px;
+            border: none;
+            background: transparent;
+            padding: 4px 0;
             display: flex;
             flex-direction: column;
-            gap: 24px;
+            gap: 12px;
+            flex: 1;
         }
 
         .notes-panel {
@@ -3278,4 +3282,302 @@ body.ai-sidebar-open .home-view {
     font-size: 13px;
     line-height: 1.5;
     color: #e2e8f0;
+}
+
+/* Tool Wrappers and Inline Configs */
+.recon-tools-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+.recon-tool-wrapper { display: flex; flex-direction: column; gap: 4px; position: relative; align-items: flex-start; }
+.recon-tool-wrapper:has(.inline-config-panel.open) { grid-column: 1 / -1; }
+.recon-tool-item { display: flex; align-items: center; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 6px; overflow: hidden; transition: all 0.2s; }
+.recon-tool-item:hover { background: rgba(255, 255, 255, 0.05); }
+.nmap-config-panel.inline-config-panel { min-width: 320px; width: max-content; max-width: 100%; margin-top: 4px; margin-bottom: 12px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(16, 185, 129, 0.3); overflow: hidden; display: none; background: #13141a; }
+.nmap-config-panel.inline-config-panel.open { display: flex; height: auto; max-height: 400px; }
+
+/* Shell Launch Buttons */
+.shell-launch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: #a1a1aa;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    outline: none;
+}
+.shell-launch-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #e2e8f0;
+}
+.shell-launch-btn.active {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #10b981;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+}
+.shell-launch-icon {
+    font-weight: 700;
+    font-family: monospace;
+}
+.shell-launch-name {
+    font-weight: 500;
+}
+
+.workspace-panel::before, .workspace-panel::after { display: none !important; }
+.workspace-container { overflow-x: visible !important; }
+
+
+
+
+
+/* Recon Toolbox - Entire Section 3D Flip Mechanics */
+.recon-toolbox-wrapper {
+    perspective: 2000px;
+    position: relative;
+    width: 100%;
+    margin-bottom: 24px;
+}
+
+.recon-toolbox {
+    position: relative;
+    width: 100%;
+    transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+    transform-style: preserve-3d;
+}
+
+.recon-toolbox-wrapper.flipped .recon-toolbox {
+    transform: rotateY(180deg);
+}
+
+.recon-toolbox-front, .recon-toolbox-back {
+    backface-visibility: hidden;
+    width: 100%;
+    border-radius: 8px;
+}
+
+.recon-toolbox-front {
+    position: relative;
+    transform: rotateY(0deg);
+    z-index: 2;
+}
+
+.recon-toolbox-back {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    transform: rotateY(180deg);
+    background: rgba(15, 15, 20, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.recon-toolbox-watermark {
+    position: absolute;
+    top: -10px;
+    left: 10px;
+    font-size: 110px;
+    font-weight: 900;
+    color: rgba(255, 255, 255, 0.03);
+    text-transform: uppercase;
+    pointer-events: none;
+    z-index: 0;
+    user-select: none;
+    line-height: 1;
+    white-space: nowrap;
+    letter-spacing: -2px;
+}
+
+.recon-toolbox-back-header, .recon-toolbox-back .nmap-config-panel {
+    position: relative;
+    z-index: 1;
+}
+
+.recon-toolbox-back .nmap-config-panel {
+    flex: 1;
+    overflow-y: auto;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+/* Config Panel Scrollbar */
+.recon-toolbox-back .nmap-config-panel::-webkit-scrollbar {
+    width: 6px;
+}
+.recon-toolbox-back .nmap-config-panel::-webkit-scrollbar-track {
+    background: transparent;
+}
+.recon-toolbox-back .nmap-config-panel::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+}
+.recon-toolbox-back .nmap-config-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+/* Recon Tool Cards */
+.recon-tool-card {
+    display: flex;
+    align-items: stretch;
+    background: rgba(15, 15, 20, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: all 0.2s ease;
+    min-width: 140px;
+    position: relative;
+}
+
+.recon-tool-card:hover {
+    border-color: rgba(255, 255, 255, 0.15);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.recon-tool-card-face {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    cursor: pointer;
+    background: transparent;
+    transition: background 0.2s ease;
+}
+
+.recon-tool-card-face:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.recon-tool-card-icon {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+    padding: 4px;
+}
+
+.recon-tool-card-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 0 4px rgba(255,255,255,0.1));
+}
+
+.recon-tool-card-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-color);
+    letter-spacing: 0.5px;
+}
+
+.btn-recon-config-card {
+    width: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.3);
+    border: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-recon-config-card:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.accent-hover-blue:hover { box-shadow: inset 2px 0 0 #60a5fa; }
+.accent-hover-cyan:hover { box-shadow: inset 2px 0 0 #22d3ee; }
+.accent-hover-teal:hover { box-shadow: inset 2px 0 0 #2dd4bf; }
+.accent-hover-slate:hover { box-shadow: inset 2px 0 0 #94a3b8; }
+.accent-hover-pink:hover { box-shadow: inset 2px 0 0 #e879f9; }
+.accent-hover-yellow:hover { box-shadow: inset 2px 0 0 #facc15; }
+.accent-hover-orange:hover { box-shadow: inset 2px 0 0 #fb923c; }
+.accent-hover-red:hover { box-shadow: inset 2px 0 0 #f87171; }
+.accent-hover-green:hover { box-shadow: inset 2px 0 0 #4ade80; }
+.accent-hover-purple:hover { box-shadow: inset 2px 0 0 #c084fc; }
+
+/* AI Profile Card */
+.ai-profile-card {
+    display: flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 6px 12px;
+    transition: all 0.2s ease;
+    backdrop-filter: blur(4px);
+    width: auto;
+}
+.ai-profile-card:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+.ai-profile-model {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.3px;
+}
+.ai-profile-status {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 500;
+}
+.ai-profile-status.connected-text {
+    color: #10b981;
+}
+.ai-profile-dot {
+    color: rgba(255, 255, 255, 0.3);
+    font-size: 10px;
+}
+.connection-indicator {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #52525b;
+    border: 2px solid #18181b;
+}
+.connection-indicator.connected {
+    background: #10b981;
+    box-shadow: 0 0 8px #10b981;
+    animation: pulse-green 2s infinite;
+}
+@keyframes pulse-green {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
+    70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+/* Tree Menu inside AI Settings */
+.ai-tree-menu::-webkit-scrollbar {
+    width: 4px;
+}
+.ai-tree-menu::-webkit-scrollbar-track {
+    background: transparent;
+}
+.ai-tree-menu::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.2);
+    border-radius: 4px;
+}
+.ai-tree-model:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff !important;
 }

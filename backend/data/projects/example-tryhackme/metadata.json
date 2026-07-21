@@ -113,6 +113,46 @@
           "timestamp": 1784581007648
         }
       ]
+    },
+    {
+      "id": "target_1784630285655",
+      "name": "Test",
+      "roomName": "",
+      "machineName": "",
+      "description": "",
+      "targetIp": "",
+      "ovpnFile": "",
+      "notes": "",
+      "checklist": [
+        {
+          "text": "1. Reconnaissance: Gathering information (Nmap, Shodan, Maltego, theHarvester, WHOIS, Censys, Burp Suite passive).",
+          "completed": false
+        },
+        {
+          "text": "2. Weaponization: Coupling payload with exploit (Metasploit, SET, Veil Framework, MSFvenom, Cobalt Strike).",
+          "completed": false
+        },
+        {
+          "text": "3. Delivery: Sending weaponized payload (GoPhish, SMTP relay tools, malicious website hosting).",
+          "completed": false
+        },
+        {
+          "text": "4. Exploitation: Triggering the exploit code (Metasploit, Beef, sqlmap, Burp Suite active).",
+          "completed": false
+        },
+        {
+          "text": "5. Installation: Installing persistent backdoors (PowerShell Empire, Cobalt Strike, Netcat, custom rootkits).",
+          "completed": false
+        },
+        {
+          "text": "6. Command & Control: Establishing remote channel (Cobalt Strike, Sliver, Meterpreter, DNS tunneling, Mythic).",
+          "completed": false
+        },
+        {
+          "text": "7. Actions on Objectives: Achieving final goal (Mimikatz, Rclone, custom scripts, encryption tools).",
+          "completed": false
+        }
+      ]
     }
   ]
 }

@@ -729,35 +729,42 @@ window.isEditingIndexLayout = false;
             const statusId = `${phase}ConnectivityStatus`;
 
             return `
-                <div class="recon-toolbox" data-phase="${phase}">
-                    <div class="recon-toolbox-label">${title}</div>
-                    ${groups.map(g => `
-                        <div class="recon-tool-category">
-                            <div class="recon-tool-category-label">${g.category}</div>
-                            <div class="recon-tools-grid">
-                                ${g.tools.map(id => {
-                                    const m = ReconTools.TOOL_META[id];
-                                    return `
-                                                                          <div class="recon-tool-wrapper">
-                                          <div class="recon-tool-card" data-tool="${id}">
-                                              <div class="recon-tool-card-face accent-hover-${m.accent}" onclick="runReconTool('${id}', true)" title="Run ${m.label}">
-                                                  <div class="recon-tool-card-icon">
-                                                      <img src="${m.iconUrl}" alt="${m.label} icon" />
-                                                  </div>
-                                                  <span class="recon-tool-card-label">${m.label}</span>
-                                              </div>
-                                              <button type="button" class="btn-recon-config-card accent-${m.accent}" data-tool="${id}" onclick="toggleReconConfig('${id}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
-                                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-                                              </button>
-                                          </div>
-                                          <div id="inline-config-${id}" class="nmap-config-panel inline-config-panel"></div>
-                                      </div>`;
-                                }).join('')}
-                            </div>
+                <div class="recon-toolbox-wrapper" id="toolbox-wrapper-${phase}">
+                    <div class="recon-toolbox" data-phase="${phase}">
+                        <div class="recon-toolbox-front">
+                            <div class="recon-toolbox-label">${title}</div>
+                            ${groups.map(g => `
+                                <div class="recon-tool-category">
+                                    <div class="recon-tool-category-label">${g.category}</div>
+                                    <div class="recon-tools-grid">
+                                        ${g.tools.map(id => {
+                                            const m = ReconTools.TOOL_META[id];
+                                            return `<div class="recon-tool-card" data-tool="${id}">
+                                                        <div class="recon-tool-card-face accent-hover-${m.accent}" onclick="runReconTool('${id}', true)" title="Run ${m.label}">
+                                                            <div class="recon-tool-card-icon">
+                                                                <img src="${m.iconUrl}" alt="${m.label} icon" />
+                                                            </div>
+                                                            <span class="recon-tool-card-label">${m.label}</span>
+                                                        </div>
+                                                        <button type="button" class="btn-recon-config-card accent-${m.accent}" data-tool="${id}" onclick="toggleReconConfig('${id}', false, '${phase}')" title="Configure ${m.label}" aria-label="Configure ${m.label}">
+                                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                                                        </button>
+                                                    </div>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                            `).join('')}
                         </div>
-                    `).join('')}
+                        <div class="recon-toolbox-back">
+                            <div class="recon-toolbox-watermark" id="toolbox-watermark-${phase}"></div>
+                            <div class="recon-toolbox-back-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.2);">
+                                <span style="font-size: 14px; font-weight: 700; color: #fff;" id="toolbox-back-title-${phase}">Configuration</span>
+                                <button type="button" onclick="toggleReconConfig(null, true, '${phase}')" style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; height: 28px; width: 28px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                            </div>
+                            <div id="${panelId}" class="nmap-config-panel" style="padding: 16px; margin: 0; display: block;"></div>
+                        </div>
+                    </div>
                 </div>
-                <div id="${panelId}" class="nmap-config-panel"></div>
                 <div id="${statusId}" class="nmap-connectivity-status"></div>`;
         }
 
@@ -789,8 +796,11 @@ window.isEditingIndexLayout = false;
 
         function getActiveConfigPanel() {
             if (activeReconTool) {
-                const el = document.getElementById(`inline-config-${activeReconTool}`);
-                if (el) return el;
+                const phase = ReconTools.TOOL_META[activeReconTool]?.phase;
+                if (phase) {
+                    const el = document.getElementById(`${phase}ConfigPanel`);
+                    if (el) return el;
+                }
             }
             return null;
         }
@@ -875,8 +885,8 @@ window.isEditingIndexLayout = false;
             return '';
         }
 
-        function renderGenericReconPanel(toolId) {
-            const panel = getActiveConfigPanel();
+        function renderGenericReconPanel(toolId, passedPanel) {
+            const panel = passedPanel || getActiveConfigPanel();
             const schema = ReconTools.getPanelSchema(toolId);
             if (!panel || !schema) return;
             const { ip, name } = getReconTargetContext();
@@ -1008,28 +1018,45 @@ window.isEditingIndexLayout = false;
             if (cmd) navigator.clipboard.writeText(cmd);
         }
 
-        function toggleReconConfig(toolId, forceClose = false) {
-            // Close any open panels first when switching phases/tools
-            document.querySelectorAll('.nmap-config-panel').forEach(p => p.classList.remove('open'));
+        function toggleReconConfig(toolId, forceClose = false, phase = null) {
+            if (toolId && !phase) {
+                phase = ReconTools.TOOL_META[toolId]?.phase || 'recon';
+            }
 
-            const panel = toolId ? document.getElementById(`inline-config-${toolId}`) : null;
+            const wrapper = phase ? document.getElementById(`toolbox-wrapper-${phase}`) : null;
+            const panel = phase ? document.getElementById(`${phase}ConfigPanel`) : null;
+            
+            document.querySelectorAll('.btn-recon-config-card').forEach(btn => btn.classList.remove('active'));
 
-            if (forceClose || !toolId || !panel) {
+            if (forceClose || !toolId || !panel || !wrapper) {
                 activeReconTool = null;
-                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => w.classList.remove('flipped'));
                 return;
             }
 
             if (activeReconTool === toolId) {
                 activeReconTool = null;
-                document.querySelectorAll('.btn-recon-config').forEach(btn => btn.classList.remove('active'));
+                wrapper.classList.remove('flipped');
                 return;
             }
+            
+            // Close other wrappers
+            document.querySelectorAll('.recon-toolbox-wrapper').forEach(w => {
+                if (w !== wrapper) w.classList.remove('flipped');
+            });
 
             activeReconTool = toolId;
-            panel.classList.add('open');
-            document.querySelectorAll('.btn-recon-config').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.tool === toolId);
+            
+            const titleEl = document.getElementById(`toolbox-back-title-${phase}`);
+            const watermarkEl = document.getElementById(`toolbox-watermark-${phase}`);
+            const toolLabel = ReconTools.TOOL_META[toolId]?.label || toolId;
+            if (titleEl) titleEl.innerText = `${toolLabel} Configuration`;
+            if (watermarkEl) watermarkEl.innerText = toolLabel.toUpperCase();
+
+            wrapper.classList.add('flipped');
+            
+            document.querySelectorAll('.btn-recon-config-card').forEach(btn => {
+                if (btn.dataset.tool === toolId) btn.classList.add('active');
             });
             renderReconConfigPanel(panel);
             if (toolId === 'nmap') updateNmapConnectivityStatus();
@@ -4161,3 +4188,264 @@ window.initIndexEditor = function() {
 };
 
 document.addEventListener('DOMContentLoaded', window.initIndexEditor);
+
+// --- AI Source Settings for Bounty (Mirrors Main Chat) ---
+const deusStorage = (() => {
+    const mem = Object.create(null);
+    let available = true;
+    try {
+        const probe = '__deus_storage_probe__';
+        localStorage.setItem(probe, '1');
+        localStorage.removeItem(probe);
+    } catch (_) { available = false; }
+    return {
+        getItem(key) {
+            try { return available ? localStorage.getItem(key) : (mem[key] ?? null); } 
+            catch (_) { return mem[key] ?? null; }
+        },
+        setItem(key, value) {
+            try { if (available) localStorage.setItem(key, value); else mem[key] = String(value); } 
+            catch (_) { mem[key] = String(value); }
+        }
+    };
+})();
+
+let bountyAiProvider = deusStorage.getItem('deus_ai_provider') || 'google';
+let bountyAiModel = deusStorage.getItem('deus_ai_model') || 'Gemini 3.1 Pro (High)';
+let bountyApiKeys = {
+    google: deusStorage.getItem('deus_api_key_google') || '',
+    anthropic: deusStorage.getItem('deus_api_key_anthropic') || '',
+    openai: deusStorage.getItem('deus_api_key_openai') || ''
+};
+let bountyLocalModels = [];
+let bountyTreeExpandedStates = { api: false, local: false };
+
+function toggleBountyAiSettings(e) {
+    e.stopPropagation();
+    const panel = document.getElementById('bountyAiSettingsPanel');
+    const arrow = document.querySelector('.ai-profile-dropdown-arrow svg');
+    if (!panel) return;
+    
+    if (panel.style.display === 'none' || panel.classList.contains('hidden')) {
+        panel.classList.remove('hidden');
+        panel.style.display = 'block';
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+        renderBountyAiTreeMenu();
+    } else {
+        panel.classList.add('hidden');
+        panel.style.display = 'none';
+        if (arrow) arrow.style.transform = 'rotate(0deg)';
+    }
+}
+
+function renderBountyAiTreeMenu() {
+    const container = document.getElementById('bountyAiTreeMenu');
+    if (!container) return;
+    
+    const isLocalActive = bountyAiProvider === 'local';
+    const apiConfigRow = document.getElementById('bountyApiConfigRow');
+    const localConfigRow = document.getElementById('bountyLocalConfigRow');
+    
+    if (isLocalActive) {
+        if (apiConfigRow) apiConfigRow.style.display = 'none';
+        if (localConfigRow) localConfigRow.style.display = 'flex';
+    } else {
+        if (apiConfigRow) {
+            apiConfigRow.style.display = 'flex';
+            document.getElementById('bountyApiKeyInput').value = bountyApiKeys[bountyAiProvider] || '';
+        }
+        if (localConfigRow) localConfigRow.style.display = 'none';
+    }
+    
+    const treeData = [
+        { provider: "google", label: "Google", models: ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-2.5-flash", "Gemini 3.1 Pro (High)"] },
+        { provider: "anthropic", label: "Anthropic", models: ["claude-3-5-sonnet", "claude-3-opus", "claude-3-haiku"] },
+        { provider: "openai", label: "OpenAI", models: ["gpt-4o", "gpt-4-turbo", "gpt-3.5-turbo"] }
+    ];
+    
+    let html = '';
+    
+    // API Models
+    html += `<div class="tree-node">`;
+    html += `<div class="tree-category-header ${bountyTreeExpandedStates.api ? 'open' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.05); border-radius: 4px;">`;
+    html += `<span>Cloud Providers</span>`;
+    html += `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.5; transition: transform 0.2s; ${bountyTreeExpandedStates.api ? 'transform: rotate(90deg);' : ''}"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+    html += `</div>`;
+    html += `<div class="tree-category-children" style="padding-left: 12px; margin-top: 4px; ${bountyTreeExpandedStates.api ? 'display: block;' : 'display: none;'}">`;
+    
+    treeData.forEach(p => {
+        html += `<div class="ai-tree-provider" style="font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 8px; margin-bottom: 4px; padding-left: 8px;">${p.label}</div>`;
+        p.models.forEach(m => {
+            const isActive = !isLocalActive && bountyAiProvider === p.provider && bountyAiModel === m;
+            html += `<div class="ai-tree-model ${isActive ? 'active' : ''}" style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: ${isActive ? '#10b981' : 'rgba(255,255,255,0.7)'}; padding: 6px 8px; cursor: pointer; border-radius: 4px; ${isActive ? 'background: rgba(16,185,129,0.1); font-weight: 600;' : ''}" onclick="selectBountyAiModel('${p.provider}', '${m}')">`;
+            html += `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>`;
+            html += `<span>${m}</span>`;
+            if (isActive) html += `<span style="margin-left: auto; color: #10b981; font-size: 10px;">✓</span>`;
+            html += `</div>`;
+        });
+    });
+    html += `</div></div>`;
+    
+    // Local Models
+    html += `<div class="tree-node" style="margin-top: 8px;">`;
+    html += `<div class="tree-category-header ${bountyTreeExpandedStates.local ? 'open' : ''}" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, 0.05); border-radius: 4px;">`;
+    html += `<span>Local AI Models</span>`;
+    html += `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.5; transition: transform 0.2s; ${bountyTreeExpandedStates.local ? 'transform: rotate(90deg);' : ''}"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+    html += `</div>`;
+    html += `<div class="tree-category-children" style="padding-left: 12px; margin-top: 4px; ${bountyTreeExpandedStates.local ? 'display: block;' : 'display: none;'}">`;
+    
+    html += `<div class="ai-tree-provider" style="font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 8px; margin-bottom: 4px; padding-left: 8px;">Ollama</div>`;
+    
+    if (bountyLocalModels.length === 0) {
+        html += `<div style="font-size: 11px; color: rgba(255,255,255,0.4); padding-left: 8px; font-style: italic;">Click ↻ to scan for models</div>`;
+    } else {
+        bountyLocalModels.forEach(m => {
+            const isActive = isLocalActive && bountyAiModel === m.id;
+            html += `<div class="ai-tree-model ${isActive ? 'active' : ''}" style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: ${isActive ? '#10b981' : 'rgba(255,255,255,0.7)'}; padding: 6px 8px; cursor: pointer; border-radius: 4px; ${isActive ? 'background: rgba(16,185,129,0.1); font-weight: 600;' : ''}" onclick="selectBountyAiModel('local', '${m.id}')">`;
+            html += `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>`;
+            html += `<span>${m.id} (Local)</span>`;
+            if (isActive) html += `<span style="margin-left: auto; color: #10b981; font-size: 10px;">✓</span>`;
+            html += `</div>`;
+        });
+    }
+    html += `</div></div>`;
+    container.innerHTML = html;
+}
+
+function selectBountyAiModel(provider, model) {
+    bountyAiProvider = provider;
+    bountyAiModel = model;
+    deusStorage.setItem('deus_ai_provider', provider);
+    deusStorage.setItem('deus_ai_model', model);
+    
+    updateBountyAiBadge();
+    renderBountyAiTreeMenu();
+}
+
+function updateBountyAiBadge() {
+    const badge = document.getElementById('bountyAiModelBadge');
+    if (badge) {
+        badge.innerText = `🤖 ${bountyAiModel}${bountyAiProvider === 'local' ? ' (Local)' : ''}`;
+    }
+    document.getElementById('bountyConnectionStatusText').innerText = 'CONNECTED';
+    document.getElementById('bountyConnectionIndicator').className = 'connection-indicator connected';
+}
+
+function applyBountyApiKey() {
+    const key = document.getElementById('bountyApiKeyInput').value.trim();
+    if (bountyAiProvider !== 'local') {
+        bountyApiKeys[bountyAiProvider] = key;
+        deusStorage.setItem('deus_api_key_' + bountyAiProvider, key);
+        
+        // Sync to backend config (like main chat)
+        fetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ aiProvider: bountyAiProvider, apiKey: key, aiModel: bountyAiModel })
+        }).catch(err => console.warn('Bounty AI sync failed:', err));
+
+        document.getElementById('bountyAiSourceStatus').innerHTML = '<span style="color:#10b981">✓ API Key saved to session</span>';
+        setTimeout(() => { document.getElementById('bountyAiSourceStatus').innerHTML = ''; }, 2000);
+    }
+}
+
+async function scanBountyLocalModels() {
+    const status = document.getElementById('bountyAiSourceStatus');
+    const select = document.getElementById('bountyLocalModelSelect');
+    if (status) status.innerText = "Scanning for local models...";
+    if (select) select.innerHTML = '<option value="">Scanning...</option>';
+    
+    bountyLocalModels = [];
+    try {
+        const res = await fetch('/api/ollama/models');
+        if (res.ok) {
+            const data = await res.json();
+            (Array.isArray(data) ? data : []).forEach(m => {
+                const id = m.name || m.model || m.id;
+                if (id) bountyLocalModels.push({ id, label: `${id} (Ollama)` });
+            });
+        }
+    } catch (_) { }
+
+    if (bountyLocalModels.length === 0) {
+        try {
+            const res2 = await fetch('http://localhost:11434/api/tags');
+            if (res2.ok) {
+                const data2 = await res2.json();
+                (data2.models || []).forEach(m => {
+                    const id = m.name || m.model;
+                    if (id) bountyLocalModels.push({ id, label: `${id} (Ollama)` });
+                });
+            }
+        } catch (_) { }
+    }
+
+    if (bountyLocalModels.length > 0) {
+        if (status) status.innerHTML = `<span style="color:#10b981">✓ Found ${bountyLocalModels.length} local models</span>`;
+        if (select) {
+            select.innerHTML = '';
+            bountyLocalModels.forEach(m => {
+                select.innerHTML += `<option value="${m.id}">${m.label}</option>`;
+            });
+        }
+        renderBountyAiTreeMenu();
+    } else {
+        if (status) status.innerHTML = '<span style="color:#f43f5e">✗ No local models found. Is Ollama running?</span>';
+        if (select) select.innerHTML = '<option value="">No models found</option>';
+    }
+    setTimeout(() => { if (status) status.innerHTML = ''; }, 3000);
+}
+
+function applyBountyLocalModel() {
+    const select = document.getElementById('bountyLocalModelSelect');
+    if (select && select.value) {
+        selectBountyAiModel('local', select.value);
+        document.getElementById('bountyAiSourceStatus').innerHTML = '<span style="color:#10b981">✓ Local model applied</span>';
+        setTimeout(() => { document.getElementById('bountyAiSourceStatus').innerHTML = ''; }, 2000);
+    }
+}
+
+document.addEventListener('click', (e) => {
+    const panel = document.getElementById('bountyAiSettingsPanel');
+    const btn = document.getElementById('bountyAiSettingsBtn');
+    if (panel && !panel.classList.contains('hidden') && !panel.contains(e.target) && btn && !btn.contains(e.target)) {
+        panel.classList.add('hidden');
+        panel.style.display = 'none';
+        const arrow = document.querySelector('.ai-profile-dropdown-arrow svg');
+        if (arrow) arrow.style.transform = 'rotate(0deg)';
+    }
+    
+    // Toggle tree categories
+    const header = e.target.closest('.tree-category-header');
+    if (header) {
+        const isApi = header.textContent.includes('Cloud');
+        if (isApi) bountyTreeExpandedStates.api = !bountyTreeExpandedStates.api;
+        else bountyTreeExpandedStates.local = !bountyTreeExpandedStates.local;
+        
+        header.classList.toggle('open');
+        const children = header.nextElementSibling;
+        if (children && children.classList.contains('tree-category-children')) {
+            if (header.classList.contains('open')) {
+                children.style.display = 'block';
+                const svg = header.querySelector('svg');
+                if (svg) svg.style.transform = 'rotate(90deg)';
+            } else {
+                children.style.display = 'none';
+                const svg = header.querySelector('svg');
+                if (svg) svg.style.transform = 'rotate(0deg)';
+            }
+        }
+    }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    // Attach events for local rescan/apply
+    const rescanBtn = document.getElementById('bountyRescanLocalBtn');
+    const applyLocBtn = document.getElementById('bountyApplyLocalBtn');
+    if (rescanBtn) rescanBtn.addEventListener('click', scanBountyLocalModels);
+    if (applyLocBtn) applyLocBtn.addEventListener('click', applyBountyLocalModel);
+    
+    // Init state from localStorage
+    updateBountyAiBadge();
+    scanBountyLocalModels();
+});
