@@ -4322,7 +4322,7 @@ function renderBountyAiTreeMenu() {
         { provider: "groq", label: "Groq", models: ["llama3-8b-8192", "mixtral-8x7b-32768"] },
         { provider: "deepseek", label: "DeepSeek", models: ["deepseek-chat", "deepseek-reasoner"] },
         { provider: "cursor", label: "Cursor", models: ["composer-2.5", "composer-2", "default", "grok-4.5"] },
-        { provider: "zai", label: "Z.ai (GLM)", models: ["glm-4.6", "glm-4.5", "glm-4-flash"] }
+        { provider: "zai", label: "Z.ai (GLM)", models: ["glm-5.2", "glm-5v-turbo", "glm-4.5"] }
     ];
     
     let html = '';

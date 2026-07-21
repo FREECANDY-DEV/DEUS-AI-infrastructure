@@ -1149,7 +1149,7 @@ const noiseCanvas = document.getElementById('noiseCanvas');
             { id: 'groq', name: 'Groq', models: ['llama3-8b-8192', 'mixtral-8x7b-32768'] },
             { id: 'deepseek', name: 'DeepSeek', models: ['deepseek-chat', 'deepseek-reasoner'] },
             { id: 'cursor', name: 'Cursor', models: ['composer-2.5', 'composer-2', 'default', 'grok-4.5'] },
-            { id: 'zai', name: 'Z.ai (GLM)', models: ['glm-4.6', 'glm-4.5', 'glm-4-flash'] },
+            { id: 'zai', name: 'Z.ai (GLM)', models: ['glm-5.2', 'glm-5v-turbo', 'glm-4.5'] },
             { id: 'local', name: 'Local Model', models: [] }
         ];
 
@@ -4356,6 +4356,46 @@ Full analysis (only when user asks):
                         outputTokens: groqUsage.completion_tokens || 0,
                         totalTokens: groqUsage.total_tokens || 0
                     });
+                } else if (aiProvider === 'zai') {
+                    if (!userApiKey) { chatResponse.innerText = "Please provide a Z.ai API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
+                    
+                    const zaiMessages = [ { role: "system", content: AI_SYSTEM } ];
+                    currentChatMessages.slice(0, -1).forEach(m => {
+                        zaiMessages.push({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text });
+                    });
+                    let contentParts = [{ type: "text", text: fullPromptText }];
+                    attachments.forEach(file => {
+                        if (file.isImage) {
+                            contentParts.push({ type: "image_url", image_url: { url: file.content } });
+                        }
+                    });
+                    zaiMessages.push({ role: "user", content: attachments.length > 0 ? contentParts : fullPromptText });
+
+                    const response = await fetch("https://api.z.ai/api/paas/v4/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Authorization": `Bearer ${userApiKey}`
+                        },
+                        body: JSON.stringify({
+                            model: aiModel || "glm-5.2",
+                            messages: zaiMessages,
+                            temperature: 0.7
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) {
+                        answer = `Z.ai API Error: ${data.error?.message || response.statusText}`;
+                    } else {
+                        answer = data.choices?.[0]?.message?.content || "No response from Z.ai.";
+                        const usage = data.usage || {};
+                        recordProviderUsage('zai', userApiKey, {
+                            model: aiModel,
+                            inputTokens: usage.prompt_tokens || 0,
+                            outputTokens: usage.completion_tokens || 0,
+                            totalTokens: usage.total_tokens || 0
+                        });
+                    }
                 } else if (aiProvider === 'deepseek') {
                     if (!userApiKey) { chatResponse.innerText = "Please provide a DeepSeek API key in the AI settings above."; setMode(userSelectedMode, userSelectedBtn); showAlert("NO CONNECTION: API KEY REQUIRED"); return; }
 
