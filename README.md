@@ -17,11 +17,14 @@
 
 <br/><br/>
 
+[![GitHub Stars](https://img.shields.io/github/stars/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&logo=github&color=7c3aed)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&logo=github&color=3b82f6)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/network/members)
+[![GitHub License](https://img.shields.io/github/license/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&color=10b981)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/blob/main/LICENSE)
+[![Star History Graph](https://img.shields.io/badge/Star%20History-View%20Graph-ff69b4?style=for-the-badge&logo=apachespark&logoColor=white)](https://star-history.com/#FREECANDY-DEV/DEUS-AI-infrastructure&Date)
 [![Node 18+](https://img.shields.io/badge/node-%3E%3D18-000000?style=for-the-badge&logo=nodedotjs&logoColor=5FD068)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-1e293b?style=for-the-badge&logo=express&logoColor=94a3b8)](https://expressjs.com/)
-[![React](https://img.shields.io/badge/React-19-000000?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![React 19](https://img.shields.io/badge/React-19-000000?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![AI Ready](https://img.shields.io/badge/AI-8%20providers-0ea5e9?style=for-the-badge&logo=openai&logoColor=white)](#plug-in-your-brain-api-keys)
-[![Vibes](https://img.shields.io/badge/vibes-immaculate-8b5cf6?style=for-the-badge&logo=discord&logoColor=white)](#)
 
 <br/>
 
@@ -494,12 +497,19 @@ DEUS-AI-infrastructure/
 
 <br/>
 
+### ⭐ Star History & Project Graph
+
+[![Star History Chart](https://api.star-history.com/svg?repos=FREECANDY-DEV/DEUS-AI-infrastructure&type=Date)](https://star-history.com/#FREECANDY-DEV/DEUS-AI-infrastructure&Date)
+
+<br/>
+
 **👁 built for agents that see, think, and ship.**
 
 <br/>
 
-[![GitHub stars](https://img.shields.io/github/stars/FREECANDY-DEV/DEUS-AI-infrastructure?style=social)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/FREECANDY-DEV/DEUS-AI-infrastructure?style=social)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/network/members)
+[![GitHub stars](https://img.shields.io/github/stars/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&logo=github&color=7c3aed)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&logo=github&color=3b82f6)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/network/members)
+[![GitHub watchers](https://img.shields.io/github/watchers/FREECANDY-DEV/DEUS-AI-infrastructure?style=for-the-badge&logo=github&color=0ea5e9)](https://github.com/FREECANDY-DEV/DEUS-AI-infrastructure/watchers)
 
 <br/>
 
