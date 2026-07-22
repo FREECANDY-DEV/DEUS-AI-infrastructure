@@ -16,7 +16,7 @@ const providerInfo = {
     gemini: { label: 'Google Gemini', icon: '✨', desc: 'Gemini 1.5 Pro, Flash, and more', models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash'] },
     deepseek: { label: 'DeepSeek', icon: '🔍', desc: 'DeepSeek Coder, DeepSeek Chat', models: ['deepseek-coder', 'deepseek-chat', 'deepseek-reasoner'] },
     groq: { label: 'Groq', icon: '🚀', desc: 'Fast inference via Groq', models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'] },
-    zai: { label: 'Z.AI (GLM)', icon: '🇿', desc: 'Zhipu GLM models — GLM-4.6, GLM-4.5, Air, Flash', models: ['glm-4.6', 'glm-4.5', 'glm-4.5-air', 'glm-4.5-flash'] }
+    zai: { label: 'Z.AI (GLM)', icon: '🇿', desc: 'Zhipu GLM chat & vision models — GLM-4.5-Flash (default, free) → GLM-5.x, 4.7, 4.6, Air, X, Vision', models: ['glm-4.5-flash', 'glm-4.7-flash', 'glm-5.2', 'glm-5.1', 'glm-5', 'glm-5-turbo', 'glm-4.7', 'glm-4.7-flashx', 'glm-4.6', 'glm-4.5', 'glm-4.5-x', 'glm-4.5-air', 'glm-4.5-airx', 'glm-4-32b-0414-128k', 'glm-5v-turbo', 'glm-4.6v', 'glm-4.6v-flashx', 'glm-4.5v', 'glm-4.6v-flash'] }
 };
 
 const SettingsModal = ({ onClose, onSave, initialSection }) => {

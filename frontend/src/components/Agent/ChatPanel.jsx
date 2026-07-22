@@ -2337,6 +2337,13 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
             body: JSON.stringify(body),
         });
         const data = await res.json().catch(() => ({}));
+        // A 404 means the backend no longer holds this pending (server restart before we
+        // added durable rehydration, or it was already consumed). The card is stale — clear
+        // it instead of erroring on every click / re-firing an unrecoverable retry.
+        if (res.status === 404) {
+            tool.pendingWriteId = pid;
+            return true;
+        }
         if (!res.ok) throw new Error(data.error || 'Approve failed — pending write not found');
         if (data.id) tool.pendingWriteId = data.id;
         else tool.pendingWriteId = pid;
@@ -2513,13 +2520,19 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                 : current;
             setMessages(nextMessages);
             saveMessages(nextMessages, chatId);
-            setTimeout(() => {
-                try {
-                    triggerGeneration(nextMessages, chatId, true);
-                } catch (e) {
-                    console.error('continue after approve-all failed:', e);
-                }
-            }, 100);
+            // Only re-invoke the model when a non-write tool (run/exec) was approved and needs its
+            // result fed back. A batch of pure file writes is complete — do not open a bonus turn
+            // that could tack on an unnecessary run + re-edit.
+            const approvedNeedsExec = calls.some((t) => t.userAction === 'approved' && t.result === undefined && !FILE_WRITE_TOOLS.includes(t.function?.name));
+            if (approvedNeedsExec) {
+                setTimeout(() => {
+                    try {
+                        triggerGeneration(nextMessages, chatId, true);
+                    } catch (e) {
+                        console.error('continue after approve-all failed:', e);
+                    }
+                }, 100);
+            }
         } catch (err) {
             console.error('handleApproveAll failed:', err);
         }
@@ -2638,7 +2651,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
 
             // Continue when: (1) a command needs backend execution, (2) approved queue finishes, or (3) tool is rejected (AI acknowledges rejection)
             const needsBackendExec = action === 'approved' && !isFileWrite && tool.result === undefined;
-            const shouldContinue = needsBackendExec || (action === 'approved' && !hasMore) || (action === 'rejected' && !hasMore);
+            const shouldContinue = needsBackendExec || (action === 'approved' && !hasMore && !isFileWrite) || (action === 'rejected' && !hasMore);
             if (shouldContinue) {
                 setTimeout(() => {
                     try {
@@ -2776,7 +2789,7 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                     .toolbar-text { display: none !important; }
                 }
                 .chat-header-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); flex-shrink: 0; flex-wrap: wrap; min-height: 44px; }
-                .model-menu-dropdown { position: absolute; top: calc(100% + 4px); left: 0; z-index: 2000; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 190px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); max-height: 260px; overflow-y: auto; }
+                .model-menu-dropdown { position: absolute; top: calc(100% + 4px); left: 0; z-index: 2000; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px; display: flex; flex-direction: column; gap: 2px; min-width: 280px; max-width: 380px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); max-height: 60vh; overflow-y: auto; }
             `}</style>
 
             {/* ── Sticky top header: Model selector ── */}
@@ -2801,11 +2814,11 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                 if (provider === 'deepseek') displayModels = [{name: 'deepseek-coder'}, {name: 'deepseek-chat'}];
                                 if (provider === 'cursor') displayModels = [{name: 'composer-2.5'}, {name: 'composer-2'}, {name: 'claude-4.5-sonnet-thinking'}, {name: 'gpt-5.2'}];
                                 if (provider === 'groq') displayModels = [{name: 'llama-3.3-70b-versatile'}, {name: 'llama-3.1-8b-instant'}];
-                                if (provider === 'zai') displayModels = [{name: 'glm-4.6'}, {name: 'glm-4.5'}, {name: 'glm-4.5-air'}, {name: 'glm-4.5-flash'}];
+                                if (provider === 'zai') displayModels = [{name: 'glm-4.5-flash'}, {name: 'glm-4.7-flash'}, {name: 'glm-5.2'}, {name: 'glm-5.1'}, {name: 'glm-5'}, {name: 'glm-5-turbo'}, {name: 'glm-4.7'}, {name: 'glm-4.7-flashx'}, {name: 'glm-4.6'}, {name: 'glm-4.5'}, {name: 'glm-4.5-x'}, {name: 'glm-4.5-air'}, {name: 'glm-4.5-airx'}, {name: 'glm-4-32b-0414-128k'}, {name: 'glm-5v-turbo'}, {name: 'glm-4.6v'}, {name: 'glm-4.6v-flashx'}, {name: 'glm-4.5v'}, {name: 'glm-4.6v-flash'}];
                                 if (!displayModels.find(m => m.name === model)) displayModels = [{name: model}, ...displayModels];
                                 return displayModels.map(m => (
                                     <button key={m.name} onClick={() => { setModel(m.name); setShowModelMenu(false); saveModelToConfig(m.name); }}
-                                        style={{ padding: '6px 8px', textAlign: 'left', fontSize: '12px', borderRadius: '4px', background: model === m.name ? 'var(--bg-tertiary)' : 'transparent', color: model === m.name ? 'var(--accent-primary)' : 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer', border: 'none' }}>
+                                        style={{ padding: '8px 12px', textAlign: 'left', fontSize: '13.5px', lineHeight: '1.4', fontFamily: 'monospace', borderRadius: '4px', background: model === m.name ? 'var(--bg-tertiary)' : 'transparent', color: model === m.name ? 'var(--accent-primary)' : 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer', border: 'none' }}>
                                         {m.name}
                                     </button>
                                 ));

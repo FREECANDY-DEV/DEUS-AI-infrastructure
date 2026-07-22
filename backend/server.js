@@ -180,7 +180,7 @@ app.get('/api/providers/:provider/models', async (req, res) => {
 
         } else if (provider === 'zai') {
             const zaiBase = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
-            const fallback = ['glm-4.6', 'glm-4.5', 'glm-4.5-air', 'glm-4.5-flash'];
+            const fallback = ['glm-4.5-flash', 'glm-4.7-flash', 'glm-5.2', 'glm-5.1', 'glm-5', 'glm-5-turbo', 'glm-4.7', 'glm-4.7-flashx', 'glm-4.6', 'glm-4.5', 'glm-4.5-x', 'glm-4.5-air', 'glm-4.5-airx', 'glm-4-32b-0414-128k', 'glm-5v-turbo', 'glm-4.6v', 'glm-4.6v-flashx', 'glm-4.5v', 'glm-4.6v-flash'];
             try {
                 const response = await fetchFn(`${zaiBase}/models`, {
                     headers: { 'Authorization': `Bearer ${apiKey}` }
@@ -337,8 +337,16 @@ app.get(/^\/pro(\/.*)?$/, (req, res, next) => {
     res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
 });
 
-// 4. Catch-all for Landing Page routing
+// 4. Catch-all for Landing Page routing.
+// Never serve index.html for missing static assets (.js/.css/.png/…): returning
+// HTML with a 200 makes the browser execute the page as a script — the source of
+// "Uncaught SyntaxError: Unexpected token '<'" for workspace-relative scripts that
+// don't exist. Those must 404 cleanly so the browser reports a load failure instead.
 app.get(/.*/, (req, res) => {
+    const base = (req.path.split('/').pop() || '');
+    if (base.includes('.')) {
+        return res.status(404).type('text/plain').send('Not found');
+    }
     res.sendFile(path.join(__dirname, '../landing/index.html'));
 });
 

@@ -153,11 +153,28 @@ const fetchDeepseekModels = async (apiKey) => {
     return { ok: true, models: models.length ? models : [{ id: 'deepseek-chat', displayName: 'deepseek-chat' }] };
 };
 
+// Ordered Z.AI (GLM) chat roster. First entry is the default when none is chosen,
+// so GLM-4.5-Flash (free) leads. Text models first, then vision (multimodal) models.
 const ZAI_DEFAULT_MODELS = [
+    { id: 'glm-4.5-flash', displayName: 'GLM-4.5-Flash (free)' },
+    { id: 'glm-4.7-flash', displayName: 'GLM-4.7-Flash (free)' },
+    { id: 'glm-5.2', displayName: 'GLM-5.2' },
+    { id: 'glm-5.1', displayName: 'GLM-5.1' },
+    { id: 'glm-5', displayName: 'GLM-5' },
+    { id: 'glm-5-turbo', displayName: 'GLM-5-Turbo' },
+    { id: 'glm-4.7', displayName: 'GLM-4.7' },
+    { id: 'glm-4.7-flashx', displayName: 'GLM-4.7-FlashX' },
     { id: 'glm-4.6', displayName: 'GLM-4.6' },
     { id: 'glm-4.5', displayName: 'GLM-4.5' },
+    { id: 'glm-4.5-x', displayName: 'GLM-4.5-X' },
     { id: 'glm-4.5-air', displayName: 'GLM-4.5-Air' },
-    { id: 'glm-4.5-flash', displayName: 'GLM-4.5-Flash (free)' },
+    { id: 'glm-4.5-airx', displayName: 'GLM-4.5-AirX' },
+    { id: 'glm-4-32b-0414-128k', displayName: 'GLM-4-32B-0414-128K' },
+    { id: 'glm-5v-turbo', displayName: 'GLM-5V-Turbo (vision)' },
+    { id: 'glm-4.6v', displayName: 'GLM-4.6V (vision)' },
+    { id: 'glm-4.6v-flashx', displayName: 'GLM-4.6V-FlashX (vision)' },
+    { id: 'glm-4.5v', displayName: 'GLM-4.5V (vision)' },
+    { id: 'glm-4.6v-flash', displayName: 'GLM-4.6V-Flash (vision, free)' },
 ];
 
 const fetchZaiModels = async (apiKey) => {

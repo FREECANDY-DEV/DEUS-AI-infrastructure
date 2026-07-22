@@ -225,7 +225,10 @@ const PendingFileWriteCard = ({
                 body: JSON.stringify(approveBody),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.error || 'Approve failed');
+            // 404 = backend no longer holds this pending (stale card from a pre-persistence
+            // restart, or already consumed). Treat as resolved so the card clears instead of
+            // showing a permanent error and re-triggering doomed 404s on every click.
+            if (!res.ok && res.status !== 404) throw new Error(data.error || 'Approve failed');
             if (data.id && mountedRef.current) setResolvedId(data.id);
 
             // Let Monaco settle before parent callback mutates editor state

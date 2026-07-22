@@ -149,6 +149,30 @@ function killProcessById(id, extras = {}) {
         }
     }
 
+    // Terminal (pty) sessions — id format: pty-<paneId>
+    if (raw.startsWith('pty-')) {
+        try {
+            const { ptySessions } = require('./terminal');
+            const paneId = raw.slice('pty-'.length);
+            const session = ptySessions && ptySessions.get(paneId);
+            if (session) {
+                clearTimeout(session.reapTimer);
+                const pid = (session.ptyProcess && session.ptyProcess.pid) || fallbackPid;
+                try { if (session.ptyProcess) session.ptyProcess.kill(); } catch (_) {}
+                if (pid) { try { forceKillPid(pid); } catch (_) {} }
+                if (session.ws) { try { session.ws.close(); } catch (_) {} }
+                ptySessions.delete(paneId);
+                broadcastTaskEvent('task-stopped', { id: raw, status: 'killed', killedByUser: true });
+                return { ok: true };
+            }
+            // Session already gone — still honor an explicit PID from the UI
+            if (fallbackPid && forceKillPid(fallbackPid)) return { ok: true, orphan: true };
+            return { ok: true, orphan: true }; // Nothing to kill — treat as success, not 404
+        } catch (e) {
+            return { ok: false, status: 500, error: e.message };
+        }
+    }
+
     const task = global.activeTasks.get(id);
     if (!task) {
         if (fallbackPid && forceKillPid(fallbackPid)) return { ok: true, orphan: true };
@@ -203,6 +227,18 @@ function killAllForChat(chatId = null, { forceAll = false } = {}) {
         if (chatFilter && taskChat && taskChat !== chatFilter) continue;
         results.push({ id, ...killProcessById(id, { pid: task.process?.pid, command: task.command }) });
     }
+
+    // Terminal (pty) sessions — paneId format: <chatId>-<tabId>-<shell>
+    try {
+        const { ptySessions, chatIdFromPaneId } = require('./terminal');
+        if (ptySessions) {
+            for (const [paneId] of [...ptySessions.entries()]) {
+                const cId = chatIdFromPaneId(paneId);
+                if (chatFilter && cId && cId !== 'default' && String(cId) !== chatFilter) continue;
+                results.push({ id: `pty-${paneId}`, ...killProcessById(`pty-${paneId}`) });
+            }
+        }
+    } catch (_) {}
 
     return results;
 }

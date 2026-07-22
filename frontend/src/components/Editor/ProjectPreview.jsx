@@ -42,6 +42,20 @@ const ProjectPreview = ({ chatId }) => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const iframeRef = useRef(null);
+    // Mirror of `url` so checkPreview can read the current value without re-subscribing.
+    const urlRef = useRef(url);
+    useEffect(() => { urlRef.current = url; }, [url]);
+
+    // Drop a stale workspace preview URL that no longer resolves (e.g. the index.html
+    // was deleted or we switched to a workspace without one) so the iframe shows an
+    // empty state instead of hammering the server with 404s.
+    const clearPreview = useCallback(() => {
+        setUrl('');
+        setInputUrl('');
+        setLoading(false);
+        setError('');
+        try { localStorage.removeItem(storageKey); } catch (_) {}
+    }, [storageKey]);
 
     const applyUrl = useCallback((next) => {
         let u = String(next || '').trim();
@@ -83,6 +97,13 @@ const ProjectPreview = ({ chatId }) => {
                         return;
                     }
                 }
+
+                // 3. NO preview available in this workspace. If the iframe is still pointing
+                // at a workspace file from a previous chat/workspace, it no longer exists —
+                // clear it so we show an empty state instead of looping 404s.
+                if (!cancelled && /^https?:\/\/localhost:3001\/workspace\//i.test(urlRef.current || '')) {
+                    clearPreview();
+                }
             } catch (_) { /* ignore */ }
         };
 
@@ -114,7 +135,7 @@ const ProjectPreview = ({ chatId }) => {
             window.removeEventListener('open-preview-url', handleOpenPreviewUrl);
             if (ws) ws.close();
         };
-    }, [chatId, applyUrl]);
+    }, [chatId, applyUrl, clearPreview]);
 
     const refresh = () => {
         setLoading(true);
@@ -226,19 +247,33 @@ const ProjectPreview = ({ chatId }) => {
                         </button>
                     </div>
                 )}
-                <iframe
-                    key={frameKey}
-                    ref={iframeRef}
-                    title="Project preview"
-                    src={url}
-                    onLoad={() => { setLoading(false); setError(''); }}
-                    onError={() => {
-                        setLoading(false);
-                        setError('Could not load this URL (server down or blocked by the browser).');
-                    }}
-                    style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: 'transparent', flex: 1 }}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-                />
+                {url ? (
+                    <iframe
+                        key={frameKey}
+                        ref={iframeRef}
+                        title="Project preview"
+                        src={url}
+                        onLoad={() => { setLoading(false); setError(''); }}
+                        onError={() => {
+                            setLoading(false);
+                            setError('Could not load this URL (server down or blocked by the browser).');
+                        }}
+                        style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: 'transparent', flex: 1 }}
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+                    />
+                ) : (
+                    <div style={{
+                        position: 'absolute', inset: 0,
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                        gap: 8, color: 'var(--text-secondary)', fontSize: 13, padding: 24, textAlign: 'center',
+                    }}>
+                        <Globe size={28} style={{ opacity: 0.4 }} />
+                        <div>No preview yet</div>
+                        <div style={{ fontSize: 11, opacity: 0.7 }}>
+                            Run a dev server or create an HTML file in the workspace, or type a URL above.
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

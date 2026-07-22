@@ -37,6 +37,10 @@ backend/data/config.json
 # Backend runtime PID files (never commit)
 backend/data/*.pid
 
+# Pending-write durable index (runtime state, never commit)
+backend/data/pending-writes.json
+backend/data/pending-writes.json.tmp
+
 # Root scratch scripts and vendor dumps
 /kline.js
 /temp.js

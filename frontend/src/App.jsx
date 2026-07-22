@@ -42,6 +42,7 @@ function App() {
   const [isChatOpen, setIsChatOpen] = useState(true);
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [isTerminalExpanded, setIsTerminalExpanded] = useState(false);
+  const [isTerminalMinimized, setIsTerminalMinimized] = useState(false); // Hidden but still running in background
   /** When true, middle pane shows live website preview instead of the code editor */
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   /** When true, the Agent panel widens to a large fixed fraction of the screen */
@@ -493,7 +494,11 @@ function App() {
 
                  <div style={{ position: 'relative', display: 'flex' }}>
                      <button 
-                        onClick={() => setIsTerminalOpen(!isTerminalOpen)}
+                        onClick={() => {
+                            if (!isTerminalOpen) { setIsTerminalOpen(true); setIsTerminalMinimized(false); }
+                            else if (isTerminalMinimized) { setIsTerminalMinimized(false); } // Restore from background
+                            else { setIsTerminalOpen(false); }
+                        }}
                         style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: isTerminalOpen ? 'var(--bg-tertiary)' : 'transparent', border: '1px solid', borderColor: isTerminalOpen ? 'var(--border-color)' : 'transparent', borderRadius: 'var(--radius-sm) 0 0 var(--radius-sm)', color: isTerminalOpen ? 'var(--text-primary)' : 'var(--text-secondary)' }}
                      >
                          <Terminal size={16} />
@@ -579,20 +584,39 @@ function App() {
                       />
                     )}
                 </div>
-                <div style={{ 
-                    display: isTerminalOpen ? 'block' : 'none',
-                    height: isTerminalExpanded ? '60%' : '30%', 
-                    minHeight: isTerminalOpen ? '200px' : '0', 
-                    transition: 'height 0.2s ease', 
-                    borderTop: isTerminalOpen ? '1px solid var(--border-color)' : 'none' 
+                <div style={{
+                    display: isTerminalOpen && !isTerminalMinimized ? 'block' : 'none',
+                    height: isTerminalExpanded ? '60%' : '30%',
+                    minHeight: isTerminalOpen && !isTerminalMinimized ? '200px' : '0',
+                    transition: 'height 0.2s ease',
+                    borderTop: isTerminalOpen && !isTerminalMinimized ? '1px solid var(--border-color)' : 'none'
                 }}>
-                    <TerminalPanel 
-                        onClose={() => setIsTerminalOpen(false)} 
+                    <TerminalPanel
+                        onClose={() => { setIsTerminalOpen(false); setIsTerminalMinimized(false); }}
                         isExpanded={isTerminalExpanded}
                         onToggleExpand={() => setIsTerminalExpanded(!isTerminalExpanded)}
                         currentChatId={currentChatId}
+                        onMinimize={() => setIsTerminalMinimized(true)}
                     />
                 </div>
+                {/* Minimized-terminal pill — terminal keeps running in background; click to restore */}
+                {isTerminalOpen && isTerminalMinimized && (
+                    <button
+                        onClick={() => setIsTerminalMinimized(false)}
+                        title="Terminal running in background — click to restore"
+                        style={{
+                            position: 'absolute', bottom: '14px', right: '14px', zIndex: 60,
+                            display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px',
+                            background: 'var(--bg-secondary)', border: '1px solid var(--border-color)',
+                            borderRadius: '20px', color: 'var(--text-primary)', cursor: 'pointer',
+                            boxShadow: '0 4px 16px rgba(0,0,0,0.5)', fontSize: '12px', fontWeight: 600
+                        }}
+                    >
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 6px #22c55e', flexShrink: 0 }} />
+                        <Terminal size={14} />
+                        <span>Terminal</span>
+                    </button>
+                )}
             </div>
 
             {/* ChatPanel (Right Column) */}

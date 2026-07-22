@@ -53,6 +53,26 @@ const resolveShellSpec = (kind) => {
 const activeWebSockets = new Set();
 const ptySessions = new Map(); // Global session store: paneId -> sessionObj
 
+// How long a detached (no websocket) pty survives before being reaped.
+// Long enough to survive a page refresh, short enough not to leak shells.
+const DETACHED_GRACE_MS = 5 * 60 * 1000;
+
+// paneId format: `${chatId}-${tabId}-${shell}` — chatId itself may contain dashes
+// (e.g. "2026-07-22T10-52-44-021Z"), so parse from the END, never split('-')[0].
+const chatIdFromPaneId = (paneId) => {
+    const m = String(paneId || '').match(/^(.*)-(\d+)-([^-]+)$/);
+    return m ? m[1] : String(paneId || '');
+};
+
+const scheduleReap = (paneId, session) => {
+    clearTimeout(session.reapTimer);
+    session.reapTimer = setTimeout(() => {
+        if (session.ws) return; // Re-attached meanwhile
+        try { if (session.ptyProcess) session.ptyProcess.kill(); } catch (_) {}
+        ptySessions.delete(paneId);
+    }, DETACHED_GRACE_MS);
+};
+
 module.exports = (app) => {
     app.ws('/api/terminal', (ws, req) => {
         activeWebSockets.add(ws);
@@ -85,6 +105,7 @@ module.exports = (app) => {
         if (paneId && ptySessions.has(paneId)) {
             const session = ptySessions.get(paneId);
             session.ws = ws; // Rebind the active websocket
+            clearTimeout(session.reapTimer); // Cancel pending reap — pane is alive again
             
             // Replay backscroll buffer instantly
             if (session.buffer) {
@@ -107,9 +128,10 @@ module.exports = (app) => {
             
             ws.on('close', () => {
                 activeWebSockets.delete(ws);
-                session.ws = null; // Detach, do NOT kill
+                session.ws = null; // Detach; reap later if no re-attach
+                scheduleReap(paneId, session);
             });
-            
+
             return; // We successfully attached, abort new creation
         }
 
@@ -121,7 +143,10 @@ module.exports = (app) => {
         const session = {
             ptyProcess: null,
             buffer: '',
-            ws: ws
+            ws: ws,
+            startTime: new Date().toISOString(),
+            cwd: workspaceRoot,
+            reapTimer: null
         };
         if (paneId) ptySessions.set(paneId, session);
 
@@ -209,8 +234,11 @@ module.exports = (app) => {
 
         ws.on('close', () => {
             activeWebSockets.delete(ws);
-            session.ws = null; // Detach, do NOT kill
-            // Note: If you want to clean up totally dead sessions, you'd add a timeout here, 
+            session.ws = null; // Detach; reap later if no re-attach
+            if (paneId) scheduleReap(paneId, session);
+            else { // No paneId means nothing can ever re-attach — kill immediately
+                try { if (session.ptyProcess) session.ptyProcess.kill(); } catch (_) {}
+            }
         });
     });
 };
@@ -220,13 +248,13 @@ const getPtyTasks = (chatFilter = null) => {
     if (!ptySessions) return list;
     for (const [paneId, session] of ptySessions.entries()) {
         if (!session || !session.ptyProcess) continue;
-        const parts = paneId.split('-');
-        const cId = parts[0];
+        if (!session.ws) continue; // Detached pane (closed/refreshed) — not a user-facing process
+        const cId = chatIdFromPaneId(paneId);
         if (chatFilter && cId && cId !== 'default' && String(cId) !== String(chatFilter)) continue;
-        
+
         const buf = session.buffer || '';
-        let cmd = session.lastCommand || 'Terminal Session';
-        
+        let cmd = session.lastCommand || null;
+
         const lines = buf.trim().split(/\r?\n/);
         for (let i = lines.length - 1; i >= 0; i--) {
             const line = lines[i].trim();
@@ -236,6 +264,9 @@ const getPtyTasks = (chatFilter = null) => {
                 break;
             }
         }
+
+        // An idle shell prompt is not a "running process" — don't clutter the tasks panel with it.
+        if (!cmd) continue;
 
         list.push({
             id: `pty-${paneId}`,
@@ -257,3 +288,4 @@ const getPtyTasks = (chatFilter = null) => {
 module.exports.activeWebSockets = activeWebSockets;
 module.exports.ptySessions = ptySessions;
 module.exports.getPtyTasks = getPtyTasks;
+module.exports.chatIdFromPaneId = chatIdFromPaneId;

@@ -1,10 +1,68 @@
 const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 
 /** @type {Map<string, object>} */
 const pendingWrites = new Map();
 /** @type {Map<string, { targetPath: string, originalContent: string|null, existed: boolean }>} */
 const writeBackups = new Map();
+
+// ── Durable index ──────────────────────────────────────────────────────────
+// The in-memory Map above is wiped on every server restart. The approval cards,
+// however, live in persisted chat history — so after a restart the client would
+// approve writes the backend no longer remembers (404 "Pending write not found").
+// We mirror the Map to a JSON sidecar and rehydrate it at startup so approvals
+// survive restarts.
+const INDEX_PATH = path.join(__dirname, '..', 'data', 'pending-writes.json');
+// Drop rehydrated entries older than this so the index cannot grow unbounded
+// when writes are neither approved nor rejected.
+const HYDRATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function persistIndex() {
+    try {
+        fsSync.mkdirSync(path.dirname(INDEX_PATH), { recursive: true });
+        const entries = [...pendingWrites.values()].filter((p) => p && p.status === 'pending');
+        const tmp = INDEX_PATH + '.tmp';
+        fsSync.writeFileSync(tmp, JSON.stringify(entries), 'utf8');
+        fsSync.renameSync(tmp, INDEX_PATH);
+    } catch (e) {
+        console.warn('[pending-writes] failed to persist index:', e.message);
+    }
+}
+
+function hydrateFromDisk() {
+    let raw;
+    try {
+        raw = fsSync.readFileSync(INDEX_PATH, 'utf8');
+    } catch (_) {
+        return; // no index yet — first run or nothing pending
+    }
+    let entries;
+    try {
+        entries = JSON.parse(raw);
+    } catch (e) {
+        console.warn('[pending-writes] index is corrupt, ignoring:', e.message);
+        return;
+    }
+    if (!Array.isArray(entries)) return;
+    const now = Date.now();
+    let restored = 0;
+    for (const entry of entries) {
+        if (!entry || !entry.id || !entry.targetPath) continue;
+        if (entry.status && entry.status !== 'pending') continue;
+        const age = now - Date.parse(entry.createdAt || '') || 0;
+        if (Number.isFinite(age) && age > HYDRATE_TTL_MS) continue;
+        // Recover proposed content from the temp file if the index copy was empty.
+        if ((entry.content == null || entry.content === '') && entry.tempPath && !entry.deleteRequested) {
+            try { entry.content = fsSync.readFileSync(entry.tempPath, 'utf8'); } catch (_) {}
+        }
+        pendingWrites.set(String(entry.id), { ...entry, status: 'pending' });
+        restored++;
+    }
+    if (restored) console.log(`[pending-writes] rehydrated ${restored} pending write(s) from disk`);
+}
+
+hydrateFromDisk();
 
 // Cursor may merge two ids (call_id + fc_ id) for one tool call, joined by a newline.
 // Keep only the first canonical segment so staged ids stay URL-safe and match the display id.
@@ -110,6 +168,7 @@ async function stagePendingWrite({
     };
     pendingWrites.set(pendingId, entry);
     writeBackups.delete(pendingId);
+    persistIndex();
 
     broadcast('pending-write', publicPending(entry));
     return entry;
@@ -123,6 +182,7 @@ async function updatePendingContent(id, content) {
     }
     entry.content = content == null ? '' : String(content);
     await fs.writeFile(entry.tempPath, entry.content, 'utf8');
+    persistIndex();
     broadcast('pending-write', publicPending(entry));
     return { ok: true, pending: publicPending(entry) };
 }
@@ -149,6 +209,7 @@ async function approvePendingWrite(id) {
     }
     try { await fs.unlink(entry.tempPath); } catch (_) {}
     pendingWrites.delete(String(id));
+    persistIndex();
     broadcast('pending-write-resolved', {
         id: entry.id,
         status: 'approved',
@@ -169,6 +230,7 @@ async function rejectPendingWrite(id) {
         originalContent: entry.originalContent,
     });
     pendingWrites.delete(String(id));
+    persistIndex();
     broadcast('pending-write-resolved', {
         id: entry.id,
         status: 'rejected',

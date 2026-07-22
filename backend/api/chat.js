@@ -936,6 +936,7 @@ SCOPE — DO ONLY WHAT WAS ASKED (very important):
 - ONLY use run_terminal_command when the user EXPLICITLY asks to run, execute, launch, start, test, install, or build something.
 - Never chain run_terminal_command after write_file on your own initiative. Running code is a separate action that needs its own explicit request.
 - When in doubt about whether to run something, do NOT run it.
+- AFTER you write or edit a file, STOP. Do NOT run it, do NOT 'verify' it, and do NOT re-edit or reformat it on your own initiative. A successful file write is the COMPLETE answer to a 'write/edit a file' request — end your turn with a short one-line confirmation instead of emitting any more tool calls. Only run or re-edit if the user EXPLICITLY asked for it.
 
 FILE EDITING & VISUALIZATIONS:
 - NATIVE SYSTEM GUI & DESKTOP WINDOWS vs WEB PREVIEW:
@@ -955,7 +956,7 @@ TERMINAL & CODE FAILURES & SELF-CORRECTION:
 - When a command or script fails (SyntaxError, IndentationError, TypeError, NameError, FileNotFoundError, or exit code != 0):
   1. Carefully read the error message, traceback, and failing line number.
   2. Emit a write_file (or replace_file_content) tool call immediately to fix the bug in the file.
-  3. Emit a run_terminal_command tool call to re-run and verify that the fix works!
+  3. Re-run to verify ONLY if the user had asked you to run/test the code (or a command genuinely failed just now). If the user only asked to write or edit a file, fix it and STOP — never run it merely to 'verify' a file you just wrote.
 - Always auto-correct code errors. Do NOT stop or ask the user to fix syntax errors yourself when you have the tools to fix them!
 - When a command fails due to a missing executable or package (e.g. ModuleNotFoundError, CommandNotFoundException, or 'is not recognized as the name of a cmdlet'):
   - For missing tools/compilers (e.g. 'rustc', 'cargo', 'gcc', 'python'):
@@ -1345,27 +1346,49 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
 
             // Deduplicate identical tool calls in the same response and across conversation history
             if (Array.isArray(resMsg.tool_calls) && resMsg.tool_calls.length > 0) {
+                // Native tool-calling providers (zai/openai/anthropic/gemini/...) store
+                // tool_calls[].function.arguments as a JSON STRING, not an object — reading
+                // `.command`/`.path` off it directly (as this block used to) silently no-ops
+                // and never JSON.parses it, so the loop-guard below never matched for those
+                // providers. Only the manual <tool>-tag path (plain objects) worked.
+                const parseArgsSafe = (raw) => {
+                    if (raw && typeof raw === 'object') return raw;
+                    if (typeof raw === 'string') { try { return JSON.parse(raw); } catch (_) { return {}; } }
+                    return {};
+                };
+                const FILE_WRITE_TOOL_NAMES = ['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'write'];
                 const pastCommands = new Set();
-                for (const m of [...messages, ...msgs]) {
-                    for (const tc of (m.tool_calls || m.toolCalls || [])) {
-                        const cmd = tc.function?.arguments?.command || tc.function?.arguments?.CommandLine;
-                        if (cmd) pastCommands.add(cmd.trim().toLowerCase());
+                // (path::content) pairs already successfully written earlier in this
+                // conversation — catches a model looping the same no-op edit across turns
+                // (native tool calls aren't caught by the manual-tag history dedup above).
+                const pastWrites = new Set();
+                const collectHistory = (tc) => {
+                    const a = parseArgsSafe(tc.function?.arguments);
+                    const cmd = a.command || a.CommandLine;
+                    if (cmd) pastCommands.add(String(cmd).trim().toLowerCase());
+                    if (FILE_WRITE_TOOL_NAMES.includes(tc.function?.name) && a.path != null && a.content != null && tc.result !== undefined) {
+                        pastWrites.add(`${a.path}::${a.content}`);
                     }
+                };
+                for (const m of [...messages, ...msgs]) {
+                    for (const tc of (m.tool_calls || m.toolCalls || [])) collectHistory(tc);
                 }
-                for (const tc of (allToolCalls || [])) {
-                    const cmd = tc.function?.arguments?.command || tc.function?.arguments?.CommandLine;
-                    if (cmd) pastCommands.add(cmd.trim().toLowerCase());
-                }
+                for (const tc of (allToolCalls || [])) collectHistory(tc);
 
                 const seen = new Set();
                 resMsg.tool_calls = resMsg.tool_calls.filter(t => {
                     const fn = t.function?.name;
-                    const args = t.function?.arguments || {};
-                    const cmd = (args.command || args.CommandLine || '').trim().toLowerCase();
-                    
+                    const args = parseArgsSafe(t.function?.arguments);
+                    const cmd = String(args.command || args.CommandLine || '').trim().toLowerCase();
+
                     // Filter ANY duplicate terminal command already executed in conversation history to prevent infinite loops
                     if (fn === 'run_terminal_command' && cmd && pastCommands.has(cmd)) {
                         return false;
+                    }
+                    // Filter a write_file call proposing the exact (path, content) already
+                    // successfully written earlier — stops repeated no-op edit loops.
+                    if (FILE_WRITE_TOOL_NAMES.includes(fn) && args.path != null && args.content != null) {
+                        if (pastWrites.has(`${args.path}::${args.content}`)) return false;
                     }
 
                     const key = `${fn}:${args.path || args.TargetFile || args.command || args.CommandLine || JSON.stringify(args)}`;
@@ -1658,7 +1681,24 @@ DO NOT output conversational filler after the tool block. Output the <tool> bloc
             }
 
             const lastExecutedTools = currentResponse.message.tool_calls || [];
-            const hasRunTerminal = lastExecutedTools.some(t => SYSTEM_RUN_NAMES.includes(t.function?.name));
+            // Only an actual shell/terminal execution risks a re-run loop — file/folder
+            // management tools (create_folder, delete_file, move_file, manage_*_tasks) are
+            // one-shot and are routinely followed by legitimate write_file calls (e.g. "create
+            // a folder with these files"). Treating them the same as a terminal run stripped
+            // the tools schema on the next turn, forcing native tool-calling models to fall
+            // back to unparseable pseudo-tool text and silently drop the remaining files.
+            const TERMINAL_EXEC_NAMES = ['run_terminal_command', 'run_command', 'shell'];
+            // Only suppress tools when the command actually SUCCEEDED — that's the "don't loop
+            // re-running the same script" case the guard was meant for. A FAILED run must keep
+            // the tools schema available on the next turn, otherwise the model can't emit a real
+            // write_file tool call to self-correct (per the "self-correction" system prompt) and
+            // instead falls back to unparseable pseudo-tool text, silently dropping the fix.
+            const hasRunTerminal = lastExecutedTools.some(t => {
+                if (!TERMINAL_EXEC_NAMES.includes(t.function?.name)) return false;
+                const resultStr = String(t.result || '');
+                const failed = /\[TERMINAL_ERROR\]|\[COMMAND_FAILED\]/.test(resultStr);
+                return !failed;
+            });
 
             const nextChatOptions = {
                 model: model || 'llama3',

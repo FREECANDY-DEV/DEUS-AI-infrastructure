@@ -3,7 +3,7 @@ import { Terminal } from 'xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { createManagedSocket } from '../../utils/managedSocket';
 import 'xterm/css/xterm.css';
-import { X, Maximize2, Minimize2, Plus, ChevronDown, Minus, Copy, Bug } from 'lucide-react';
+import { X, Maximize2, Minimize2, Plus, ChevronDown, ChevronsDown, Minus, Copy, Bug } from 'lucide-react';
 
 const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded, fontSize }) => {
     const terminalRef = useRef(null);
@@ -205,7 +205,7 @@ const TerminalInstance = memo(({ id, shell, currentChatId, isActive, isExpanded,
     );
 });
 
-const TerminalPanel = ({ onClose, isExpanded, onToggleExpand, currentChatId }) => {
+const TerminalPanel = ({ onClose, isExpanded, onToggleExpand, currentChatId, onMinimize }) => {
     const [tabs, setTabs] = useState([{ id: 1, name: 'powershell', shell: 'powershell' }]);
     const [activeTabId, setActiveTabId] = useState(1);
     const [nextId, setNextId] = useState(2);
@@ -320,6 +320,11 @@ const TerminalPanel = ({ onClose, isExpanded, onToggleExpand, currentChatId }) =
                         <Plus size={14} />
                     </button>
                     <div style={{ width: '1px', height: '14px', background: 'var(--border-color)', margin: '0 4px' }} />
+                    {onMinimize && (
+                        <button onClick={onMinimize} title="Minimize to background (keeps running)" style={{ color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                            <ChevronsDown size={14} />
+                        </button>
+                    )}
                     <button onClick={onToggleExpand} title="Toggle Expand" style={{ color: 'var(--text-secondary)', background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
                         {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                     </button>
