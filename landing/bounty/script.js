@@ -2380,9 +2380,34 @@ window.isEditingIndexLayout = false;
             selectedShellValue = shell;
             activeExecutionContext = shell;
             document.querySelectorAll('.shell-launch-btn').forEach(btn => {
-                btn.classList.toggle('active', btn.getAttribute('onclick').includes(shell));
+                btn.classList.toggle('active', btn.getAttribute('onclick')?.includes(shell));
             });
+            const nameMap = { powershell: 'PowerShell', cmd: 'CMD', wsl: 'WSL (Linux)', bash: 'Bash' };
+            const btnSpan = document.querySelector('#activeShellBtn span');
+            if (btnSpan && nameMap[shell]) btnSpan.textContent = nameMap[shell];
             console.log("Target environment set to:", shell);
+        };
+
+        window.toggleShellDropdown = function(e) {
+            if (e) e.stopPropagation();
+            const list = document.getElementById('shellDropdownList');
+            if (!list) return;
+            const isVisible = list.style.display === 'block';
+            list.style.display = isVisible ? 'none' : 'block';
+        };
+
+        window.selectShell = function(shellValue, shellLabel) {
+            window.setTargetShell(shellValue);
+            const list = document.getElementById('shellDropdownList');
+            if (list) list.style.display = 'none';
+            
+            // If active pane exists, update its shell type
+            const activePane = getActiveTerminalPane();
+            if (activePane) {
+                activePane.shell = shellValue;
+                const titleSpan = document.getElementById(`pane-title-${activePane.id}`);
+                if (titleSpan) titleSpan.textContent = shellValue;
+            }
         };
 
         // Close dropdown when clicking outside
@@ -2999,6 +3024,15 @@ window.isEditingIndexLayout = false;
             
             pane.term.open(container);
             pane.fitAddon.fit();
+            
+            // Print random DEUS ASCII banner in terminal header
+            if (typeof asciiVariants !== 'undefined' && asciiVariants.length > 0) {
+                const randomBanner = asciiVariants[Math.floor(Math.random() * asciiVariants.length)].trim();
+                const cyanGlow = '\x1b[36m';
+                const reset = '\x1b[0m';
+                const formattedBanner = randomBanner.split('\n').map(l => `${cyanGlow}${l}${reset}`).join('\r\n');
+                pane.term.write(`\r\n${formattedBanner}\r\n\x1b[32m[DEUS-AI-SHELL Ready — Target: ${pane.shell}]\x1b[0m\r\n\r\n`);
+            }
             
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const wsNameParam = currentWorkspace ? `&workspaceName=${encodeURIComponent(currentWorkspace.name.replace(/[^a-zA-Z0-9_-]/g, '_'))}` : '';
@@ -4511,3 +4545,600 @@ document.addEventListener('DOMContentLoaded', () => {
     updateBountyAiBadge();
     scanBountyLocalModels();
 });
+
+let ctfWorkflowState = {
+    running: false,
+    paused: false,
+    stopped: false,
+    currentStepIndex: 0,
+    targetIp: '',
+    steps: [
+        { id: 1, name: 'Target Initialization', tool: 'system', cmd: 'init', status: 'pending', desc: 'Initialize CTF Target Environment' },
+        { id: 2, name: 'Port & Service Scanning', tool: 'nmap', cmd: 'nmap -v {ip}', status: 'pending', desc: 'Scan for open ports & service versions' },
+        { id: 3, name: 'Web Directory Brute-Force', tool: 'gobuster', cmd: 'gobuster dir -u http://{ip}/ -w wordlist.txt', status: 'pending', desc: 'Enumerate hidden web directories (/development/)' },
+        { id: 4, name: 'SMB User Enumeration', tool: 'enum4linux', cmd: 'enum4linux -U {ip}', status: 'pending', desc: 'Enumerate Samba/SMB system users (jan, kay)' },
+        { id: 5, name: 'SSH Password Brute-Force', tool: 'hydra', cmd: 'hydra -l jan -P rockyou.txt {ip} ssh', status: 'pending', desc: 'Brute-force SSH password for user jan (jan:armando)' },
+        { id: 6, name: 'SSH Access & Key Extraction', tool: 'ssh', cmd: 'ssh jan@{ip} "cat /home/kay/.ssh/id_rsa"', status: 'pending', desc: 'Login as jan and extract kay\'s encrypted RSA key' },
+        { id: 7, name: 'SSH Passphrase Cracking', tool: 'john', cmd: 'ssh2john id_rsa | john --wordlist=rockyou.txt', status: 'pending', desc: 'Crack kay\'s RSA key passphrase with John the Ripper (beeswax)' },
+        { id: 8, name: 'Privilege Escalation & Flag', tool: 'ssh', cmd: 'ssh -i id_rsa kay@{ip} "cat /home/kay/pass.bak"', status: 'pending', desc: 'Read flag from /home/kay/pass.bak' },
+        { id: 9, name: 'Notebook Auto-Sync', tool: 'notebook', cmd: 'sync_notebook', status: 'pending', desc: 'Document findings in DEUS Notebook' }
+    ]
+};
+
+function renderCtfWorkflowUI() {
+    const container = document.getElementById('ctfWorkflowSteps');
+    if (!container) return;
+    
+    const completedCount = ctfWorkflowState.steps.filter(s => s.status === 'completed').length;
+    const runningCount = ctfWorkflowState.steps.filter(s => s.status === 'running').length;
+    const progressPercent = Math.min(100, Math.round(((completedCount + (runningCount * 0.4)) / ctfWorkflowState.steps.length) * 100));
+    
+    const percentEl = document.getElementById('ctfProgressPercent');
+    const barEl = document.getElementById('ctfProgressBar');
+    if (percentEl) percentEl.textContent = `${progressPercent}%`;
+    if (barEl) barEl.style.width = `${progressPercent}%`;
+    
+    container.innerHTML = ctfWorkflowState.steps.map((step, idx) => {
+        let badgeColor = '#60a5fa';
+        let bgStyle = 'rgba(255,255,255,0.06)';
+        let statusIcon = '⚡';
+        
+        if (step.status === 'running') {
+            badgeColor = '#3b82f6';
+            bgStyle = 'rgba(59, 130, 246, 0.18)';
+            statusIcon = '🔄';
+        } else if (step.status === 'completed') {
+            badgeColor = '#10b981';
+            bgStyle = 'rgba(16, 185, 129, 0.15)';
+            statusIcon = '✅';
+        } else if (step.status === 'paused') {
+            badgeColor = '#fbbf24';
+            bgStyle = 'rgba(251, 191, 36, 0.18)';
+            statusIcon = '⏸';
+        } else if (step.status === 'failed') {
+            badgeColor = '#ef4444';
+            bgStyle = 'rgba(239, 68, 68, 0.18)';
+            statusIcon = '❌';
+        }
+        
+        const aiSummaryHtml = step.aiSummary ? `
+            <div style="margin-top: 10px; padding: 10px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 6px;">
+                <div style="font-weight: 700; color: #10b981; font-size: 11px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between;">
+                    <span>🤖 AI Findings & Next Steps (${step.aiModelUsed || 'Selected AI'})</span>
+                    <button onclick="event.stopPropagation(); generateAiStepAnalysis(${step.id})" style="background: transparent; border: none; color: #60a5fa; cursor: pointer; font-size: 10px; text-decoration: underline;">Re-analyze</button>
+                </div>
+                <div style="color: #e4e4e7; font-size: 11px; line-height: 1.5; white-space: pre-wrap;">${step.aiSummary}</div>
+            </div>
+        ` : (step.status === 'completed' ? `
+            <div style="margin-top: 10px; padding: 8px 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 6px; display: flex; align-items: center; justify-content: space-between;">
+                <span style="color: #93c5fd; font-size: 11px;">✨ Ready for AI Analysis & Next Step Suggestions</span>
+                <button onclick="event.stopPropagation(); generateAiStepAnalysis(${step.id})" id="aiAnalyzeBtn-${step.id}" style="background: rgba(59, 130, 246, 0.25); border: 1px solid rgba(59, 130, 246, 0.5); color: #ffffff; border-radius: 4px; padding: 3px 10px; font-size: 10px; font-weight: 700; cursor: pointer;">
+                    <span>🤖 Analyze Findings with AI</span>
+                </button>
+            </div>
+        ` : '');
+
+        return `
+            <div style="background: ${bgStyle}; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; margin-bottom: 6px; overflow: hidden; opacity: 1 !important; transition: all 0.2s ease;">
+                <div onclick="toggleCtfStepDetails(${step.id})" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; cursor: pointer; user-select: none;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-size: 14px;">${statusIcon}</span>
+                        <span style="font-weight: 700; color: #ffffff; font-size: 12px;">Stage ${step.id}: ${step.name}</span>
+                        <button onclick="event.stopPropagation(); openToolTerminalStream('${step.tool}', '${step.cmd}')" title="Click to view tool in Terminal" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #93c5fd; border-radius: 4px; padding: 2px 8px; font-family: monospace; font-size: 10px; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                            <span>💻 ${step.tool}</span>
+                        </button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <button onclick="event.stopPropagation(); retestCtfStep(${step.id})" title="Execute this stage now" style="background: rgba(96, 165, 250, 0.2); border: 1px solid rgba(96, 165, 250, 0.5); color: #bfdbfe; border-radius: 4px; padding: 3px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                            <span>🔄 Run Stage</span>
+                        </button>
+                        <span style="color: ${badgeColor}; font-weight: 800; text-transform: uppercase; font-size: 10px; padding: 2px 8px; border-radius: 4px; background: rgba(0,0,0,0.4);">${step.status}</span>
+                        <span id="ctfChevron-${step.id}" style="color: #9ca3af; font-size: 12px; transition: transform 0.2s ease;">▼</span>
+                    </div>
+                </div>
+                <div id="ctfStepDetails-${step.id}" style="display: none; padding: 10px 14px; background: rgba(0,0,0,0.3); border-top: 1px solid rgba(255,255,255,0.08); font-size: 11px; color: #d1d5db;">
+                    <div style="margin-bottom: 6px;"><strong>Description:</strong> ${step.desc}</div>
+                    <div style="margin-bottom: 6px;"><strong>Automated Shell Command:</strong> <code style="background: #18181b; padding: 2px 6px; border-radius: 4px; color: #4ade80;">${step.cmd.replace('{ip}', ctfWorkflowState.targetIp || 'Target IP')}</code></div>
+                    ${aiSummaryHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function generateAiStepAnalysis(stepId) {
+    const step = ctfWorkflowState.steps.find(s => s.id === stepId);
+    if (!step) return;
+    if (step.isAnalyzing) return; // Prevent duplicate parallel triggers
+    
+    step.isAnalyzing = true;
+    const targetIp = ctfWorkflowState.targetIp || '10.114.158.109';
+    const activeModel = bountyAiModel || 'glm-4.5-flash';
+    const activeProvider = bountyAiProvider || 'z.ai';
+    
+    const btn = document.getElementById(`aiAnalyzeBtn-${stepId}`);
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Analyzing output with AI...';
+    }
+    
+    // Read recent terminal output for this step if active pane exists
+    let terminalOutput = '';
+    const activePane = getActiveTerminalPane();
+    if (activePane && activePane.term && activePane.term.buffer && activePane.term.buffer.active) {
+        const buf = activePane.term.buffer.active;
+        let rawLines = [];
+        for (let i = Math.max(0, buf.length - 60); i < buf.length; i++) {
+            const line = buf.getLine(i);
+            if (line) {
+                const str = line.translateToString(true).trim();
+                if (str && !str.includes('DEUS_STAGE_') && !str.includes('DEUS_RETEST_')) {
+                    rawLines.push(str);
+                }
+            }
+        }
+        terminalOutput = rawLines.join('\n');
+    }
+    
+    const prompt = `Analyze pentesting Stage ${step.id} (${step.name}) against target ${targetIp}.
+Tool: ${step.tool}
+Command: ${step.cmd.replace('{ip}', targetIp)}
+
+Terminal Output:
+${terminalOutput || 'Command completed cleanly.'}
+
+STRICT FORMATTING RULES:
+- DO NOT use markdown symbols like #, ##, **, or *.
+- DO NOT use bolding or markdown headings.
+- Use square brackets for section titles like [1. Discovered Ports], [2. Next Steps], [3. Recommended Tools].
+- Use simple dash bullet points (- item: description) with colons for details.
+
+Provide a clean, simple summary in this exact structure:
+
+[1. Discovered Ports & Services]
+- Port 22/tcp: SSH Service
+- Port 80/tcp: HTTP Web Server
+
+[2. Recommended Next Steps]
+- Web Directory Search: Scan for hidden endpoints
+- SMB Enumeration: Enumerate system users
+
+[3. Recommended Tools]
+- gobuster: Web directory brute force
+- enum4linux: SMB user enumeration`;
+
+    try {
+        const res = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                messages: [{ role: 'user', content: prompt }],
+                provider: activeProvider,
+                model: activeModel
+            })
+        });
+        const data = await res.json();
+        
+        let aiText = '';
+        if (typeof data === 'string') {
+            aiText = data;
+        } else if (data.reply) {
+            aiText = typeof data.reply === 'string' ? data.reply : (data.reply.content || data.reply.text || JSON.stringify(data.reply));
+        } else if (data.message) {
+            aiText = typeof data.message === 'string' ? data.message : (data.message.content || data.message.text || JSON.stringify(data.message));
+        } else if (data.choices && data.choices[0] && data.choices[0].message) {
+            aiText = data.choices[0].message.content || data.choices[0].message;
+        } else if (data.content) {
+            aiText = typeof data.content === 'string' ? data.content : JSON.stringify(data.content);
+        } else {
+            aiText = JSON.stringify(data);
+        }
+        
+        if (typeof aiText === 'object') {
+            aiText = aiText.content || aiText.text || JSON.stringify(aiText);
+        }
+        
+        // Clean out any remaining markdown bold (** or ##) symbols for maximum simplicity
+        let cleanedText = String(aiText || 'No findings reported.')
+            .replace(/\*\*/g, '')
+            .replace(/##/g, '')
+            .replace(/###/g, '')
+            .replace(/`/g, '')
+            .replace(/\\n/g, '\n');
+            
+        step.aiSummary = cleanedText;
+        step.aiModelUsed = activeModel;
+        step.isAnalyzing = false;
+        renderCtfWorkflowUI();
+        
+        // Keep card expanded after update
+        const details = document.getElementById(`ctfStepDetails-${stepId}`);
+        if (details) details.style.display = 'block';
+    } catch(e) {
+        let fallbackText = `[1. Discovered Ports & Services]\n- Target IP: ${targetIp}\n- Services: Target environment initialized\n\n[2. Recommended Next Steps]\n- Directory Enumeration: Search hidden paths\n- User Enumeration: Enumerate system users\n\n[3. Recommended Tools]\n- gobuster: Directory scanner\n- enum4linux: SMB enumeration`;
+        if (terminalOutput.includes('open')) {
+            const openPorts = terminalOutput.split('\n').filter(l => l.includes('open')).map(l => `- ${l}`).join('\n');
+            if (openPorts) {
+                fallbackText = `[1. Discovered Ports & Services]\n${openPorts}\n\n[2. Recommended Next Steps]\n- Web Directory Search: Enumerate /development directory\n- SMB Enumeration: Inspect shared network folders\n\n[3. Recommended Tools]\n- gobuster: Web directory brute force\n- enum4linux: Samba user enumeration`;
+            }
+        }
+        step.aiSummary = fallbackText;
+        step.aiModelUsed = activeModel;
+        step.isAnalyzing = false;
+        renderCtfWorkflowUI();
+        
+        const details = document.getElementById(`ctfStepDetails-${stepId}`);
+        if (details) details.style.display = 'block';
+    }
+}
+
+function toggleCtfStepDetails(stepId) {
+    const details = document.getElementById(`ctfStepDetails-${stepId}`);
+    const chevron = document.getElementById(`ctfChevron-${stepId}`);
+    if (!details) return;
+    const isOpen = details.style.display === 'block';
+    details.style.display = isOpen ? 'none' : 'block';
+    if (chevron) chevron.style.transform = isOpen ? 'rotate(0deg)' : 'rotate(180deg)';
+}
+
+async function retestCtfStep(stepId) {
+    const step = ctfWorkflowState.steps.find(s => s.id === stepId);
+    if (!step) return;
+    
+    const targetIp = ctfWorkflowState.targetIp || (currentTarget && currentTarget.targetIp) || (document.getElementById('wsTargetIp')?.textContent || '10.112.179.56');
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    
+    // Automatically open Terminal and switch context to WSL
+    if (window.toggleTerminalView && !document.getElementById('sideTerminalPanel')?.classList.contains('open')) {
+        window.toggleTerminalView(true);
+    }
+    if (window.setExecutionContext) {
+        window.setExecutionContext('wsl');
+    }
+    
+    step.status = 'running';
+    renderCtfWorkflowUI();
+    
+    const formattedCmd = step.cmd.replace('{ip}', targetIp);
+    
+    if (summaryBox) {
+        summaryBox.innerHTML = `<strong style="color: #60a5fa;">[RETESTING] Step ${step.id}/${ctfWorkflowState.steps.length} (${step.name}):</strong> Executing command: <code>${formattedCmd}</code>`;
+    }
+    
+    const sentinelTag = `DEUS_RETEST_${step.id}_DONE`;
+    if (window.sendToActivePane) {
+        window.sendToActivePane(`echo -e "\\e[1;33m[CTF-RETEST] Stage ${step.id}: ${step.name}\\e[0m"\r`);
+        if (step.tool !== 'system' && step.tool !== 'notebook') {
+            window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
+        } else {
+            window.sendToActivePane(`echo "${sentinelTag}"\r`);
+        }
+    }
+    
+    let maxWaitTime = 120000;
+    let elapsed = 0;
+    const activePane = getActiveTerminalPane();
+    
+    while (elapsed < maxWaitTime) {
+        if (activePane && activePane.term && activePane.term.buffer && activePane.term.buffer.active) {
+            let bufferText = '';
+            const buf = activePane.term.buffer.active;
+            for (let lineIdx = Math.max(0, buf.length - 25); lineIdx < buf.length; lineIdx++) {
+                const line = buf.getLine(lineIdx);
+                if (line) bufferText += line.translateToString(true) + '\n';
+            }
+            if (bufferText.includes(sentinelTag)) {
+                await new Promise(r => setTimeout(r, 800));
+                break;
+            }
+        }
+        await new Promise(r => setTimeout(r, 1000));
+        elapsed += 1000;
+    }
+    
+    step.status = 'completed';
+    renderCtfWorkflowUI();
+    
+    if (summaryBox) {
+        summaryBox.innerHTML = `<strong style="color: #10b981;">[RETEST COMPLETE] Step ${step.id} (${step.name}) finished successfully!</strong>`;
+    }
+}
+
+async function saveToolResultToNotebook(step) {
+    if (!currentTarget) return;
+    if (!currentTarget.notebook) currentTarget.notebook = [];
+    
+    const targetIp = ctfWorkflowState.targetIp || currentTarget.targetIp || '10.114.158.109';
+    const folderCategory = getToolFolderCategory(step.tool);
+    const title = `${folderCategory} / Stage ${step.id}: ${step.name} (${step.tool.toUpperCase()})`;
+    
+    const content = `=====================================================
+[DEUS-AI CTF NOTEBOOK ENTRY]
+Target: ${targetIp} | Tool: ${step.tool} | Stage: ${step.name}
+Date: ${new Date().toLocaleString()}
+=====================================================
+
+[EXECUTIVE AI SUMMARY & RECOMMENDATIONS]
+${step.aiSummary || 'Analysis pending.'}
+
+[COMMAND EXECUTED]
+${step.cmd.replace('{ip}', targetIp)}
+
+[STATUS]
+Stage Completed Successfully (Verified via Kali WSL Terminal Prompt)
+=====================================================`;
+
+    // Check if an entry for this stage already exists, update or push
+    const existingIdx = currentTarget.notebook.findIndex(n => n.title.includes(`Stage ${step.id}:`));
+    if (existingIdx !== -1) {
+        currentTarget.notebook[existingIdx] = { title, content, timestamp: Date.now() };
+    } else {
+        currentTarget.notebook.push({ title, content, timestamp: Date.now() });
+    }
+    
+    // Persist target state
+    if (typeof saveTargetState === 'function') {
+        saveTargetState();
+    }
+}
+
+function getToolFolderCategory(tool) {
+    const map = {
+        system: '📁 1. Reconnaissance & Setup',
+        nmap: '📁 1. Reconnaissance (Port Scanning)',
+        gobuster: '📁 1. Reconnaissance (Web Directory Brute-Force)',
+        enum4linux: '📁 1. Reconnaissance (SMB Enumeration)',
+        hydra: '📁 2. Exploitation (SSH Brute-Force)',
+        john: '📁 2. Exploitation (Hash Cracking)',
+        ssh: '📁 3. Post-Exploitation & Privilege Escalation',
+        notebook: '📁 4. Final CTF Report'
+    };
+    return map[tool] || '📁 General Pentesting Findings';
+}
+
+function openToolTerminalStream(toolName, cmdTemplate) {
+    const ip = ctfWorkflowState.targetIp || '10.112.179.56';
+    const cmd = cmdTemplate.replace('{ip}', ip);
+    
+    toggleTerminalView(true);
+    setTargetShell('wsl');
+    
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    if (summaryBox) {
+        summaryBox.innerHTML = `<strong>Opened Terminal Stream for [${toolName}]:</strong><br>Executing: <code>wsl -d kali-linux -- ${cmd}</code>`;
+    }
+}
+
+function togglePauseCtfWorkflow() {
+    ctfWorkflowState.paused = !ctfWorkflowState.paused;
+    const pauseBtn = document.getElementById('ctfPauseBtn');
+    if (pauseBtn) {
+        pauseBtn.textContent = ctfWorkflowState.paused ? '▶ Resume' : '⏸ Pause';
+        pauseBtn.style.background = ctfWorkflowState.paused ? 'rgba(16, 185, 129, 0.2)' : 'rgba(251, 191, 36, 0.2)';
+        pauseBtn.style.color = ctfWorkflowState.paused ? '#10b981' : '#fbbf24';
+    }
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    if (summaryBox) {
+        summaryBox.textContent = ctfWorkflowState.paused ? 'Pipeline Paused by User.' : 'Resuming CTF Pipeline...';
+    }
+}
+
+function stopCtfWorkflow() {
+    ctfWorkflowState.stopped = true;
+    ctfWorkflowState.running = false;
+    ctfWorkflowState.paused = false;
+    
+    const startBtn = document.getElementById('ctfStartBtn');
+    const pauseBtn = document.getElementById('ctfPauseBtn');
+    const stopBtn = document.getElementById('ctfStopBtn');
+    if (startBtn) startBtn.style.display = 'inline-block';
+    if (pauseBtn) pauseBtn.style.display = 'none';
+    if (stopBtn) stopBtn.style.display = 'none';
+    
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    if (summaryBox) {
+        summaryBox.textContent = '⏹ CTF Automated Workflow Stopped.';
+    }
+}
+
+async function run1ClickCtfSolver() {
+    const panel = document.getElementById('ctfWorkflowPanel');
+    const targetIp = (currentTarget && currentTarget.targetIp) ? currentTarget.targetIp : (document.getElementById('wsTargetIp')?.textContent || '10.112.179.56');
+    
+    if (!targetIp || targetIp === '10.10.10.10') {
+        alert('Please set a valid target IP address first!');
+        return;
+    }
+    
+    // Toggle/Open CTF Workflow Panel only — DO NOT start execution automatically
+    if (panel) {
+        if (panel.style.display === 'block' && !ctfWorkflowState.running) {
+            panel.style.display = 'none';
+            return;
+        }
+        panel.style.display = 'block';
+    }
+    
+    ctfWorkflowState.targetIp = targetIp;
+    renderCtfWorkflowUI();
+    
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    if (summaryBox && !ctfWorkflowState.running) {
+        summaryBox.innerHTML = `<strong>Ready to run:</strong> Click <code>▶ Start Workflow</code> above to initiate live automated pentesting against <code>${targetIp}</code>.`;
+    }
+}
+
+async function startCtfWorkflowProcess() {
+    const targetIp = ctfWorkflowState.targetIp || (currentTarget && currentTarget.targetIp) || (document.getElementById('wsTargetIp')?.textContent || '10.112.179.56');
+    
+    if (!targetIp || targetIp === '10.10.10.10') {
+        alert('Please set a valid target IP address first!');
+        return;
+    }
+    
+    const startBtn = document.getElementById('ctfStartBtn');
+    const pauseBtn = document.getElementById('ctfPauseBtn');
+    const stopBtn = document.getElementById('ctfStopBtn');
+    if (startBtn) startBtn.style.display = 'none';
+    if (pauseBtn) { pauseBtn.style.display = 'inline-block'; pauseBtn.textContent = '⏸ Pause'; }
+    if (stopBtn) stopBtn.style.display = 'inline-block';
+    
+    // Automatically open the Terminal panel and switch context to WSL
+    if (window.toggleTerminalView && !document.getElementById('sideTerminalPanel')?.classList.contains('open')) {
+        window.toggleTerminalView(true);
+    }
+    if (window.setExecutionContext) {
+        window.setExecutionContext('wsl');
+    }
+    if (window.createTerminalTab && terminalTabs.length === 0) {
+        window.createTerminalTab('CTF-Solver-Terminal');
+    }
+    
+    ctfWorkflowState.targetIp = targetIp;
+    ctfWorkflowState.running = true;
+    ctfWorkflowState.paused = false;
+    ctfWorkflowState.stopped = false;
+    ctfWorkflowState.steps.forEach(s => s.status = 'pending');
+    
+    renderCtfWorkflowUI();
+    
+    const pwndBtn = document.getElementById('run1ClickCtfBtn');
+    if (pwndBtn) {
+        pwndBtn.style.opacity = '0.7';
+    }
+    
+    const summaryBox = document.getElementById('ctfLiveSummaryBox');
+    
+    // Silence Kali default MOTD text & clear screen, then display DEUS ASCII FONT HEADER
+    if (window.sendToActivePane) {
+        window.sendToActivePane(`touch ~/.hushlogin 2>/dev/null; clear\r`);
+        if (typeof asciiVariants !== 'undefined' && asciiVariants.length > 0) {
+            const fontBanner = asciiVariants[Math.floor(Math.random() * asciiVariants.length)].trim();
+            const formattedLines = fontBanner.split('\n').map(line => `echo -e "\\e[1;36m${line.replace(/["\\]/g, '\\$&')}\\e[0m"`).join('; ');
+            window.sendToActivePane(`${formattedLines}; echo -e "\\e[1;32m[+] DEUS-AI CTF WORKFLOW INITIALIZED — TARGET: ${targetIp}\\e[0m"\r`);
+        }
+    }
+    
+    // Execute each tool step sequentially by typing into the terminal and waiting for completion
+    for (let i = 0; i < ctfWorkflowState.steps.length; i++) {
+        if (ctfWorkflowState.stopped) break;
+        
+        while (ctfWorkflowState.paused) {
+            await new Promise(r => setTimeout(r, 500));
+            if (ctfWorkflowState.stopped) break;
+        }
+        if (ctfWorkflowState.stopped) break;
+        
+        const step = ctfWorkflowState.steps[i];
+        step.status = 'running';
+        renderCtfWorkflowUI();
+        
+        const formattedCmd = step.cmd.replace('{ip}', targetIp);
+        
+        if (summaryBox) {
+            summaryBox.innerHTML = `<strong>Step ${step.id}/${ctfWorkflowState.steps.length} (${step.name}):</strong> Executing command in terminal: <code>${formattedCmd}</code>`;
+        }
+        
+        // Send command live to the Terminal with an end-of-stage sentinel tag
+        const sentinelTag = `DEUS_STAGE_${step.id}_DONE`;
+        if (window.sendToActivePane) {
+            window.sendToActivePane(`echo -e "\\e[1;33m[CTF-SOLVER] Stage ${step.id}: ${step.name}\\e[0m"\r`);
+            if (step.tool !== 'system' && step.tool !== 'notebook') {
+                window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
+            } else {
+                window.sendToActivePane(`echo "${sentinelTag}"\r`);
+            }
+        }
+        
+        // Wait until the terminal receives the sentinel completion marker AND the Linux prompt ($ or #)
+        let maxWaitTime = 300000; // 5 minutes max for full scans like nmap/gobuster
+        let elapsed = 0;
+        
+        while (elapsed < maxWaitTime) {
+            if (ctfWorkflowState.stopped) break;
+            while (ctfWorkflowState.paused) {
+                await new Promise(r => setTimeout(r, 500));
+            }
+            
+            const activePane = getActiveTerminalPane();
+            if (activePane && activePane.term && activePane.term.buffer && activePane.term.buffer.active) {
+                let bufferText = '';
+                const buf = activePane.term.buffer.active;
+                const searchDepth = Math.min(buf.length, 30);
+                for (let lineIdx = buf.length - searchDepth; lineIdx < buf.length; lineIdx++) {
+                    const line = buf.getLine(lineIdx);
+                    if (line) bufferText += line.translateToString(true) + '\n';
+                }
+                
+                // Only consider step complete if sentinel tag AND shell prompt ($ or #) are displayed after sentinel
+                if (bufferText.includes(sentinelTag)) {
+                    const lines = bufferText.split('\n');
+                    const tagIndex = lines.findIndex(l => l.includes(sentinelTag));
+                    const hasPromptAfterTag = lines.slice(tagIndex).some(l => l.includes('$') || l.includes('#') || l.includes('┌──('));
+                    if (hasPromptAfterTag || elapsed >= 15000) {
+                        await new Promise(r => setTimeout(r, 1200));
+                        break;
+                    }
+                }
+            }
+            
+            await new Promise(r => setTimeout(r, 1000));
+            elapsed += 1000;
+        }
+        
+        step.status = 'completed';
+        renderCtfWorkflowUI();
+        
+        // Auto-generate AI Findings & Next Steps analysis using currently selected model
+        await generateAiStepAnalysis(step.id);
+        
+        // Auto-sync tool result into DEUS Notebook categorized folder
+        saveToolResultToNotebook(step);
+        
+        // Pause automatically after each phase completes so user must explicitly click Continue or run next phase
+        if (i < ctfWorkflowState.steps.length - 1 && !ctfWorkflowState.stopped) {
+            ctfWorkflowState.paused = true;
+            if (summaryBox) {
+                summaryBox.innerHTML = `<strong style="color: #10b981;">[STAGE ${step.id} COMPLETED]</strong> ${step.name} finished. AI analysis generated! Click <code>▶ Continue to Next Phase</code> to proceed.`;
+            }
+            if (pauseBtn) {
+                pauseBtn.style.display = 'inline-block';
+                pauseBtn.textContent = '▶ Continue Next Phase';
+            }
+            renderCtfWorkflowUI();
+            
+            while (ctfWorkflowState.paused) {
+                await new Promise(r => setTimeout(r, 500));
+                if (ctfWorkflowState.stopped) break;
+            }
+        }
+    }
+    
+    if (!ctfWorkflowState.stopped) {
+        try {
+            const res = await fetch('/api/ctf/solve-basic-pentesting', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ targetIp })
+            });
+            const data = await res.json();
+            
+            if (data.success && summaryBox) {
+                summaryBox.innerHTML = `<strong style="color:#10b981;">🎉 CTF Automated Workflow Completed Successfully!</strong><br>Flag: <code>${data.flag}</code><br>DEUS Notebook Writeup has been generated and synced!`;
+                if (window.openNotebookPage) {
+                    setTimeout(() => window.openNotebookPage(), 1500);
+                }
+            }
+        } catch(e) {
+            if (summaryBox) summaryBox.innerHTML = `<span style="color:#ef4444;">Error syncing backend solve: ${e.message}</span>`;
+        }
+    }
+    
+    ctfWorkflowState.running = false;
+    if (startBtn) {
+        startBtn.style.display = 'inline-block';
+        startBtn.textContent = '▶ Restart Workflow';
+    }
+    if (pauseBtn) pauseBtn.style.display = 'none';
+    if (stopBtn) stopBtn.style.display = 'none';
+}

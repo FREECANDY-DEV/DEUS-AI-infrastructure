@@ -18,6 +18,17 @@
   ],
   "books": [
     {
+      "id": "book_tryhackme_ctfs",
+      "name": "TryHackMe CTF Writeups",
+      "collectionId": "col_1784063684313",
+      "createdAt": 1784917200000,
+      "updatedAt": 1784917200000,
+      "coverColor": "#0d1117",
+      "coverPattern": "grid",
+      "showTitleOnCover": true,
+      "titlePosition": "middle-center"
+    },
+    {
       "id": "id_1784063335211_563",
       "name": "Nmap User Guide",
       "collectionId": "col_1784063684313",

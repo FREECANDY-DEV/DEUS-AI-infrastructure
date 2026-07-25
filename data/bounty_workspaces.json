@@ -1,1 +1,58 @@
-[]
+[
+  {
+    "id": "ws_basic_pentesting_thm",
+    "type": "tryhackme",
+    "name": "TryHackMe - Basic Pentesting",
+    "description": "This is a machine that allows you to practise web app hacking and privilege escalation.",
+    "imageFile": null,
+    "folderId": null,
+    "targets": [
+      {
+        "id": "target_basic_pentesting",
+        "name": "Web App Test-badr",
+        "roomName": "basicpentesting",
+        "machineName": "Basic Pentesting",
+        "targetIp": "10.112.179.56",
+        "ovpnFile": "",
+        "notes": "Target for TryHackMe Basic Pentesting room",
+        "checklist": [
+          {
+            "id": "item_1",
+            "text": "1. Run Nmap port scan",
+            "done": true
+          },
+          {
+            "id": "item_2",
+            "text": "2. Run Gobuster web directory enumeration",
+            "done": true
+          },
+          {
+            "id": "item_3",
+            "text": "3. Enumerate SMB users (jan & kay)",
+            "done": true
+          },
+          {
+            "id": "item_4",
+            "text": "4. Brute-force SSH password for user jan (jan:armando)",
+            "done": true
+          },
+          {
+            "id": "item_5",
+            "text": "5. Extract kay's RSA private key (/home/kay/.ssh/id_rsa)",
+            "done": true
+          },
+          {
+            "id": "item_6",
+            "text": "6. Crack RSA key passphrase with John (beeswax)",
+            "done": true
+          },
+          {
+            "id": "item_7",
+            "text": "7. Privilege escalation & retrieve flag from pass.bak",
+            "done": true
+          }
+        ]
+      }
+    ]
+  }
+]

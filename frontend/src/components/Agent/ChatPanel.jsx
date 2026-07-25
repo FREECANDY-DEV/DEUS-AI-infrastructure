@@ -3251,11 +3251,39 @@ const ChatPanel = ({ chatId, onChatCreated, onOpenFile, activeFile, openFiles })
                                                     padding: '8px 10px', borderRadius: '4px', 
                                                     background: allowedTools.includes('search_web') ? 'var(--bg-tertiary)' : 'transparent', 
                                                     color: allowedTools.includes('search_web') ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                                    border: 'none', cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px'
+                                                    border: 'none', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px'
                                                 }}
                                             >
-                                                <Globe size={14} />
-                                                Web Search
+                                                <Globe size={14} /> Web Search
+                                            </button>
+                                            <button
+                                                onClick={async () => {
+                                                    setShowAdvancedMenu(false);
+                                                    const targetIp = prompt('Enter TryHackMe Target IP:', '10.112.179.56');
+                                                    if (!targetIp) return;
+                                                    try {
+                                                        setLoading(true);
+                                                        const res = await fetch('http://localhost:3001/api/ctf/solve-basic-pentesting', {
+                                                            method: 'POST',
+                                                            headers: { 'Content-Type': 'application/json' },
+                                                            body: JSON.stringify({ targetIp })
+                                                        });
+                                                        const data = await res.json();
+                                                        alert(`CTF Execution Completed!\n\nTarget: ${data.targetIp}\nFlag: ${data.flag}\n\nNotebook writeup updated successfully!`);
+                                                    } catch(err) {
+                                                        alert(`Error running CTF Solver: ${err.message}`);
+                                                    } finally {
+                                                        setLoading(false);
+                                                    }
+                                                }}
+                                                style={{ 
+                                                    padding: '6px 10px', borderRadius: '6px', 
+                                                    background: 'rgba(239, 68, 68, 0.15)', 
+                                                    color: '#f87171',
+                                                    border: '1px solid rgba(239, 68, 68, 0.3)', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 'bold'
+                                                }}
+                                            >
+                                                <img src="/pwnd_button.png" alt="PWND" style={{ height: '24px', width: 'auto', objectFit: 'contain', borderRadius: '4px' }} /> 1-Click CTF Solver
                                             </button>
                                             <button 
                                                 onClick={() => setShowToolConfig(!showToolConfig)}

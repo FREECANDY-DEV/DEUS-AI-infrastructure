@@ -697,9 +697,10 @@ const callAI = async (provider, model, apiKeys, systemPrompt, messages, tools, o
     } else if (provider === 'groq') {
         return await openaiAdapter(model, keys.groq, 'https://api.groq.com/openai/v1', systemPrompt, messages, tools, onChunk);
     } else if (provider === 'zai') {
-        // Z.AI (Zhipu GLM) — OpenAI-compatible endpoint. Coding-plan keys use /api/coding/paas/v4.
-        const zaiBase = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
-        return await openaiAdapter(model || 'glm-4.5-flash', keys.zai, zaiBase, systemPrompt, messages, tools, onChunk);
+        // Z.AI (Zhipu GLM) — OpenAI-compatible endpoint. Primary: open.bigmodel.cn, fallback: api.z.ai
+        const zaiBase = process.env.ZAI_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4';
+        const zaiModel = model || 'glm-4.5-flash';
+        return await openaiAdapter(zaiModel, keys.zai, zaiBase, systemPrompt, messages, tools, onChunk);
     } else {
         throw new Error("Unsupported provider: " + provider);
     }

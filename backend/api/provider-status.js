@@ -153,32 +153,23 @@ const fetchDeepseekModels = async (apiKey) => {
     return { ok: true, models: models.length ? models : [{ id: 'deepseek-chat', displayName: 'deepseek-chat' }] };
 };
 
-// Ordered Z.AI (GLM) chat roster. First entry is the default when none is chosen,
-// so GLM-4.5-Flash (free) leads. Text models first, then vision (multimodal) models.
+// Ordered Z.AI (GLM) chat roster. Default free model: glm-4.5-flash.
 const ZAI_DEFAULT_MODELS = [
     { id: 'glm-4.5-flash', displayName: 'GLM-4.5-Flash (free)' },
+    { id: 'glm-4-flash', displayName: 'GLM-4-Flash (free)' },
+    { id: 'glm-4-flashx', displayName: 'GLM-4-FlashX (free)' },
     { id: 'glm-4.7-flash', displayName: 'GLM-4.7-Flash (free)' },
-    { id: 'glm-5.2', displayName: 'GLM-5.2' },
-    { id: 'glm-5.1', displayName: 'GLM-5.1' },
-    { id: 'glm-5', displayName: 'GLM-5' },
-    { id: 'glm-5-turbo', displayName: 'GLM-5-Turbo' },
-    { id: 'glm-4.7', displayName: 'GLM-4.7' },
-    { id: 'glm-4.7-flashx', displayName: 'GLM-4.7-FlashX' },
-    { id: 'glm-4.6', displayName: 'GLM-4.6' },
-    { id: 'glm-4.5', displayName: 'GLM-4.5' },
-    { id: 'glm-4.5-x', displayName: 'GLM-4.5-X' },
-    { id: 'glm-4.5-air', displayName: 'GLM-4.5-Air' },
-    { id: 'glm-4.5-airx', displayName: 'GLM-4.5-AirX' },
-    { id: 'glm-4-32b-0414-128k', displayName: 'GLM-4-32B-0414-128K' },
-    { id: 'glm-5v-turbo', displayName: 'GLM-5V-Turbo (vision)' },
-    { id: 'glm-4.6v', displayName: 'GLM-4.6V (vision)' },
-    { id: 'glm-4.6v-flashx', displayName: 'GLM-4.6V-FlashX (vision)' },
-    { id: 'glm-4.5v', displayName: 'GLM-4.5V (vision)' },
-    { id: 'glm-4.6v-flash', displayName: 'GLM-4.6V-Flash (vision, free)' },
+    { id: 'glm-4-plus', displayName: 'GLM-4-Plus' },
+    { id: 'glm-4-air', displayName: 'GLM-4-Air' },
+    { id: 'glm-4-airx', displayName: 'GLM-4-AirX' },
+    { id: 'glm-4-long', displayName: 'GLM-4-Long' },
+    { id: 'glm-4v-flash', displayName: 'GLM-4V-Flash (vision, free)' },
+    { id: 'glm-4v', displayName: 'GLM-4V (vision)' },
+    { id: 'glm-4v-plus', displayName: 'GLM-4V-Plus (vision)' },
 ];
 
 const fetchZaiModels = async (apiKey) => {
-    const base = process.env.ZAI_BASE_URL || 'https://api.z.ai/api/paas/v4';
+    const base = process.env.ZAI_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4';
     try {
         const response = await fetch(`${base}/models`, {
             headers: { Authorization: `Bearer ${apiKey}` }
@@ -191,11 +182,20 @@ const fetchZaiModels = async (apiKey) => {
             }
             return { ok: true, models: ZAI_DEFAULT_MODELS };
         }
-        const models = (data.data || [])
+        const liveModels = (data.data || [])
             .map((m) => (typeof m === 'string' ? m : m.id))
             .filter(Boolean)
             .map((id) => ({ id, displayName: id }));
-        return { ok: true, models: models.length ? models : ZAI_DEFAULT_MODELS };
+
+        // Always prepend ZAI_DEFAULT_MODELS so glm-4.5-flash (free) and default options are always visible
+        const modelMap = new Map();
+        ZAI_DEFAULT_MODELS.forEach((m) => modelMap.set(m.id, m));
+        liveModels.forEach((m) => {
+            if (!modelMap.has(m.id)) modelMap.set(m.id, m);
+        });
+
+        const mergedModels = Array.from(modelMap.values());
+        return { ok: true, models: mergedModels };
     } catch (_) {
         return { ok: true, models: ZAI_DEFAULT_MODELS };
     }

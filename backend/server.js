@@ -24,6 +24,7 @@ const systemRoutes = require('./api/system');
 
 app.use(cors());
 app.use(express.json({limit: '50mb'}));
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 app.locals.workspaceRoot = require('path').resolve(__dirname, '..');
 
@@ -254,6 +255,7 @@ const tasksApi = require('./api/tasks');
 app.use('/api/tasks', tasksApi.router);
 app.use('/api/pending-writes', require('./api/pending-writes'));
 app.use('/api/notebook', require('./api/notebook'));
+app.use('/api/ctf', require('./api/ctf_solver'));
 
 app.ws('/api/fs-events', (ws, req) => {
     fsEventSockets.add(ws);

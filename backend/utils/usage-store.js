@@ -74,6 +74,7 @@ const detectProviderFromKey = (apiKey) => {
     if (/^sk-ant-/i.test(k)) return 'anthropic';
     if (/^gsk_/i.test(k)) return 'groq';
     if (/^AIza/i.test(k)) return 'gemini';
+    if (k.includes('.') && k.length >= 20) return 'zai';
     if (/^sk-/i.test(k)) return 'openai';
     return null;
 };
