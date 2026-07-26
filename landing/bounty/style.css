@@ -698,7 +698,7 @@
         .glass-box {
             display: flex;
             width: 100%;
-    max-width: 100%;
+            max-width: 100%;
             margin: 0 auto;
             flex: 1;
             min-height: 0;
@@ -707,7 +707,8 @@
             border-radius: 12px 12px 0 0;
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
-            overflow: hidden;
+            overflow: visible !important;
+            isolation: auto !important;
             box-shadow: none;
             flex-direction: column;
             box-sizing: border-box;
@@ -1045,15 +1046,33 @@
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         }
 
-        /* Detail Workspace View */
+        /* Unclip PWND Skull/Eye Button Glow */
+        .workspace-container,
+        .workspace-panel,
+        .workspace-header-details,
+        .workspace-ip-box {
+            overflow: visible !important;
+            isolation: auto !important;
+        }
+
+        @keyframes eyePulseGlow {
+            0%, 100% {
+                opacity: 0.75;
+                transform: scale(0.95);
+            }
+            50% {
+                opacity: 1;
+                transform: scale(1.15);
+            }
+        }
+
         .workspace-container {
             width: 100%;
+            max-width: 1200px !important;
+            margin: 0 auto !important;
             flex-shrink: 0;
-            overflow: visible;
-            overflow-x: hidden;
+            overflow: visible !important;
             box-sizing: border-box;
-            max-width: 100%;
-            margin: 0 auto;
             padding: 24px 24px 100px 24px;
             display: none;
             grid-template-columns: 1fr;
@@ -1066,7 +1085,20 @@
             }
         }
 
-        .workspace-panel, .notes-panel {
+        .workspace-panel {
+            border: none;
+            background: transparent;
+            padding: 4px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            flex: 1;
+            max-width: 1200px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .notes-panel {
             border: none;
             background: transparent;
             padding: 4px 0;
@@ -3625,4 +3657,104 @@ body.ai-sidebar-open .home-view {
 .ai-tree-model:hover {
     background: rgba(255, 255, 255, 0.1);
     color: #fff !important;
+}
+
+/* Armitage C2 Visual Topology Canvas Animations */
+@keyframes armitageDash {
+    to {
+        stroke-dashoffset: -20;
+    }
+}
+@keyframes armitageNodePulse {
+    0% { transform: scale(1); box-shadow: 0 0 12px rgba(0, 255, 65, 0.4); }
+    50% { transform: scale(1.03); box-shadow: 0 0 24px rgba(0, 255, 65, 0.8); }
+    100% { transform: scale(1); box-shadow: 0 0 12px rgba(0, 255, 65, 0.4); }
+}
+@keyframes armitageScanPulse {
+    0% { transform: scale(1); filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.6)); }
+    50% { transform: scale(1.15); filter: drop-shadow(0 0 25px rgba(59, 130, 246, 1)); }
+    100% { transform: scale(1); filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.6)); }
+}
+@keyframes armitageSpin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+.armitage-node-active {
+    animation: armitageNodePulse 2s infinite ease-in-out;
+}
+.armitage-scanning-icon {
+    animation: armitageScanPulse 1.2s infinite ease-in-out !important;
+}
+.armitage-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(0, 255, 65, 0.2);
+    border-top-color: #00ff41;
+    border-radius: 50%;
+    animation: armitageSpin 0.8s linear infinite;
+    vertical-align: middle;
+    margin-right: 4px;
+}
+
+/* Semi-Transparent & Responsive Terminal Drawer (Workspace Shell) */
+.side-terminal-panel,
+.terminal-panes-container,
+.terminal-pane-wrapper,
+.terminal-pane-content,
+.terminal-pane-body {
+    background: rgba(5, 8, 17, 0.45) !important;
+    backdrop-filter: blur(12px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(180%) !important;
+    border-color: rgba(0, 255, 65, 0.25) !important;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75), inset 0 0 30px rgba(0, 0, 0, 0.4) !important;
+}
+
+.xterm,
+.xterm-viewport,
+.xterm-screen,
+.xterm-text-layer,
+.xterm-selection-layer,
+.xterm-cursor-layer {
+    background: transparent !important;
+}
+
+/* Small Screen Compatibility & Full View Overlay */
+@media (max-width: 1024px), (max-height: 800px) {
+    .side-terminal-panel.open {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        z-index: 99999 !important;
+        border-radius: 0 !important;
+        background: rgba(5, 8, 17, 0.78) !important;
+        backdrop-filter: blur(22px) saturate(200%) !important;
+        -webkit-backdrop-filter: blur(22px) saturate(200%) !important;
+    }
+
+    .terminal-tree-sidebar {
+        width: 200px !important;
+        min-width: 200px !important;
+        padding: 8px !important;
+        background: rgba(8, 8, 12, 0.85) !important;
+    }
+
+    .tabs-scroll-container {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+
+    .terminal-tabs-bar {
+        padding: 2px 4px !important;
+        background: rgba(15, 23, 42, 0.75) !important;
+    }
+
+    .terminal-tab {
+        padding: 4px 8px !important;
+        font-size: 11px !important;
+    }
 }

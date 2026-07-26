@@ -286,6 +286,7 @@ router.post('/workspaces/:wsId/targets', (req, res) => {
         description: req.body.description || '',
         targetIp: req.body.targetIp || '',
         ovpnFile: req.body.ovpnFile || '',
+        imageFile: req.body.imageFile || '',
         notes: req.body.notes || '',
         checklist: req.body.checklist || []
     };
@@ -313,6 +314,7 @@ router.put('/workspaces/:wsId/targets/:targetId', (req, res) => {
         description: req.body.description !== undefined ? req.body.description : t.description,
         targetIp: req.body.targetIp !== undefined ? req.body.targetIp : t.targetIp,
         ovpnFile: req.body.ovpnFile !== undefined ? req.body.ovpnFile : t.ovpnFile,
+        imageFile: req.body.imageFile !== undefined ? req.body.imageFile : t.imageFile,
         notes: req.body.notes !== undefined ? req.body.notes : t.notes,
         checklist: req.body.checklist !== undefined ? req.body.checklist : t.checklist
     };

@@ -14,7 +14,7 @@
     <script src="../shared/scripts/deus_liquid_eye.js"></script>
     <script src="../shared/vendor/xterm/xterm.js"></script>
     <script src="../shared/vendor/xterm/xterm-addon-fit.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="../shared/vendor/marked/marked.min.js"></script>
 </head>
 <body>
     <!-- SVG Liquid Glass filters (ekino / feDisplacementMap refraction) -->
@@ -84,7 +84,7 @@
             </div>
         </div>
 
-        <div class="glass-box" style="margin-top: 8px;">
+        <div class="glass-box" style="margin-top: 8px; overflow: visible !important;">
             <!-- Main Project Hub -->
             <div class="hub-container" id="hubView">
                 <div class="section-title">
@@ -110,10 +110,10 @@
             </div>
 
             <!-- Project Workspace Screen (Detail View) -->
-            <div class="workspace-container" id="workspaceView">
+            <div class="workspace-container" id="workspaceView" style="overflow: visible !important;">
 
                 <!-- Left details panel -->
-                <div class="workspace-panel">
+                <div class="workspace-panel" style="overflow: visible !important; position: relative;">
                     
                     <div class="workspace-header-details" style="display: flex; justify-content: space-between; width: 100%;">
                         <div style="display: flex; gap: 12px; align-items: center;">
@@ -130,7 +130,7 @@
                     </div>
 
                     <!-- Target Scope/IP & PWND Button -->
-                    <div style="display: flex; align-items: center; gap: 12px; position: relative; margin-bottom: 12px; overflow: visible;">
+                    <div style="display: flex; align-items: center; gap: 16px; position: relative; margin-bottom: 12px; padding-right: 70px; overflow: visible !important;">
                         <div class="workspace-ip-box" style="flex: 1; margin-bottom: 0;">
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <span>Target IP: <strong id="wsTargetIp">10.10.10.10</strong></span>
@@ -154,42 +154,119 @@
                             </div>
                         </div>
 
-                        <!-- 1-Click CTF PWND Button completely outside box -->
-                        <button id="run1ClickCtfBtn" onclick="run1ClickCtfSolver()" style="background: none !important; border: none !important; box-shadow: none !important; outline: none !important; padding: 0 !important; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: relative; z-index: 100; transition: transform 0.2s ease, filter 0.2s ease; appearance: none; -webkit-appearance: none;" title="1-Click CTF Solver (Automated Pentesting Pipeline)">
-                            <img src="./assets/pwnd_button.png" alt="1-Click CTF Capture Button" style="height: 48px; width: auto; max-width: 190px; object-fit: contain; border-radius: 9999px; background: transparent !important; filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.55)); transition: filter 0.2s ease, transform 0.2s ease; display: block;" onmouseover="this.style.transform='scale(1.05)'; this.style.filter='drop-shadow(0 0 10px rgba(239, 68, 68, 0.8))';" onmouseout="this.style.transform='scale(1)'; this.style.filter='drop-shadow(0 0 6px rgba(239, 68, 68, 0.55))';" />
-                        </button>
+                        <!-- 1-Click CTF PWND Button: Animated DEUS Liquid Eye Avatar with Ambient Background Light Projection -->
+                        <div style="position: absolute; right: -15px; top: -42px; z-index: 10000; overflow: visible !important; display: flex; align-items: center; justify-content: center;">
+                            <!-- Ambient Background Light Projection onto Page Background -->
+                            <div id="eyeGlowBackdrop" style="position: absolute; width: 340px; height: 340px; border-radius: 50%; background: radial-gradient(circle, rgba(59, 130, 246, 0.75) 0%, rgba(96, 165, 250, 0.45) 40%, rgba(0, 0, 0, 0) 75%); filter: blur(35px); pointer-events: none; z-index: 0; animation: eyePulseGlow 3s ease-in-out infinite; transition: opacity 0.3s ease, transform 0.3s ease;"></div>
+                            
+                            <button id="run1ClickCtfBtn" onclick="run1ClickCtfSolver()" style="background: transparent !important; border: none !important; box-shadow: none !important; outline: none !important; padding: 2px !important; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: relative; z-index: 10; overflow: visible !important; filter: drop-shadow(0 0 18px rgba(96, 165, 250, 1)) drop-shadow(0 0 36px rgba(59, 130, 246, 0.9)); transition: transform 0.2s ease, filter 0.2s ease; appearance: none; -webkit-appearance: none;" onmouseover="this.style.transform='scale(1.18)'; this.style.filter='drop-shadow(0 0 26px rgba(96, 165, 250, 1)) drop-shadow(0 0 46px rgba(59, 130, 246, 1))'; document.getElementById('eyeGlowBackdrop').style.opacity='1'; document.getElementById('eyeGlowBackdrop').style.transform='scale(1.25)';" onmouseout="this.style.transform='scale(1)'; this.style.filter='drop-shadow(0 0 18px rgba(96, 165, 250, 1)) drop-shadow(0 0 36px rgba(59, 130, 246, 0.9))'; document.getElementById('eyeGlowBackdrop').style.opacity='0.85'; document.getElementById('eyeGlowBackdrop').style.transform='scale(1)';" title="1-Click CTF PWND Solver (Automated Pentesting Pipeline)">
+                                <canvas class="mini-eye-canvas" width="512" height="512" style="width: 58px; height: 58px; display: block; border-radius: 50%; user-select: none; pointer-events: auto; background: transparent !important;"></canvas>
+                            </button>
+                        </div>
                     </div>
 
-                    <!-- CTF Workflow Panel (collapsible under 1-Click CTF Solver with DEUS Liquid Glass theme) -->
-                    <div id="ctfWorkflowPanel" class="liquid-glass-surface" style="display: none; background: rgba(13, 17, 23, 0.85); backdrop-filter: blur(16px); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 12px; padding: 16px; margin-bottom: 20px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px;">
-                            <div style="display: flex; align-items: center; gap: 10px;">
-                                <span style="font-weight: 800; font-size: 13px; color: #ef4444; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-                                    <span style="font-size: 14px;">🐧</span> ⚡ CTF Automated Workflow
+                    <!-- CTF Workflow Panel (Black Terminal & Armitage C2 Visual Topology Canvas) -->
+                    <div id="ctfWorkflowPanel" style="display: none; background: #050811; border: 1px solid rgba(0, 255, 65, 0.4); border-radius: 12px; padding: 16px; margin-bottom: 20px; box-shadow: 0 0 25px rgba(0, 255, 65, 0.15), 0 8px 32px rgba(0, 0, 0, 0.9); font-family: 'JetBrains Mono', monospace;">
+                        <!-- Thin Black Terminal Header -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; border-bottom: 1px solid rgba(0, 255, 65, 0.2); padding-bottom: 5px;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div style="display: flex; gap: 5px;">
+                                    <span style="width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block;"></span>
+                                    <span style="width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+                                    <span style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
+                                </div>
+                                <span style="font-weight: 800; font-size: 11px; color: #00ff41; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
+                                    <span>🎯</span> ARMITAGE C2 VISUAL TOPOLOGY WORKSPACE
                                 </span>
-                                <span id="ctfProgressPercent" style="font-size: 12px; font-weight: 700; color: #60a5fa; background: rgba(96, 165, 250, 0.12); padding: 3px 10px; border-radius: 12px; border: 1px solid rgba(96, 165, 250, 0.25);">0%</span>
+                                <span id="ctfProgressPercent" style="font-size: 10px; font-weight: 700; color: #00ff41; background: rgba(0, 255, 65, 0.1); padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(0, 255, 65, 0.3); font-family: monospace;">0%</span>
                             </div>
-                            <div style="display: flex; gap: 8px;">
-                                <button id="ctfStartBtn" onclick="startCtfWorkflowProcess()" style="background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(16, 185, 129, 0.5); color: #10b981; font-size: 11px; padding: 4px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; transition: all 0.2s;">▶ Start Workflow</button>
-                                <button id="ctfPauseBtn" onclick="togglePauseCtfWorkflow()" style="background: rgba(251, 191, 36, 0.15); border: 1px solid rgba(251, 191, 36, 0.4); color: #fbbf24; font-size: 11px; padding: 4px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; transition: all 0.2s; display: none;">⏸ Pause</button>
-                                <button id="ctfStopBtn" onclick="stopCtfWorkflow()" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #ef4444; font-size: 11px; padding: 4px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; transition: all 0.2s; display: none;">⏹ Stop</button>
+                            <div style="display: flex; gap: 6px;">
+                                <button id="ctfStartBtn" onclick="startCtfWorkflowProcess()" style="background: rgba(0, 255, 65, 0.15); border: 1px solid rgba(0, 255, 65, 0.5); color: #00ff41; font-size: 10px; padding: 3px 10px; border-radius: 4px; cursor: pointer; font-weight: 700; transition: all 0.2s; font-family: inherit;">▶ Start Target & Scan</button>
+                                <button id="ctfPauseBtn" onclick="togglePauseCtfWorkflow()" style="background: rgba(251, 191, 36, 0.15); border: 1px solid rgba(251, 191, 36, 0.4); color: #fbbf24; font-size: 10px; padding: 3px 10px; border-radius: 4px; cursor: pointer; font-weight: 700; transition: all 0.2s; display: none; font-family: inherit;">⏸ Pause</button>
+                                <button id="ctfStopBtn" onclick="stopCtfWorkflow()" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #ef4444; font-size: 10px; padding: 3px 10px; border-radius: 4px; cursor: pointer; font-weight: 700; transition: all 0.2s; display: none; font-family: inherit;">⏹ Stop</button>
                             </div>
                         </div>
 
-                        <!-- Progress Bar -->
-                        <div style="width: 100%; height: 8px; background: rgba(0, 0, 0, 0.5); border-radius: 6px; overflow: hidden; margin-bottom: 14px; border: 1px solid rgba(255,255,255,0.05);">
-                            <div id="ctfProgressBar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #ef4444, #3b82f6, #10b981); transition: width 0.3s ease; box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);"></div>
+                        <!-- Retro Classic Segmented Progress Bar -->
+                        <div style="width: 100%; height: 10px; background: #000000; border-radius: 2px; overflow: hidden; margin-bottom: 8px; border: 1px solid rgba(0, 255, 65, 0.6); padding: 1px; box-sizing: border-box; box-shadow: inset 0 0 6px rgba(0, 255, 65, 0.3);">
+                            <div id="ctfProgressBar" style="width: 0%; height: 100%; background: repeating-linear-gradient(90deg, #00ff41, #00ff41 6px, #000000 6px, #000000 8px); transition: width 0.2s ease-in-out; box-shadow: 0 0 10px rgba(0, 255, 65, 0.9);"></div>
                         </div>
 
-                        <!-- Tool Steps List -->
-                        <div id="ctfWorkflowSteps" style="display: flex; flex-direction: column; gap: 6px;">
+                        <!-- Armitage C2 Free View Topology Canvas -->
+                        <div id="armitageTopologyCanvas" style="position: relative; width: 100%; height: 290px; background: #000000 url(&quot;data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.09'/%3E%3C/svg%3E&quot;); border: 1px solid rgba(0, 255, 65, 0.35); border-radius: 8px; overflow: hidden; margin-bottom: 12px; user-select: none; box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.95);">
+                            
+                            <!-- Armitage Control Toolbar with Zoom Options -->
+                            <div style="position: absolute; top: 8px; left: 10px; z-index: 10; display: flex; align-items: center; gap: 8px; font-size: 9px; color: #00ff41; background: rgba(0, 0, 0, 0.85); padding: 4px 10px; border-radius: 4px; border: 1px solid rgba(0, 255, 65, 0.3); backdrop-filter: blur(4px);">
+                                <span>🖱️ DRAGGABLE C2 TOPOLOGY CANVAS</span>
+                                <div style="display: flex; gap: 4px; border-left: 1px solid rgba(0, 255, 65, 0.3); padding-left: 8px;">
+                                    <button onclick="setArmitageZoom(0.15)" title="Zoom In" style="background: rgba(0, 255, 65, 0.15); border: 1px solid rgba(0, 255, 65, 0.4); color: #00ff41; font-size: 10px; padding: 2px 7px; border-radius: 3px; cursor: pointer; font-weight: 700;">🔍 +</button>
+                                    <button onclick="setArmitageZoom(-0.15)" title="Zoom Out" style="background: rgba(0, 255, 65, 0.15); border: 1px solid rgba(0, 255, 65, 0.4); color: #00ff41; font-size: 10px; padding: 2px 7px; border-radius: 3px; cursor: pointer; font-weight: 700;">🔍 -</button>
+                                    <button onclick="resetArmitageZoom()" title="Reset Zoom" style="background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2); color: #9ca3af; font-size: 9px; padding: 2px 7px; border-radius: 3px; cursor: pointer;">Reset</button>
+                                    <span id="armitageZoomVal" style="font-size: 9px; color: #60a5fa; margin-left: 4px; font-weight: 700;">100%</span>
+                                </div>
+                            </div>
+
+                            <!-- Zoomable Visual Content Layer -->
+                            <div id="armitageZoomLayer" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform-origin: center center; transition: transform 0.1s ease-out;">
+                                <!-- Background SVG Connecting Lines -->
+                                <svg id="armitageSvgCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1;">
+                                    <defs>
+                                        <marker id="armitageArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                            <path d="M 0 0 L 10 5 L 0 10 z" fill="#00ff41" />
+                                        </marker>
+                                    </defs>
+                                    <path id="armitageLineFwNmap" d="M 110 140 L 310 70" stroke="rgba(0, 255, 65, 0.4)" stroke-width="2" stroke-dasharray="5 3" fill="none" marker-end="url(#armitageArrow)" />
+                                    <path id="armitageConnectLine" d="M 310 70 L 510 140" stroke="rgba(0, 255, 65, 0.4)" stroke-width="2" stroke-dasharray="5 3" fill="none" marker-end="url(#armitageArrow)" />
+                                </svg>
+
+                                <!-- Node 1: Firewall / Gateway Node (Hidden until process starts) -->
+                                <div id="firewallNode" class="armitage-draggable-node" style="position: absolute; left: 30px; top: 90px; z-index: 5; text-align: center; cursor: grab; padding: 6px; background: transparent; display: none;">
+                                    <div id="firewallEmoji" style="font-size: 42px; margin-bottom: 2px; line-height: 1; filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.8)); transition: all 0.3s ease;">
+                                        🔥
+                                    </div>
+                                    <div style="font-weight: 800; font-size: 9px; color: #f59e0b; letter-spacing: 0.4px; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">KALI GATEWAY</div>
+                                    <div style="font-size: 8px; color: #9ca3af; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">10.8.0.1 (VPN)</div>
+                                    <div id="firewallStatusBadge" style="font-size: 7.5px; font-weight: 700; color: #10b981; text-shadow: 0 0 4px rgba(0,0,0,0.9); margin-top: 1px;">⚡ STANDBY</div>
+                                </div>
+
+                                <!-- Node 2: Nmap Scanner Tool (Hidden until Nmap scan stage starts) -->
+                                <div id="nmapToolNode" class="armitage-draggable-node" style="position: absolute; left: 240px; top: 35px; z-index: 5; text-align: center; cursor: grab; padding: 6px; background: transparent; display: none;">
+                                    <div id="nmapEmoji" style="font-size: 42px; margin-bottom: 2px; line-height: 1; filter: drop-shadow(0 0 12px rgba(59, 130, 246, 0.8)); transition: all 0.3s ease;">
+                                        🎯
+                                    </div>
+                                    <div style="font-weight: 800; font-size: 9px; color: #60a5fa; letter-spacing: 0.4px; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">NMAP SCANNER</div>
+                                    <div id="nmapToolStatusBadge" style="font-size: 8px; font-weight: 700; color: #9ca3af; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">IDLE</div>
+                                </div>
+
+                                <!-- Node 3: Target Machine (Shown by default in the middle of canvas) -->
+                                <div id="targetMachineNode" class="armitage-draggable-node" style="position: absolute; left: calc(50% - 60px); top: 85px; z-index: 5; text-align: center; cursor: grab; padding: 6px; background: transparent;">
+                                    <div id="targetEmoji" style="font-size: 46px; margin-bottom: 2px; line-height: 1; filter: drop-shadow(0 0 14px rgba(239, 68, 68, 0.8)); transition: all 0.3s ease;">
+                                        🖥️
+                                    </div>
+                                    <div style="font-weight: 800; font-size: 9.5px; color: #ef4444; letter-spacing: 0.4px; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">TARGET MACHINE</div>
+                                    <div id="armitageTargetIp" style="font-size: 8.5px; color: #9ca3af; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">10.114.158.109</div>
+                                    <div id="targetMachineStatusBadge" style="font-size: 8px; font-weight: 700; color: #ef4444; text-shadow: 0 0 6px rgba(0,0,0,1), 0 0 2px rgba(0,0,0,1);">🔴 OFFLINE</div>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- Tool Steps Accordion List -->
+                        <div id="ctfWorkflowSteps" style="display: flex; flex-direction: column; gap: 4px;">
                             <!-- Steps rendered dynamically -->
                         </div>
 
-                        <!-- Live Terminal Summary Box -->
-                        <div id="ctfLiveSummaryBox" style="margin-top: 12px; padding: 10px 14px; background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #c9d1d9; max-height: 90px; overflow-y: auto;">
-                            Status: Initializing automated security tools pipeline...
+                        <!-- Black Terminal Output Console Feed -->
+                        <div style="margin-top: 8px; background: #000000; border: 1px solid rgba(0, 255, 65, 0.3); border-radius: 6px; overflow: hidden;">
+                            <div style="background: rgba(0, 255, 65, 0.08); border-bottom: 1px solid rgba(0, 255, 65, 0.2); padding: 4px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #00ff41; font-weight: 700;">
+                                <span>&gt;_ ARMITAGE C2 CONSOLE LOGS</span>
+                                <span style="font-size: 9px; color: #6b7280;">WSL KALI LINUX</span>
+                            </div>
+                            <div id="ctfLiveSummaryBox" style="padding: 6px 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #00ff41; max-height: 60px; overflow-y: auto; line-height: 1.4;">
+                                Status: Armitage C2 visual topology workspace ready. Click "▶ Start Target & Scan" to initialize.
+                            </div>
                         </div>
+                    </div>
                     </div>
 
                     <!-- Quick Terminal Launchers -->
@@ -293,11 +370,17 @@
     <div id="sideTerminalPanel" class="side-terminal-panel dock-right">
         <!-- Main Terminal Header -->
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: rgba(20,20,25,0.95); border-bottom: 1px solid rgba(16, 185, 129, 0.2);">
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <button class="action-icon-btn" onclick="toggleTerminalTree()" title="Terminal Tree Sidebar" style="color: #10b981;">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <button class="action-icon-btn" onclick="toggleTerminalTree()" title="Toggle Background Processes Explorer" style="color: #10b981; display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 4px 10px; border-radius: 6px; cursor: pointer;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="6" y1="3" x2="6" y2="15"></line>
+                        <circle cx="18" cy="6" r="3"></circle>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <path d="M18 9a9 9 0 0 1-9 9"></path>
+                    </svg>
+                    <span style="font-size: 11px; font-weight: 700; color: #10b981; font-family: monospace;">[ Background Processes ]</span>
                 </button>
-                <span style="font-size: 14px; font-weight: 700; color: #10b981; letter-spacing: 0.5px;">Workspace Shell</span>
+                <span style="font-size: 13px; font-weight: 700; color: #10b981; letter-spacing: 0.5px;">Workspace Shell</span>
             </div>
             
             <div style="display: flex; gap: 16px; align-items: center;">
@@ -338,7 +421,7 @@
                         </div>
                     </div>
                 </div>
-                <button onclick="toggleTerminalView()" class="action-icon-btn" title="Close Terminal" style="color: #ef4444;">
+                <button onclick="toggleTerminalView(false, true)" class="action-icon-btn" title="Close Terminal & Kill All Processes" style="color: #ef4444;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
@@ -481,6 +564,16 @@
                         <input type="file" id="ovpnFileInput" accept=".ovpn" style="display: none;" onchange="uploadOvpnFile(event)">
                     </div>
                     <input type="hidden" id="ovpnFile">
+                </div>
+
+                <!-- Target Image Preview Upload -->
+                <div class="form-group">
+                    <label>Target Preview Image</label>
+                    <div class="file-dropzone" onclick="document.getElementById('targetImageFileInput').click()">
+                        <span id="targetImageUploadStatus">Click to upload target banner/logo</span>
+                        <input type="file" id="targetImageFileInput" accept="image/*" style="display: none;" onchange="uploadTargetImageFile(event)">
+                    </div>
+                    <input type="hidden" id="targetImageFile">
                 </div>
 
                 <div class="modal-actions">

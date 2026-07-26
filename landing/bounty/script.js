@@ -438,21 +438,32 @@ window.isEditingIndexLayout = false;
                 if (currentWorkspace.type === 'tryhackme') subName = `Room: ${t.roomName || 'unnamed'}`;
                 else if (currentWorkspace.type === 'hackthebox') subName = `Machine: ${t.machineName || 'unnamed'}`;
 
+                let bannerClass = 'default-banner-custom';
+                if (currentWorkspace.type === 'tryhackme') bannerClass = 'default-banner-thm';
+                else if (currentWorkspace.type === 'hackthebox') bannerClass = 'default-banner-htb';
+                
+                const bannerStyle = t.imageFile 
+                    ? `background-image: url('/api/bounty/img/${t.imageFile}')` 
+                    : '';
+
                 card.innerHTML = `
-                    <div class="card-content" style="height: 100%; display: flex; flex-direction: column;">
-                        <div class="card-title" style="display:flex; justify-content:space-between; align-items:flex-start;">
+                    <div class="card-banner ${t.imageFile ? '' : bannerClass}" style="${bannerStyle}">
+                        <span class="type-badge ${currentWorkspace.type}">${currentWorkspace.type === 'tryhackme' ? 'THM Target' : (currentWorkspace.type === 'hackthebox' ? 'HTB Target' : 'Custom Target')}</span>
+                        <div class="card-actions">
+                            <button class="action-icon-btn" onclick="event.stopPropagation(); openEditTargetModal('${t.id}')" title="Edit target">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                            </button>
+                            <button class="action-icon-btn" onclick="event.stopPropagation(); deleteTarget('${t.id}')" title="Delete target">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-content" style="flex: 1; display: flex; flex-direction: column;">
+                        <div class="card-title">
                             <div>
                                 <span>${t.name}</span>
                                 <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${subName}</div>
                                 <div style="font-size:11px; color:#10b981; margin-top:2px;">IP: ${t.targetIp || 'None'}</div>
-                            </div>
-                            <div class="card-actions" style="position:static; opacity:1; padding:0; background:none;">
-                                <button class="action-icon-btn" onclick="event.stopPropagation(); openEditTargetModal('${t.id}')" title="Edit target">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                                </button>
-                                <button class="action-icon-btn" onclick="event.stopPropagation(); deleteTarget('${t.id}')" title="Delete target">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                                </button>
                             </div>
                         </div>
                         <p class="card-desc" style="flex:1;">${t.description || 'No details provided.'}</p>
@@ -1920,7 +1931,9 @@ window.isEditingIndexLayout = false;
             document.getElementById('targetIp').value = '';
             document.getElementById('targetDesc').value = '';
             document.getElementById('ovpnFile').value = '';
+            document.getElementById('targetImageFile').value = '';
             document.getElementById('ovpnUploadStatus').textContent = 'Click to upload .ovpn profile';
+            document.getElementById('targetImageUploadStatus').textContent = 'Click to upload target banner/logo';
             
             // Toggle fields based on parent workspace type
             document.getElementById('thmFields').style.display = currentWorkspace.type === 'tryhackme' ? 'block' : 'none';
@@ -1940,7 +1953,9 @@ window.isEditingIndexLayout = false;
             document.getElementById('targetIp').value = t.targetIp || '';
             document.getElementById('targetDesc').value = t.description || '';
             document.getElementById('ovpnFile').value = t.ovpnFile || '';
+            document.getElementById('targetImageFile').value = t.imageFile || '';
             document.getElementById('ovpnUploadStatus').textContent = t.ovpnFile ? `Uploaded: ${t.ovpnFile.split('_')[0]}.ovpn` : 'Click to upload .ovpn profile';
+            document.getElementById('targetImageUploadStatus').textContent = t.imageFile ? `Uploaded Image` : 'Click to upload target banner/logo';
             
             document.getElementById('thmFields').style.display = currentWorkspace.type === 'tryhackme' ? 'block' : 'none';
             document.getElementById('htbFields').style.display = currentWorkspace.type === 'hackthebox' ? 'block' : 'none';
@@ -1952,6 +1967,34 @@ window.isEditingIndexLayout = false;
             document.getElementById('targetModal').style.display = 'none';
         }
 
+        async function uploadTargetImageFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('image', file);
+            
+            document.getElementById('targetImageUploadStatus').textContent = 'Uploading...';
+
+            try {
+                const res = await fetch('/api/bounty/upload-image', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('targetImageFile').value = data.filename;
+                    document.getElementById('targetImageUploadStatus').textContent = 'Uploaded: ' + file.name;
+                } else {
+                    alert('Upload failed: ' + (data.error || 'unknown error'));
+                    document.getElementById('targetImageUploadStatus').textContent = 'Upload failed';
+                }
+            } catch(err) {
+                alert('Error uploading image: ' + err.message);
+                document.getElementById('targetImageUploadStatus').textContent = 'Error uploading';
+            }
+        }
+
         async function saveTarget(e) {
             e.preventDefault();
             const id = document.getElementById('targetId').value;
@@ -1961,7 +2004,8 @@ window.isEditingIndexLayout = false;
                 machineName: document.getElementById('machineName').value,
                 targetIp: document.getElementById('targetIp').value,
                 description: document.getElementById('targetDesc').value,
-                ovpnFile: document.getElementById('ovpnFile').value
+                ovpnFile: document.getElementById('ovpnFile').value,
+                imageFile: document.getElementById('targetImageFile').value
             };
 
             const method = id ? 'PUT' : 'POST';
@@ -2217,12 +2261,16 @@ window.isEditingIndexLayout = false;
         let paneCounter = 0;
         let currentDock = 'right';
 
-        function toggleTerminalView() {
+        function toggleTerminalView(forceState = null, killProcessesOnClose = false) {
             const sidePanel = document.getElementById('sideTerminalPanel');
             const mainView = document.getElementById('mainHomeView');
             const toggleBtn = document.getElementById('toggleTerminalBtn');
             
-            isTerminalVisible = !isTerminalVisible;
+            if (typeof forceState === 'boolean') {
+                isTerminalVisible = forceState;
+            } else {
+                isTerminalVisible = !isTerminalVisible;
+            }
             
             if (isTerminalVisible) {
                 if (sidePanel) sidePanel.classList.add('open');
@@ -2242,13 +2290,13 @@ window.isEditingIndexLayout = false;
                     const activePane = activeTab && activeTab.panes.length > 0 ? activeTab.panes[0] : null;
                     if (activePane && activePane.shell !== activeExecutionContext) {
                         createTerminalTab();
-                    } else {
-                        setTimeout(() => resizeAllPanes(), 150);
                     }
                 }
+                setTimeout(() => resizeAllPanes(), 50);
+                setTimeout(() => resizeAllPanes(), 180);
+                setTimeout(() => resizeAllPanes(), 360);
                 const sidebar = document.getElementById('terminalTreeSidebar');
-                if (sidebar) {
-                    sidebar.style.display = 'flex';
+                if (sidebar && sidebar.style.display !== 'none' && sidebar.style.display !== '') {
                     renderTerminalTree();
                 }
             } else {
@@ -2260,6 +2308,11 @@ window.isEditingIndexLayout = false;
                     toggleBtn.style.borderColor = 'rgba(16, 185, 129, 0.4)';
                     toggleBtn.style.color = '#10b981';
                     toggleBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg> Launch VM';
+                }
+
+                if (killProcessesOnClose) {
+                    terminalTabs.slice().forEach(t => closeTerminalTab(t.id));
+                    backgroundPanes.slice().forEach(p => killBackgroundPane(p.id));
                 }
             }
         }
@@ -2979,7 +3032,14 @@ window.isEditingIndexLayout = false;
             if (pIdx === -1) return;
             const pane = tab.panes[pIdx];
             
-            if (pane.ws) pane.ws.close();
+            if (pane.ws) {
+                try {
+                    if (pane.ws.readyState === WebSocket.OPEN) {
+                        pane.ws.send(JSON.stringify({ type: 'kill' }));
+                    }
+                    pane.ws.close();
+                } catch(e) {}
+            }
             if (pane.term) pane.term.dispose();
             if (pane.el) pane.el.remove();
             
@@ -3010,8 +3070,9 @@ window.isEditingIndexLayout = false;
             }
 
             pane.term = new Terminal({
+                allowTransparency: true,
                 theme: {
-                    background: '#000000', foreground: '#e5e5e5', cursor: '#4fc3f7',
+                    background: 'transparent', foreground: '#e5e5e5', cursor: '#4fc3f7',
                     selection: 'rgba(79, 195, 247, 0.3)',
                     black: '#000', red: '#ef4444', green: '#10b981', yellow: '#eab308',
                     blue: '#3b82f6', magenta: '#d946ef', cyan: '#06b6d4', white: '#fff'
@@ -3023,7 +3084,14 @@ window.isEditingIndexLayout = false;
             pane.term.loadAddon(pane.fitAddon);
             
             pane.term.open(container);
-            pane.fitAddon.fit();
+            setTimeout(() => {
+                try {
+                    pane.fitAddon.fit();
+                    if (pane.ws && pane.ws.readyState === WebSocket.OPEN) {
+                        pane.ws.send(JSON.stringify({ type: 'resize', cols: pane.term.cols, rows: pane.term.rows }));
+                    }
+                } catch(e) {}
+            }, 100);
             
             // Print random DEUS ASCII banner in terminal header
             if (typeof asciiVariants !== 'undefined' && asciiVariants.length > 0) {
@@ -4553,15 +4621,8 @@ let ctfWorkflowState = {
     currentStepIndex: 0,
     targetIp: '',
     steps: [
-        { id: 1, name: 'Target Initialization', tool: 'system', cmd: 'init', status: 'pending', desc: 'Initialize CTF Target Environment' },
-        { id: 2, name: 'Port & Service Scanning', tool: 'nmap', cmd: 'nmap -v {ip}', status: 'pending', desc: 'Scan for open ports & service versions' },
-        { id: 3, name: 'Web Directory Brute-Force', tool: 'gobuster', cmd: 'gobuster dir -u http://{ip}/ -w wordlist.txt', status: 'pending', desc: 'Enumerate hidden web directories (/development/)' },
-        { id: 4, name: 'SMB User Enumeration', tool: 'enum4linux', cmd: 'enum4linux -U {ip}', status: 'pending', desc: 'Enumerate Samba/SMB system users (jan, kay)' },
-        { id: 5, name: 'SSH Password Brute-Force', tool: 'hydra', cmd: 'hydra -l jan -P rockyou.txt {ip} ssh', status: 'pending', desc: 'Brute-force SSH password for user jan (jan:armando)' },
-        { id: 6, name: 'SSH Access & Key Extraction', tool: 'ssh', cmd: 'ssh jan@{ip} "cat /home/kay/.ssh/id_rsa"', status: 'pending', desc: 'Login as jan and extract kay\'s encrypted RSA key' },
-        { id: 7, name: 'SSH Passphrase Cracking', tool: 'john', cmd: 'ssh2john id_rsa | john --wordlist=rockyou.txt', status: 'pending', desc: 'Crack kay\'s RSA key passphrase with John the Ripper (beeswax)' },
-        { id: 8, name: 'Privilege Escalation & Flag', tool: 'ssh', cmd: 'ssh -i id_rsa kay@{ip} "cat /home/kay/pass.bak"', status: 'pending', desc: 'Read flag from /home/kay/pass.bak' },
-        { id: 9, name: 'Notebook Auto-Sync', tool: 'notebook', cmd: 'sync_notebook', status: 'pending', desc: 'Document findings in DEUS Notebook' }
+        { id: 1, name: 'Target Machine Ping & Reachability Check', tool: 'system', cmd: 'ping -c 3 {ip}', status: 'pending', progress: 0, desc: 'Ping target 3 times to check network connection & verify host state' },
+        { id: 2, name: 'Port & Service Scanning', tool: 'nmap', cmd: 'nmap -v --stats-every 3s {ip}', status: 'pending', progress: 0, desc: 'Scan target for open ports & service versions' }
     ]
 };
 
@@ -4569,19 +4630,184 @@ function renderCtfWorkflowUI() {
     const container = document.getElementById('ctfWorkflowSteps');
     if (!container) return;
     
-    const completedCount = ctfWorkflowState.steps.filter(s => s.status === 'completed').length;
-    const runningCount = ctfWorkflowState.steps.filter(s => s.status === 'running').length;
-    const progressPercent = Math.min(100, Math.round(((completedCount + (runningCount * 0.4)) / ctfWorkflowState.steps.length) * 100));
+    const targetIp = ctfWorkflowState.targetIp || (currentTarget && currentTarget.targetIp) || (document.getElementById('wsTargetIp')?.textContent || '10.114.158.109');
+    
+    const totalProgressSum = ctfWorkflowState.steps.reduce((acc, s) => {
+        if (s.status === 'completed') return acc + 100;
+        if (s.status === 'running') return acc + Math.max(10, s.progress || 0);
+        return acc;
+    }, 0);
+    const progressPercent = Math.min(100, Math.round(totalProgressSum / ctfWorkflowState.steps.length));
     
     const percentEl = document.getElementById('ctfProgressPercent');
     const barEl = document.getElementById('ctfProgressBar');
     if (percentEl) percentEl.textContent = `${progressPercent}%`;
     if (barEl) barEl.style.width = `${progressPercent}%`;
     
+    // Update Armitage C2 Visual Topology Canvas Elements
+    const armitageTargetIpEl = document.getElementById('armitageTargetIp');
+    if (armitageTargetIpEl) armitageTargetIpEl.textContent = targetIp;
+    
+    const step1 = ctfWorkflowState.steps[0];
+    const step2 = ctfWorkflowState.steps[1];
+    
+    // Sync Armitage C2 Visual Node States & Display Scoping
+    const firewallNode = document.getElementById('firewallNode');
+    const firewallEmoji = document.getElementById('firewallEmoji');
+    const firewallBadge = document.getElementById('firewallStatusBadge');
+    const nmapNode = document.getElementById('nmapToolNode');
+    const targetNode = document.getElementById('targetMachineNode');
+    const targetBadge = document.getElementById('targetMachineStatusBadge');
+    const nmapBadge = document.getElementById('nmapToolStatusBadge');
+    const targetEmoji = document.getElementById('targetEmoji');
+    const nmapEmoji = document.getElementById('nmapEmoji');
+    const lineFw = document.getElementById('armitageLineFwNmap');
+    const connectLine = document.getElementById('armitageConnectLine');
+
+    const isProcessStarted = step1.status !== 'pending' || step2.status !== 'pending';
+
+    if (!isProcessStarted) {
+        // DEFAULT STATE: Only Target Machine is visible in the center
+        if (firewallNode) firewallNode.style.display = 'none';
+        if (nmapNode) nmapNode.style.display = 'none';
+        if (lineFw) lineFw.style.display = 'none';
+        if (connectLine) connectLine.style.display = 'none';
+        
+        if (targetNode) {
+            targetNode.style.display = 'block';
+            targetNode.style.left = 'calc(50% - 50px)';
+            targetNode.style.top = '80px';
+        }
+        if (targetEmoji) {
+            targetEmoji.style.filter = 'drop-shadow(0 0 14px rgba(239, 68, 68, 0.8))';
+            targetEmoji.classList.remove('armitage-scanning-icon');
+        }
+        if (targetBadge) {
+            targetBadge.innerHTML = '🔴 OFFLINE (STANDBY)';
+            targetBadge.style.color = '#ef4444';
+        }
+    } else {
+        // STAGE 1 & 2: Bounded 3-Node Topology Chain
+        if (firewallNode) {
+            firewallNode.style.left = '8%';
+            firewallNode.style.top = '80px';
+        }
+        if (nmapNode) {
+            nmapNode.style.left = 'calc(50% - 50px)';
+            nmapNode.style.top = '30px';
+        }
+        if (targetNode) {
+            targetNode.style.display = 'block';
+            targetNode.style.left = 'calc(85% - 80px)';
+            targetNode.style.top = '80px';
+        }
+
+        if (step1.status === 'running') {
+            // Stage 1 (Ping Check): Gateway connecting & Target being pinged 3 times
+            if (firewallNode) firewallNode.style.display = 'block';
+            if (firewallEmoji) firewallEmoji.style.filter = 'drop-shadow(0 0 22px rgba(245, 158, 11, 1))';
+            if (firewallBadge) {
+                firewallBadge.innerHTML = '<span class="armitage-spinner"></span> CONNECTING GATEWAY...';
+                firewallBadge.style.color = '#f59e0b';
+            }
+
+            if (targetBadge) {
+                targetBadge.innerHTML = `<span class="armitage-spinner"></span> PINGING TARGET (${step1.progress || 0}%)...`;
+                targetBadge.style.color = '#f59e0b';
+            }
+            if (targetEmoji) targetEmoji.style.filter = 'drop-shadow(0 0 22px rgba(245, 158, 11, 1))';
+
+            // Nmap scanner tool node is NOT visible yet (only appears in Stage 2)
+            if (nmapNode) nmapNode.style.display = 'none';
+            if (lineFw) lineFw.style.display = 'none';
+            if (connectLine) connectLine.style.display = 'none';
+        } else {
+            // Stage 1 complete or Stage 2 running/completed
+            if (firewallNode) firewallNode.style.display = 'block';
+            if (firewallEmoji) firewallEmoji.style.filter = 'drop-shadow(0 0 14px rgba(245, 158, 11, 0.8))';
+            if (firewallBadge) {
+                firewallBadge.innerHTML = '🟢 VPN CONNECTED (10.8.0.1)';
+                firewallBadge.style.color = '#10b981';
+            }
+
+            if (step2.status === 'running') {
+                // STAGE 2: Nmap Scanner Node APPEARS and STARTS SCANNING
+                if (nmapNode) nmapNode.style.display = 'block';
+                if (lineFw) lineFw.style.display = 'block';
+                if (connectLine) connectLine.style.display = 'block';
+
+                if (nmapEmoji) {
+                    nmapEmoji.classList.add('armitage-scanning-icon');
+                    nmapEmoji.style.filter = 'drop-shadow(0 0 22px rgba(59, 130, 246, 1))';
+                }
+                if (nmapBadge) {
+                    const pct = step2.progress ? ` (${step2.progress}%)` : '';
+                    nmapBadge.innerHTML = `<span class="armitage-spinner"></span> SCANNING${pct}...`;
+                    nmapBadge.style.color = '#60a5fa';
+                }
+                
+                if (connectLine) {
+                    connectLine.setAttribute('stroke', '#00ff41');
+                    connectLine.setAttribute('stroke-dasharray', '8 4');
+                    connectLine.style.animation = 'armitageDash 0.8s linear infinite';
+                }
+                if (lineFw) {
+                    lineFw.setAttribute('stroke', '#00ff41');
+                    lineFw.setAttribute('stroke-dasharray', '8 4');
+                    lineFw.style.animation = 'armitageDash 0.8s linear infinite';
+                }
+
+                if (targetBadge) {
+                    const pct = step2.progress ? ` (${step2.progress}%)` : '';
+                    targetBadge.innerHTML = `🎯 SCANNING TARGET${pct}...`;
+                    targetBadge.style.color = '#60a5fa';
+                }
+            } else if (step2.status === 'completed') {
+                if (nmapNode) nmapNode.style.display = 'block';
+                if (lineFw) lineFw.style.display = 'block';
+                if (connectLine) connectLine.style.display = 'block';
+
+                if (nmapEmoji) {
+                    nmapEmoji.classList.remove('armitage-scanning-icon');
+                    nmapEmoji.style.filter = 'drop-shadow(0 0 16px rgba(16, 185, 129, 0.9))';
+                }
+                if (nmapBadge) {
+                    nmapBadge.innerHTML = '🟢 SCAN COMPLETED (100%)';
+                    nmapBadge.style.color = '#10b981';
+                }
+                
+                if (connectLine) {
+                    connectLine.setAttribute('stroke', '#00ff41');
+                    connectLine.setAttribute('stroke-dasharray', 'none');
+                    connectLine.style.animation = 'none';
+                }
+                if (lineFw) {
+                    lineFw.setAttribute('stroke', '#00ff41');
+                    lineFw.setAttribute('stroke-dasharray', 'none');
+                    lineFw.style.animation = 'none';
+                }
+
+                if (targetBadge) {
+                    targetBadge.innerHTML = '🟢 ONLINE (AUDITED)';
+                    targetBadge.style.color = '#10b981';
+                }
+            } else {
+                if (nmapNode) nmapNode.style.display = 'none';
+                if (lineFw) lineFw.style.display = 'none';
+                if (connectLine) connectLine.style.display = 'none';
+            }
+        }
+    }
+
+    // Initialize node dragging and update line positions
+    initDraggableArmitageNodes();
+    updateArmitageLines();
+    
     container.innerHTML = ctfWorkflowState.steps.map((step, idx) => {
         let badgeColor = '#60a5fa';
         let bgStyle = 'rgba(255,255,255,0.06)';
         let statusIcon = '⚡';
+        let stepProgress = step.status === 'completed' ? 100 : (step.progress || 0);
         
         if (step.status === 'running') {
             badgeColor = '#3b82f6';
@@ -4591,6 +4817,7 @@ function renderCtfWorkflowUI() {
             badgeColor = '#10b981';
             bgStyle = 'rgba(16, 185, 129, 0.15)';
             statusIcon = '✅';
+            stepProgress = 100;
         } else if (step.status === 'paused') {
             badgeColor = '#fbbf24';
             bgStyle = 'rgba(251, 191, 36, 0.18)';
@@ -4620,22 +4847,31 @@ function renderCtfWorkflowUI() {
 
         return `
             <div style="background: ${bgStyle}; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; margin-bottom: 6px; overflow: hidden; opacity: 1 !important; transition: all 0.2s ease;">
-                <div onclick="toggleCtfStepDetails(${step.id})" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; cursor: pointer; user-select: none;">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="font-size: 14px;">${statusIcon}</span>
-                        <span style="font-weight: 700; color: #ffffff; font-size: 12px;">Stage ${step.id}: ${step.name}</span>
-                        <button onclick="event.stopPropagation(); openToolTerminalStream('${step.tool}', '${step.cmd}')" title="Click to view tool in Terminal" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #93c5fd; border-radius: 4px; padding: 2px 8px; font-family: monospace; font-size: 10px; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                <div onclick="toggleCtfStepDetails(${step.id})" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; cursor: pointer; user-select: none;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span style="font-size: 13px;">${statusIcon}</span>
+                        <span style="font-weight: 700; color: #ffffff; font-size: 11.5px;">Stage ${step.id}: ${step.name}</span>
+                        <button onclick="event.stopPropagation(); openToolTerminalStream('${step.tool}', '${step.cmd}')" title="Click to view tool in Terminal" style="background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #93c5fd; border-radius: 4px; padding: 2px 7px; font-family: monospace; font-size: 9.5px; cursor: pointer; display: flex; align-items: center; gap: 4px;">
                             <span>💻 ${step.tool}</span>
                         </button>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <button onclick="event.stopPropagation(); retestCtfStep(${step.id})" title="Execute this stage now" style="background: rgba(96, 165, 250, 0.2); border: 1px solid rgba(96, 165, 250, 0.5); color: #bfdbfe; border-radius: 4px; padding: 3px 10px; font-size: 10px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <button onclick="event.stopPropagation(); retestCtfStep(${step.id})" title="Execute this stage now" style="background: rgba(96, 165, 250, 0.2); border: 1px solid rgba(96, 165, 250, 0.5); color: #bfdbfe; border-radius: 4px; padding: 2px 8px; font-size: 9.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
                             <span>🔄 Run Stage</span>
                         </button>
-                        <span style="color: ${badgeColor}; font-weight: 800; text-transform: uppercase; font-size: 10px; padding: 2px 8px; border-radius: 4px; background: rgba(0,0,0,0.4);">${step.status}</span>
-                        <span id="ctfChevron-${step.id}" style="color: #9ca3af; font-size: 12px; transition: transform 0.2s ease;">▼</span>
+                        <span style="color: ${badgeColor}; font-weight: 800; text-transform: uppercase; font-size: 9.5px; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,0.4);">${step.status}</span>
+                        <span id="ctfChevron-${step.id}" style="color: #9ca3af; font-size: 11px; transition: transform 0.2s ease;">▼</span>
                     </div>
                 </div>
+
+                <!-- Per-Stage Retro Segmented Progress Bar -->
+                <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px 6px 12px;">
+                    <div style="flex: 1; height: 8px; background: #000000; border: 1px solid rgba(0, 255, 65, 0.5); border-radius: 2px; overflow: hidden; padding: 1px; box-sizing: border-box; box-shadow: inset 0 0 4px rgba(0,255,65,0.2);">
+                        <div id="ctfStepProgressBar-${step.id}" style="width: ${stepProgress}%; height: 100%; background: repeating-linear-gradient(90deg, #00ff41, #00ff41 5px, #000000 5px, #000000 7px); transition: width 0.2s ease-in-out; box-shadow: 0 0 6px rgba(0,255,65,0.8);"></div>
+                    </div>
+                    <span id="ctfStepProgressVal-${step.id}" style="font-size: 9.5px; font-weight: 700; color: #00ff41; font-family: monospace; min-width: 32px; text-align: right;">${stepProgress}%</span>
+                </div>
+
                 <div id="ctfStepDetails-${step.id}" style="display: none; padding: 10px 14px; background: rgba(0,0,0,0.3); border-top: 1px solid rgba(255,255,255,0.08); font-size: 11px; color: #d1d5db;">
                     <div style="margin-bottom: 6px;"><strong>Description:</strong> ${step.desc}</div>
                     <div style="margin-bottom: 6px;"><strong>Automated Shell Command:</strong> <code style="background: #18181b; padding: 2px 6px; border-radius: 4px; color: #4ade80;">${step.cmd.replace('{ip}', ctfWorkflowState.targetIp || 'Target IP')}</code></div>
@@ -4805,31 +5041,41 @@ async function retestCtfStep(stepId) {
         summaryBox.innerHTML = `<strong style="color: #60a5fa;">[RETESTING] Step ${step.id}/${ctfWorkflowState.steps.length} (${step.name}):</strong> Executing command: <code>${formattedCmd}</code>`;
     }
     
-    const sentinelTag = `DEUS_RETEST_${step.id}_DONE`;
+    const sentinelTag = `__DEUS_RETEST_STAGE_${step.id}_DONE__`;
     if (window.sendToActivePane) {
         window.sendToActivePane(`echo -e "\\e[1;33m[CTF-RETEST] Stage ${step.id}: ${step.name}\\e[0m"\r`);
-        if (step.tool !== 'system' && step.tool !== 'notebook') {
-            window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
-        } else {
-            window.sendToActivePane(`echo "${sentinelTag}"\r`);
-        }
+        window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
     }
     
-    let maxWaitTime = 120000;
+    let maxWaitTime = 600000; // 10 minutes max for real nmap scans
     let elapsed = 0;
-    const activePane = getActiveTerminalPane();
     
     while (elapsed < maxWaitTime) {
+        const activePane = getActiveTerminalPane();
         if (activePane && activePane.term && activePane.term.buffer && activePane.term.buffer.active) {
             let bufferText = '';
             const buf = activePane.term.buffer.active;
-            for (let lineIdx = Math.max(0, buf.length - 25); lineIdx < buf.length; lineIdx++) {
+            const searchDepth = Math.min(buf.length, 50);
+            const lines = [];
+            for (let lineIdx = buf.length - searchDepth; lineIdx < buf.length; lineIdx++) {
                 const line = buf.getLine(lineIdx);
-                if (line) bufferText += line.translateToString(true) + '\n';
+                if (line) lines.push(line.translateToString(true).trim());
             }
-            if (bufferText.includes(sentinelTag)) {
-                await new Promise(r => setTimeout(r, 800));
-                break;
+            
+            // Standalone sentinel line is printed by echo after command finishes
+            const standaloneTagIndex = lines.findIndex((l, idx) => 
+                l.includes(sentinelTag) && !l.includes(';') && !l.includes('echo') && idx > 0
+            );
+
+            if (standaloneTagIndex !== -1) {
+                // Check if a shell prompt ($, #, ┌──) appeared on a line AFTER the standalone tag
+                const hasPromptAfterTag = lines.slice(standaloneTagIndex + 1).some(l => 
+                    l.includes('$') || l.includes('#') || l.includes('┌──(') || l.includes('hacker@')
+                );
+                if (hasPromptAfterTag) {
+                    await new Promise(r => setTimeout(r, 1200));
+                    break;
+                }
             }
         }
         await new Promise(r => setTimeout(r, 1000));
@@ -4894,6 +5140,139 @@ function getToolFolderCategory(tool) {
         notebook: '📁 4. Final CTF Report'
     };
     return map[tool] || '📁 General Pentesting Findings';
+}
+
+let currentArmitageZoom = 0.88;
+
+function setArmitageZoom(delta) {
+    currentArmitageZoom = Math.min(2.0, Math.max(0.4, currentArmitageZoom + delta));
+    applyArmitageZoom();
+}
+
+function resetArmitageZoom() {
+    currentArmitageZoom = 0.88;
+    applyArmitageZoom();
+}
+
+function autoFitArmitageZoom() {
+    const canvas = document.getElementById('armitageTopologyCanvas');
+    if (!canvas) return;
+    const w = canvas.clientWidth;
+    if (w > 0 && w < 850) {
+        currentArmitageZoom = Math.max(0.65, Math.min(0.88, (w / 900)));
+        applyArmitageZoom();
+    }
+}
+
+function applyArmitageZoom() {
+    const zoomLayer = document.getElementById('armitageZoomLayer');
+    const zoomVal = document.getElementById('armitageZoomVal');
+    if (zoomLayer) {
+        zoomLayer.style.transform = `scale(${currentArmitageZoom})`;
+    }
+    if (zoomVal) {
+        zoomVal.textContent = `${Math.round(currentArmitageZoom * 100)}%`;
+    }
+    updateArmitageLines();
+}
+
+window.addEventListener('resize', () => {
+    autoFitArmitageZoom();
+});
+
+function updateArmitageLines() {
+    const layer = document.getElementById('armitageZoomLayer');
+    const canvas = document.getElementById('armitageTopologyCanvas');
+    if (!canvas || !layer) return;
+    const canvasRect = layer.getBoundingClientRect();
+    const scale = currentArmitageZoom || 1.0;
+    
+    const getNodeCenter = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return { x: 0, y: 0 };
+        const r = el.getBoundingClientRect();
+        return {
+            x: (r.left - canvasRect.left + r.width / 2) / scale,
+            y: (r.top - canvasRect.top + r.height / 2) / scale
+        };
+    };
+
+    const fw = getNodeCenter('firewallNode');
+    const nmap = getNodeCenter('nmapToolNode');
+    const target = getNodeCenter('targetMachineNode');
+
+    const line1 = document.getElementById('armitageLineFwNmap');
+    const line2 = document.getElementById('armitageConnectLine');
+
+    if (line1) line1.setAttribute('d', `M ${fw.x} ${fw.y} L ${nmap.x} ${nmap.y}`);
+    if (line2) line2.setAttribute('d', `M ${nmap.x} ${nmap.y} L ${target.x} ${target.y}`);
+}
+
+function initDraggableArmitageNodes() {
+    const canvas = document.getElementById('armitageTopologyCanvas');
+    const zoomLayer = document.getElementById('armitageZoomLayer');
+    if (!canvas || !zoomLayer || canvas.dataset.dragInit === 'true') return;
+    canvas.dataset.dragInit = 'true';
+
+    let activeNode = null;
+    let startPointerX = 0;
+    let startPointerY = 0;
+    let startNodeLeft = 0;
+    let startNodeTop = 0;
+
+    const startDrag = (e, node) => {
+        activeNode = node;
+        activeNode.style.zIndex = '100';
+        activeNode.style.cursor = 'grabbing';
+        
+        const pointer = e.touches ? e.touches[0] : e;
+        startPointerX = pointer.clientX;
+        startPointerY = pointer.clientY;
+        startNodeLeft = parseFloat(activeNode.style.left) || 0;
+        startNodeTop = parseFloat(activeNode.style.top) || 0;
+    };
+
+    const onMove = (e) => {
+        if (!activeNode) return;
+        e.preventDefault();
+        const pointer = e.touches ? e.touches[0] : e;
+
+        const scale = currentArmitageZoom || 1.0;
+        const dx = (pointer.clientX - startPointerX) / scale;
+        const dy = (pointer.clientY - startPointerY) / scale;
+
+        let left = startNodeLeft + dx;
+        let top = startNodeTop + dy;
+
+        // Keep inside canvas bounds
+        left = Math.max(5, Math.min(650, left));
+        top = Math.max(5, Math.min(235, top));
+
+        activeNode.style.left = left + 'px';
+        activeNode.style.top = top + 'px';
+
+        updateArmitageLines();
+    };
+
+    const stopDrag = () => {
+        if (activeNode) {
+            activeNode.style.zIndex = '5';
+            activeNode.style.cursor = 'grab';
+            activeNode = null;
+        }
+    };
+
+    document.querySelectorAll('.armitage-draggable-node').forEach(node => {
+        node.addEventListener('mousedown', (e) => startDrag(e, node));
+        node.addEventListener('touchstart', (e) => startDrag(e, node), { passive: false });
+    });
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('mouseup', stopDrag);
+    window.addEventListener('touchend', stopDrag);
+
+    setTimeout(updateArmitageLines, 100);
 }
 
 function openToolTerminalStream(toolName, cmdTemplate) {
@@ -5000,11 +5379,15 @@ async function startCtfWorkflowProcess() {
     ctfWorkflowState.stopped = false;
     ctfWorkflowState.steps.forEach(s => s.status = 'pending');
     
+    if (window.DeusLiquidEye) {
+        window.DeusLiquidEye.setMode('thinking');
+    }
+
     renderCtfWorkflowUI();
     
     const pwndBtn = document.getElementById('run1ClickCtfBtn');
     if (pwndBtn) {
-        pwndBtn.style.opacity = '0.7';
+        pwndBtn.style.opacity = '0.75';
     }
     
     const summaryBox = document.getElementById('ctfLiveSummaryBox');
@@ -5040,18 +5423,14 @@ async function startCtfWorkflowProcess() {
         }
         
         // Send command live to the Terminal with an end-of-stage sentinel tag
-        const sentinelTag = `DEUS_STAGE_${step.id}_DONE`;
+        const sentinelTag = `__DEUS_STAGE_${step.id}_DONE__`;
         if (window.sendToActivePane) {
             window.sendToActivePane(`echo -e "\\e[1;33m[CTF-SOLVER] Stage ${step.id}: ${step.name}\\e[0m"\r`);
-            if (step.tool !== 'system' && step.tool !== 'notebook') {
-                window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
-            } else {
-                window.sendToActivePane(`echo "${sentinelTag}"\r`);
-            }
+            window.sendToActivePane(`${formattedCmd} ; echo "${sentinelTag}"\r`);
         }
         
         // Wait until the terminal receives the sentinel completion marker AND the Linux prompt ($ or #)
-        let maxWaitTime = 300000; // 5 minutes max for full scans like nmap/gobuster
+        let maxWaitTime = 600000; // 10 minutes max for full scans like nmap/gobuster
         let elapsed = 0;
         
         while (elapsed < maxWaitTime) {
@@ -5062,20 +5441,51 @@ async function startCtfWorkflowProcess() {
             
             const activePane = getActiveTerminalPane();
             if (activePane && activePane.term && activePane.term.buffer && activePane.term.buffer.active) {
-                let bufferText = '';
                 const buf = activePane.term.buffer.active;
-                const searchDepth = Math.min(buf.length, 30);
+                const searchDepth = Math.min(buf.length, 50);
+                const lines = [];
                 for (let lineIdx = buf.length - searchDepth; lineIdx < buf.length; lineIdx++) {
                     const line = buf.getLine(lineIdx);
-                    if (line) bufferText += line.translateToString(true) + '\n';
+                    if (line) lines.push(line.translateToString(true).trim());
                 }
                 
-                // Only consider step complete if sentinel tag AND shell prompt ($ or #) are displayed after sentinel
-                if (bufferText.includes(sentinelTag)) {
-                    const lines = bufferText.split('\n');
-                    const tagIndex = lines.findIndex(l => l.includes(sentinelTag));
-                    const hasPromptAfterTag = lines.slice(tagIndex).some(l => l.includes('$') || l.includes('#') || l.includes('┌──('));
-                    if (hasPromptAfterTag || elapsed >= 15000) {
+                // Parse live percentage progress for Nmap and Ping
+                for (let j = lines.length - 1; j >= 0; j--) {
+                    const l = lines[j];
+                    if (step.tool === 'nmap') {
+                        // Nmap progress line format: About 45.23% done; ETC: 21:42 (0:00:15 remaining)
+                        const nmapMatch = l.match(/About\s+([\d.]+)\s*%/i) || l.match(/SYN\s+Stealth\s+Scan\s+Timing:\s+.*?\(([\d.]+)\s*%\s*done\)/i);
+                        if (nmapMatch && nmapMatch[1]) {
+                            const parsedPct = Math.min(99, Math.max(5, Math.round(parseFloat(nmapMatch[1]))));
+                            if (step.progress !== parsedPct) {
+                                step.progress = parsedPct;
+                                renderCtfWorkflowUI();
+                            }
+                            break;
+                        }
+                    } else if (step.tool === 'system' && step.cmd.includes('ping')) {
+                        // Ping packet response lines
+                        const pingCount = lines.filter(lineStr => lineStr.includes('bytes from')).length;
+                        const pingPct = Math.min(99, Math.round((pingCount / 3) * 100));
+                        if (pingPct > (step.progress || 0)) {
+                            step.progress = pingPct;
+                            renderCtfWorkflowUI();
+                        }
+                    }
+                }
+                
+                // Standalone sentinel line is printed by echo ONLY after command finishes
+                const standaloneTagIndex = lines.findIndex((l, idx) => 
+                    l.includes(sentinelTag) && !l.includes(';') && !l.includes('echo') && idx > 0
+                );
+
+                if (standaloneTagIndex !== -1) {
+                    // Check if a shell prompt ($, #, ┌──) appeared on a line AFTER the standalone tag
+                    const hasPromptAfterTag = lines.slice(standaloneTagIndex + 1).some(l => 
+                        l.includes('$') || l.includes('#') || l.includes('┌──(') || l.includes('hacker@')
+                    );
+                    if (hasPromptAfterTag) {
+                        step.progress = 100;
                         await new Promise(r => setTimeout(r, 1200));
                         break;
                     }

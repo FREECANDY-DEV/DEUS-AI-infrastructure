@@ -222,6 +222,17 @@ module.exports = (app) => {
                     return;
                 }
                 
+                if (parsed.type === 'kill') {
+                    if (session.ptyProcess) {
+                        try {
+                            session.ptyProcess.kill();
+                        } catch(e) {}
+                    }
+                    if (paneId) ptySessions.delete(paneId);
+                    try { ws.close(); } catch(e) {}
+                    return;
+                }
+                
                 if (parsed.type === 'input') {
                     try { if (session.ptyProcess) session.ptyProcess.write(parsed.data || ''); } catch(e) {}
                 } else if (parsed.type === 'resize') {
