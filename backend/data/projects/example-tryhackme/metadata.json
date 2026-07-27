@@ -3,7 +3,7 @@
   "type": "tryhackme",
   "name": "TryHackMe · Basic Pentesting",
   "description": "דוגמת workspace ל-TryHackMe — recon tools, Cyber Kill Chain ו-terminal מובנים.",
-  "imageFile": "Screenshot2026-07-14222027_1785087152845.png",
+  "imageFile": "",
   "folderId": null,
   "isExample": true,
   "targets": [
@@ -12,9 +12,9 @@
       "name": "Basic Pentesting",
       "roomName": "basicpentesting1",
       "machineName": "",
-      "targetIp": "10.114.189.63",
-      "description": "",
-      "ovpnFile": "FREECANDY_1784571937275.ovpn",
+      "targetIp": "10.10.89.158",
+      "description": "THM room example — השתמש בכלי recon בשלב Reconnaissance וב-PEN+ terminal.",
+      "ovpnFile": "",
       "notes": "",
       "checklist": [
         {
@@ -44,73 +44,6 @@
         {
           "text": "Actions on Objectives: Carrying out the intended actions, such as data theft or system damage",
           "completed": false
-        }
-      ],
-      "notebook": [
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: \"C:\\Program Files (x86)\\Nmap\\nmap.exe\" -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784533955826
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784553371644
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784553377223
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.112.189.153\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784553382874
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.113.173.67 -oN /tmp/nmap_10.113.173.67_1784576561786.txt; curl -s -X POST -H \"Content-Type: text/plain\" --data-binary @/tmp/nmap_10.113.173.67_1784576561786.txt \"http://localhost:3001/api/notebook/auto-save?ws=target_basic_pentesting&tool=nmap\" > /dev/null &\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784576564798
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.113.173.67 -oN /tmp/nmap_10.113.173.67_1784576685535.txt; curl -s -X POST -H \"Content-Type: text/plain\" --data-binary @/tmp/nmap_10.113.173.67_1784576685535.txt \"http://localhost:3001/api/notebook/auto-save?ws=target_basic_pentesting&tool=nmap\" > /dev/null &\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784576688553
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap -Pn -sV -sC -T4 --top-ports 1000 10.113.173.67 -oN /tmp/nmap_10.113.173.67_1784576784683.txt; curl -s -X POST -H \"Content-Type: text/plain\" --data-binary @/tmp/nmap_10.113.173.67_1784576784683.txt \"http://localhost:3001/api/notebook/auto-save?ws=target_basic_pentesting&tool=nmap\" > /dev/null &\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784576787704
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap 10.113.173.67\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784577533353
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap 10.113.166.114\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784577554336
-        },
-        {
-          "title": "Nmap Scan Results",
-          "content": "Executed via wsl: if ! command -v nmap &> /dev/null; then echo -e \"\\e[33m[!] Nmap not found. Automating installation in Kali Linux...\\e[0m\"; sudo apt-get update && sudo apt-get install -y nmap; clear; fi; nmap 10.113.166.114\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784579215573
-        },
-        {
-          "title": "Malicious Host Results",
-          "content": "Executed via wsl: python3 -m http.server 80 | tee /tmp/mal_host_10.113.166.114.txt; curl -s -X POST -H \"Content-Type: text/plain\" --data-binary @/tmp/mal_host_10.113.166.114.txt \"http://localhost:3001/api/notebook/auto-save?ws=target_basic_pentesting&tool=mal_host\" > /dev/null &\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784580155169
-        },
-        {
-          "title": "sqlmap Results",
-          "content": "Executed via wsl: sqlmap -u \"http://10.113.166.114\" --batch | tee /tmp/sqlmap_10.113.166.114.txt; curl -s -X POST -H \"Content-Type: text/plain\" --data-binary @/tmp/sqlmap_10.113.166.114.txt \"http://localhost:3001/api/notebook/auto-save?ws=target_basic_pentesting&tool=sqlmap\" > /dev/null &\n\nAI execution logic intercepted this command context (wsl). Command successfully delegated to terminal.\n",
-          "timestamp": 1784580194820
-        },
-        {
-          "title": "Manual Note",
-          "content": "mnbhjhkbjm",
-          "timestamp": 1784581007648
         }
       ]
     }

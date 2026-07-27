@@ -25,7 +25,7 @@ const rootProjectsDir = path.join(__dirname, '../../data/projects');
 
 const getChatsData = async () => {
     const folders = await getFoldersData();
-    const chatMap = new Map();
+    const allChats = [];
 
     const scanDir = async (dir) => {
         try {
@@ -35,8 +35,8 @@ const getChatsData = async () => {
                     const chatPath = path.join(dir, d.name, 'chat.json');
                     try {
                         const chatData = JSON.parse(await fs.readFile(chatPath, 'utf8'));
-                        if (chatData && chatData.id && !chatMap.has(chatData.id)) {
-                            chatMap.set(chatData.id, chatData);
+                        if (chatData && chatData.id) {
+                            allChats.push({ ...chatData, _dirPath: path.join(dir, d.name) });
                         }
                     } catch(e) {}
                 }
@@ -47,7 +47,52 @@ const getChatsData = async () => {
     await scanDir(projectsDir);
     await scanDir(rootProjectsDir);
 
-    const chats = Array.from(chatMap.values());
+    // Group chats by normalized title to deduplicate duplicate empty/identical chats
+    const chatsByTitle = new Map();
+    const uniqueChatsMap = new Map();
+
+    for (const chat of allChats) {
+        if (uniqueChatsMap.has(chat.id)) continue;
+        uniqueChatsMap.set(chat.id, chat);
+
+        const normTitle = (chat.title || 'Untitled').trim().toLowerCase();
+        if (!chatsByTitle.has(normTitle)) {
+            chatsByTitle.set(normTitle, []);
+        }
+        chatsByTitle.get(normTitle).push(chat);
+    }
+
+    const chats = [];
+    // For each title group, keep the chat with most messages (or newest), and delete empty duplicate folders from disk
+    for (const [normTitle, group] of chatsByTitle.entries()) {
+        if (group.length === 1) {
+            chats.push(group[0]);
+            continue;
+        }
+
+        group.sort((a, b) => {
+            const aCount = (a.messages || []).length;
+            const bCount = (b.messages || []).length;
+            if (bCount !== aCount) return bCount - aCount;
+            return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+        });
+
+        const winner = group[0];
+        chats.push(winner);
+
+        // Delete empty duplicate chat folders from disk asynchronously
+        for (let i = 1; i < group.length; i++) {
+            const dup = group[i];
+            const dupCount = (dup.messages || []).length;
+            if (dupCount === 0 && dup._dirPath && dup._dirPath !== winner._dirPath) {
+                fs.rm(dup._dirPath, { recursive: true, force: true }).catch(() => {});
+            }
+        }
+    }
+
+    // Clean internal metadata property before output
+    chats.forEach(c => delete c._dirPath);
+
     chats.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
     return { folders, chats };
@@ -144,10 +189,24 @@ router.get('/:id/commands', async (req, res) => {
 
 router.post('/', async (req, res) => {
     const { title, folderId, parentChatId } = req.body;
+    const reqTitle = (title || 'New Chat').trim();
+    
+    // Check existing chats to prevent duplicate creation if an empty chat with the same title exists
+    try {
+        const { chats: existingChats } = await getChatsData();
+        const existingEmpty = existingChats.find(c => 
+            (c.title || '').trim().toLowerCase() === reqTitle.toLowerCase() && 
+            (!c.messages || c.messages.length === 0)
+        );
+        if (existingEmpty) {
+            return res.json(existingEmpty);
+        }
+    } catch(e) {}
+
     const timestampId = new Date().toISOString().replace(/[:.]/g, '-');
     const newChat = {
         id: timestampId,
-        title: title || 'New Chat',
+        title: reqTitle,
         folderId: folderId || 'default',
         parentChatId: parentChatId || null,
         createdAt: new Date().toISOString(),

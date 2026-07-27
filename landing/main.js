@@ -5464,11 +5464,11 @@ Full analysis (only when user asks):
         const dedupeStickyNotes = () => {
             const titleWinner = new Map();
             for (const note of stickyNotes) {
-                const title = String(note.name || note.text || '').trim();
-                if (!title) continue;
-                const prev = titleWinner.get(title);
+                const titleKey = String(note.name || note.text || '').trim().toLowerCase();
+                if (!titleKey) continue;
+                const prev = titleWinner.get(titleKey);
                 if (!prev || (note.messages?.length || 0) > (prev.messages?.length || 0)) {
-                    titleWinner.set(title, note);
+                    titleWinner.set(titleKey, note);
                 }
             }
 
@@ -5479,8 +5479,8 @@ Full analysis (only when user asks):
                     if (byId.has(id)) return false;
                     byId.add(id);
                 }
-                const title = String(note.name || note.text || '').trim();
-                if (title && titleWinner.get(title) !== note) return false;
+                const titleKey = String(note.name || note.text || '').trim().toLowerCase();
+                if (titleKey && titleWinner.get(titleKey) !== note) return false;
                 return true;
             });
         };
